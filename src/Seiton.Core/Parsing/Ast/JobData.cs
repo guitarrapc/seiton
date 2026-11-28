@@ -52,6 +52,9 @@ public readonly struct JobData
 
     public SnapshotId Snapshot { get; init; }
 
+    /// <summary>The job-level <c>cache-mode:</c> value. default = key absent or not a scalar.</summary>
+    public StringNodeId CacheMode { get; init; }
+
     public TextRange Range { get; init; }
 }
 

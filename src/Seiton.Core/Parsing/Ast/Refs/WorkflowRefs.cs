@@ -50,6 +50,8 @@ public readonly struct WorkflowRef
 
     public ConcurrencyRef Concurrency => new(ArenaChecked, _node?.Concurrency ?? default);
 
+    public StringRef CacheMode => new(ArenaChecked, _node?.CacheMode ?? default);
+
     public JobRefMap Jobs => new(ArenaChecked, _node?.Jobs ?? default);
 
     public TextRange Range => _node?.Range ?? default;
@@ -133,6 +135,8 @@ public readonly struct JobRef : IEquatable<JobRef>
     public WorkflowCallRef WorkflowCall => HasValue ? new(ArenaChecked, ArenaChecked!.GetJob(_id).WorkflowCall) : default;
 
     public SnapshotRef Snapshot => HasValue ? new(ArenaChecked, ArenaChecked!.GetJob(_id).Snapshot) : default;
+
+    public StringRef CacheMode => HasValue ? new(ArenaChecked, ArenaChecked!.GetJob(_id).CacheMode) : default;
 
     public TextRange Range => HasValue ? ArenaChecked!.GetJob(_id).Range : default;
 

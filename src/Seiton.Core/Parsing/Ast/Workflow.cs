@@ -17,6 +17,9 @@ public sealed class Workflow
 
     public ConcurrencyId Concurrency { get; internal set; }
 
+    /// <summary>The workflow-level <c>cache-mode:</c> value. default = key absent or not a scalar.</summary>
+    public StringNodeId CacheMode { get; init; }
+
     /// <summary>The <c>jobs:</c> map — range over <see cref="JobEntryData"/> rows. default = key absent.</summary>
     public NodeRange Jobs { get; internal set; }
 

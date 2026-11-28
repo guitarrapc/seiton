@@ -451,6 +451,7 @@ public static partial class WorkflowParser
         EnvId envNode = default;
         DefaultsId defaultsNode = default;
         ConcurrencyId concurrencyNode = default;
+        StringNodeId cacheModeNode = default;
         var hasOn = false;
         var hasJobs = false;
         var lastRootKeyMark = new TextPosition(0, 1, 1);
@@ -487,7 +488,9 @@ public static partial class WorkflowParser
                 continue;
             }
 
-            if (Utf8MappingDispatch.TryMatchFirstOrdered<WorkflowRootKeyTable>(keyUtf8, out var workflowKeyOrdinal))
+            // `cache-mode` is a workflow key only: in action metadata it stays an unexpected key.
+            if (Utf8MappingDispatch.TryMatchFirstOrdered<WorkflowRootKeyTable>(keyUtf8, out var workflowKeyOrdinal)
+                && !(parseMode == ParseMode.ActionMetadata && workflowKeyOrdinal == (int)WorkflowRootMappingKey.CacheMode))
             {
                 reader.Read();
                 var wk = (WorkflowRootMappingKey)workflowKeyOrdinal;
@@ -578,6 +581,9 @@ public static partial class WorkflowParser
                             concurrencyNode = ParseConcurrencyNode(ref reader, arena, ref diagnostics, "workflow concurrency must be string or object", ExpressionValidationContext.Concurrency, keyMark);
                         }
 
+                        continue;
+                    case WorkflowRootMappingKey.CacheMode:
+                        cacheModeNode = ParseCacheMode(ref reader, arena, ref diagnostics, source, default, jobLevel: false);
                         continue;
                     default:
                         if (!reader.End)
@@ -732,6 +738,7 @@ public static partial class WorkflowParser
             Env = envNode,
             Defaults = defaultsNode,
             Concurrency = concurrencyNode,
+            CacheMode = cacheModeNode,
             Jobs = jobs,
             Range = workflowRange,
         };
@@ -1348,6 +1355,44 @@ public static partial class WorkflowParser
             new TextPosition(queueRange.Start, queueRange.StartLine, queueRange.StartColumn));
         return node;
     }
+
+    // `cache-mode` takes a literal only: GitHub lists no expression contexts for it, so a
+    // `${{ }}` value fails the same literal check as any other string outside the set.
+    // The path text is built only on the error path; a clean parse allocates nothing here.
+    private static StringNodeId ParseCacheMode<TReader>(ref TReader reader, AstArena arena, ref PooledBuffer<Diagnostic> diagnostics, ReadOnlySpan<byte> source, Utf8Slice jobId, bool jobLevel)
+        where TReader : IYamlStreamReader, allows ref struct
+    {
+        if (reader.End)
+        {
+            return default;
+        }
+
+        var node = ParseString(ref reader, arena, out var notScalar, out var errorMark, allowEmpty: true);
+        if (notScalar)
+        {
+            AddError(ref diagnostics, $"{CacheModePath(source, jobId, jobLevel)} must be string", errorMark);
+            return default;
+        }
+
+        var value = arena.GetStringValue(node);
+        if (value.SequenceEqual("read"u8)
+            || value.SequenceEqual("write"u8)
+            || value.SequenceEqual("write-only"u8)
+            || value.SequenceEqual("none"u8))
+        {
+            return node;
+        }
+
+        var valueRange = arena.GetStringRange(node);
+        AddError(
+            ref diagnostics,
+            $"{CacheModePath(source, jobId, jobLevel)} '{Encoding.UTF8.GetString(value)}' is invalid; must be one of read, write, write-only, none",
+            new TextPosition(valueRange.Start, valueRange.StartLine, valueRange.StartColumn));
+        return node;
+    }
+
+    private static string CacheModePath(ReadOnlySpan<byte> source, Utf8Slice jobId, bool jobLevel)
+        => jobLevel ? $"jobs.'{DecodeUtf8(source, jobId)}'.cache-mode" : "workflow cache-mode";
 
     private static BoolNodeId ParseBoolOrExpression<TReader>(ref TReader reader, AstArena arena, ref PooledBuffer<Diagnostic> diagnostics, ExpressionValidationContext context, string errorMessage)
         where TReader : IYamlStreamReader, allows ref struct
