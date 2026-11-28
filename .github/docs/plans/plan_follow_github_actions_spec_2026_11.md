@@ -2,23 +2,30 @@
 
 ## Goal
 
-Bring Seiton back in line with the current GitHub Actions specification. The generated data was last fetched on 2026-08-07. This document records what changed upstream since then, what the refreshed data breaks, and the work needed before the refresh can ship.
+Bring Seiton back in line with the current GitHub Actions specification. The generated data was last fetched on 2026-08-07. This document records what changed upstream since then, what the refreshed data broke, and what was done about it.
 
-The refresh is **not** shippable as a data-only change. Two things block it: the `step-schema` pipeline no longer parses the upstream schema, and the regenerated `ExpectedKeys.g.cs` makes the job parser lose its position on `cache-mode` (§3.2).
+The refresh was not shippable as a data-only change. Two things blocked it: the `step-schema` pipeline no longer parsed the upstream schema, and the regenerated `ExpectedKeys.g.cs` made the job parser lose its position on `cache-mode` (§3.2).
 
 ## Status
 
-| Step (§6) | State |
-|---|---|
-| 1. Update tooling | **Done** (uncommitted). `update` completes end to end; `Seiton.Update.Tests` passes 231 of 231. |
-| 2. `cache-mode` parser support | Not started. Still blocks the data refresh. |
-| 3. Data refresh commit | Not started. 17 `Seiton.Core.Tests` failures remain (§4). |
-| 4. Liquid-gated activity types | Waiting on D2. |
-| 5. `cache-poisoning` and `cache-mode` | Waiting on D4. |
+All five steps are done on branch `update`. `dotnet test` passes 3018 of 3019 (one pre-existing skip in `Seiton.Playground.Tests`), and `verify --dataset all` passes.
+
+| Step | State | Commit |
+|---|---|---|
+| Data refresh | Done | `c756a22` |
+| 1. Update tooling | Done | `2e91de5` |
+| 2. Tests and fixtures for the refreshed data | Done | `72a9c58` |
+| 3. `cache-mode` parser support | Done | `7a7f881` |
+| 4. Liquid-gated activity types | Done | `4758597` |
+| 5. `cache-poisoning-trigger` and `cache-mode` | Done | `347f51d` |
+
+`c756a22` and `2e91de5` on their own still contain the `cache-mode` parser regression described in §3.2. It is fixed by `7a7f881`. Merge the branch as a whole, or squash it; do not cherry-pick the data refresh without the parser commit.
+
+Two items remain open and are not part of this branch: the relaxation in §3.6, and the cleanup in §3.7.
 
 ## 1. How the diff was produced
 
-Baseline is `main` at `b149c49`. Commands run on 2026-11-28:
+The data baseline is the 2026-08-07 fetch. Commands run on 2026-11-28:
 
 ```shell
 dotnet run --project src/Seiton.Update -- update            # aborted at step-schema (§3.1)
@@ -26,31 +33,25 @@ dotnet run --project src/Seiton.Update -- fetch-expected-keys
 dotnet run --project src/Seiton.Update -- fetch-event-payload-types
 dotnet run --project src/Seiton.Update -- fetch-unpinned-tools
 dotnet run --project src/Seiton.Update -- sync --dataset all
-dotnet run --project src/Seiton.Update -- verify --dataset all   # passes
-dotnet build                                                     # passes
-dotnet test                                                      # 32 of 2965 fail (§4)
+dotnet run --project src/Seiton.Update -- verify --dataset all   # passed
+dotnet build                                                     # passed
+dotnet test                                                      # 32 of 2965 failed (§4)
 ```
 
-State of the working tree after these commands, before step 1 (nothing is committed):
+That first refresh left `step-schema` half-updated: `raw/` held the new schema while the parsed snapshot, `StepSchema.g.cs`, and the manifest entry were still the 2026-08-07 versions. `verify --dataset all` did not notice, because it only compares `.g.cs` against the canonical snapshot. After the tooling fixes in step 1, `update` was re-run end to end and every dataset, including the manifest, is at the 2026-11-28 revision.
 
-- 37 files under `data/sources/` and 7 files under `src/Seiton.Core/Generated/` are modified.
-- `step-schema` is half-updated: `raw/` holds the new schema, but `parsed/step-schema.json`, `step-schema.json`, `StepSchema.g.cs` and the `step-schema` manifest entry are still the 2026-08-07 versions.
-- `verify --dataset all` passes because it only compares `.g.cs` against the canonical snapshot. It does not notice the stale `step-schema` snapshot.
-
-Step 1 resolved the half-updated `step-schema` state: `update` was re-run after the tooling fixes and every dataset, including the manifest, is now at the 2026-11-28 revision.
-
-New syntax was also linted with the rebuilt CLI and with the released 1.7.4 CLI to compare behavior. Those results are quoted in §3.
+New syntax was linted with the rebuilt CLI and with the released 1.7.4 CLI to compare behavior. Those results are quoted in §3.
 
 ## 2. Upstream differences by dataset
 
 | Dataset | Upstream change | Generated file changed | Work needed |
 |---|---|---|---|
-| step-schema | schemastore restructured `definitions.step` (`type: [..]` arrays became `anyOf`) | no (pipeline fails) | **Yes, blocker** (§3.1) |
-| expected-keys | `cache-mode` at workflow and job level; `on.merge_group` filters; `workflow_dispatch` input field headings | `ExpectedKeys.g.cs` | **Yes, blocker** (§3.2) |
-| webhooks | `pull_request_target` gains 4 activity types; `issues` gains `status_changed` (Liquid-gated); schema adds `image_version` | `WebhookTypes.g.cs` | Yes (§3.3, §3.7) |
-| runner-labels | `macos-14*` removed; 3 labels leave preview; `xcode-27*` now documented | `RunnerLabels.g.cs` | Yes (§3.4) |
-| permissions | new scope `copilot-requests: write\|none` | `PermissionScopes.g.cs` | Tests and docs only (§3.5) |
-| context-types | `github.artifacts`, `github.artifacts_list` | `ContextTypes.g.cs` | Tests only (§3.5) |
+| step-schema | schemastore restructured `definitions.step` (`type: [..]` arrays became `anyOf`) | no | Parser fix (§3.1) |
+| expected-keys | `cache-mode` at workflow and job level; `on.merge_group` filters; `workflow_dispatch` input field headings | `ExpectedKeys.g.cs` | Parser support (§3.2) |
+| webhooks | `pull_request_target` gains 4 activity types; `issues` gains `status_changed` (Liquid-gated); schema adds `image_version` | `WebhookTypes.g.cs` | Parser policy change (§3.3), generator fix (§3.7) |
+| runner-labels | `macos-14*` removed; 3 labels leave preview; `xcode-27*` now documented | `RunnerLabels.g.cs` | Parser fix, tests (§3.4) |
+| permissions | new scope `copilot-requests: write\|none` | `PermissionScopes.g.cs` | Fixtures only (§3.5) |
+| context-types | `github.artifacts`, `github.artifacts_list` | `ContextTypes.g.cs` | Fixtures only (§3.5) |
 | availability | table keys renamed `<secrets_id>`→`<secret_id>`, `<with_id>`→`<input_id>` | no | One test (§4) |
 | event-payload-types | new webhook payload `issue_relates_to` | `EventPayloadTypes.g.cs` | None |
 | iana-timezones | tzdb `2026c` → `2026f`; 4 IDs moved from links to zones, ID set unchanged (598) | `IanaTimeZones.g.cs` (version comment only) | None |
@@ -61,7 +62,7 @@ New syntax was also linted with the rebuilt CLI and with the released 1.7.4 CLI 
 
 ### 2.1 New syntax introduced upstream
 
-- **`cache-mode`** (docs gated by `ifversion actions-cache-mode`; also in schemastore as `definitions.cacheMode`). Valid at workflow top level, on normal jobs, and on jobs that call a reusable workflow. Values: `read`, `write`, `write-only`, `none`. A job value overrides the workflow value. When omitted, a trigger-dependent default applies. The docs warn that `write` / `write-only` on low-trust triggers bypasses the read-only cache default and reintroduces cache-poisoning risk.
+- **`cache-mode`** (docs gated by `ifversion actions-cache-mode`; also in schemastore as `definitions.cacheMode`). Valid at workflow top level, on normal jobs, and on jobs that call a reusable workflow. Values: `read`, `write`, `write-only`, `none`. A job value overrides the workflow value. When omitted, the default is `write` on trusted triggers and `read` on low-trust triggers. The docs warn that `write` / `write-only` on low-trust triggers bypasses the read-only default and reintroduces cache-poisoning risk.
 - **`on.merge_group.<branches|branches-ignore>`** filter.
 - **`issues` activity type `status_changed`** (gated by `ifversion issue-status-webhooks`, public preview), with `github.event.status` and `github.event.changes.status.from`.
 - **`pull_request_target` activity types** `enqueued`, `dequeued`, `milestoned`, `demilestoned`.
@@ -70,69 +71,69 @@ New syntax was also linted with the rebuilt CLI and with the released 1.7.4 CLI 
 - **`on.workflow_dispatch.inputs.<input_id>.options`** is now documented as valid only for `type: choice`, and `default` must be one of `options` for a choice input.
 - **Matrix keys are case-insensitive** (new reusable note in the docs).
 
-## 3. Required work
+## 3. Work done
 
-### 3.1 Blocker: `step-schema` parser rejects the new schema
+### 3.1 `step-schema` parser rejected the new schema
 
-`fetch-step-schema` throws and aborts `update`:
+`fetch-step-schema` threw and aborted `update`:
 
 ```
 System.IO.InvalidDataException: Unsupported anyOf branch for step property.
-   at GitHubWorkflowStepSchemaParser.InferFromAnyOf(...) GitHubWorkflowStepSchemaParser.cs:line 328
+   at GitHubWorkflowStepSchemaParser.InferFromAnyOf(...)
 ```
 
-Cause: `definitions.step.properties.wait-all` changed from `"type": ["boolean", "null"]` to `"anyOf": [{"type": "boolean"}, {"type": "null"}]`. `InferFromType` maps the old form to `nullary`; `InferFromAnyOf` accepts only string branches.
+Cause: `definitions.step.properties.wait-all` changed from `"type": ["boolean", "null"]` to `"anyOf": [{"type": "boolean"}, {"type": "null"}]`. `InferFromType` mapped the old form to `nullary`; `InferFromAnyOf` accepted only string branches. The other restructured step properties do not reach `InferFromAnyOf`: `if` returns `stepIf` first, and `with` still carries `$ref: #/definitions/env`.
 
-The other restructured step properties do not reach `InferFromAnyOf`: `if` returns `stepIf` first, and `with` still carries `$ref: #/definitions/env`. `ParseForms` already succeeds on the new `oneOf` branches (they gained `properties` and `type` but kept `required`).
-
-**Done.** `InferFromAnyOf` now maps an `anyOf` of exactly `boolean` and `null` to `nullary`, the same result `InferFromType` gives for `"type": ["boolean", "null"]`. Any other mix still throws, so an unrecognized upstream shape keeps failing loudly. Tests cover both spellings, the string-only case, and five unsupported mixes.
+Fix: `InferFromAnyOf` maps an `anyOf` of exactly `boolean` and `null` to `nullary`. Any other mix still throws, so an unrecognized upstream shape keeps failing loudly. Tests cover both spellings, the string-only case, and five unsupported mixes.
 
 After re-fetching, `parsed/step-schema.json` and `step-schema.json` differ only in their raw hashes, and `StepSchema.g.cs` is unchanged. The upstream restructuring carried no semantic change for steps.
 
-### 3.2 Blocker: `cache-mode` breaks the job parser after regeneration
+### 3.2 `cache-mode` broke the job parser after regeneration
 
-`ExpectedKeys.g.cs` now lists `cache-mode` in `WorkflowKeys`, `JobKeys`, and `JobMappingKey` (as ordinal 0). The parser has no handling for it.
+`ExpectedKeys.g.cs` lists `cache-mode` in `WorkflowKeys`, `JobKeys`, and `JobMappingKey` (as ordinal 0). The parser had no handling for it.
 
-Observed with the rebuilt CLI:
+Observed with the CLI rebuilt from the refreshed data alone:
 
 | Position | Result |
 |---|---|
-| Job level, `cache-mode: write` | `JobMappingKeyTable` matches the key, but the `switch` in `WorkflowParser.Jobs.cs` has no case and no `default`, so the value is never consumed. The value is then read as the next key. One line produces `unexpected key "write"`, `unexpected key "10"`, `key must be string`, and `"steps" section is missing`. |
-| Top level, `cache-mode: read` | Still rejected, with a self-contradicting message: `unexpected key "cache-mode" ... did you mean "cache-mode"? expected one of "cache-mode", ...` |
+| Job level, `cache-mode: write` | `JobMappingKeyTable` matched the key, but the `switch` in `WorkflowParser.Jobs.cs` had no case and no `default`, so the value was never consumed and was read as the next key. One line produced `unexpected key "write"`, `unexpected key "10"`, `key must be string`, and `"steps" section is missing`. |
+| Top level, `cache-mode: read` | Rejected, with a self-contradicting message: `unexpected key "cache-mode" ... did you mean "cache-mode"? expected one of "cache-mode", ...` |
 
-The released 1.7.4 CLI reports one clean `unexpected key "cache-mode"` error per occurrence. That is a false positive for a valid workflow, but the regenerated build is worse. `ExpectedKeys.g.cs` must not be committed without the parser change.
+The released 1.7.4 CLI reports one clean `unexpected key "cache-mode"` error per occurrence, which is a false positive for a valid workflow.
 
-Work:
+Fix (`Seiton_Parser_spec.md` §2.17):
 
-1. Update `Seiton_Parser_spec.md` (and the language spec) for `cache-mode` at both levels before production code.
-2. Red tests: valid value at workflow level, on a normal job, and on a reusable-workflow call job; an invalid value; a duplicated key; a non-scalar value.
-3. Parser: handle `cache-mode` in the top-level key dispatch and add the `JobMappingKey.CacheMode` case. Store the value and its location on the workflow and job AST nodes.
-4. Validation: reject values outside `read`, `write`, `write-only`, `none`. See open decision D1 for expressions.
-5. Hardening: add a `default` branch to the job-key `switch` that skips the value node, plus a test that every `JobMappingKey` member is handled. A future generated key then degrades to "ignored" instead of desynchronizing the parser.
-6. Update `feature_matrix.md` and `docs/`.
+- `cache-mode` is parsed at the workflow top level and on every job, and stored on the workflow and job nodes (`WorkflowRef.CacheMode`, `JobRef.CacheMode`).
+- Values outside `read`, `write`, `write-only`, `none` are reported with `... cache-mode '{value}' is invalid; must be one of read, write, write-only, none`. A sequence or mapping is reported with `... cache-mode must be string`.
+- In action metadata the key stays an unexpected root key.
+- The job-key `switch` has a `default` branch that skips the value. A test walks every generated job key and asserts its value is consumed, so a key the generated table learns before the parser does can no longer desynchronize the parse.
 
-### 3.3 `issues` activity types behind Liquid conditions are rejected
+**D1, expressions: not accepted.** The context availability table in the GitHub Docs lists no contexts for `cache-mode` or `jobs.<job_id>.cache-mode`, the same as for `permissions`. A `${{ }}` value is reported as an invalid value like any other string outside the set.
 
-`on.issues.types: [status_changed]`, `field_added`, and `field_removed` all produce `on.issues.types contains unsupported activity type`. The docs list them inside `{% ifversion issue-fields %}` and `{% ifversion issue-status-webhooks %}` blocks. The webhook docs parser strips Liquid blocks, as `Seiton_Update_spec.md` §4.3.1 specifies. schemastore lists all three.
+`feature_matrix.md` needed no change: it compares tools, not syntax coverage.
 
-`field_added` and `field_removed` were already rejected before this refresh. `status_changed` is new.
+### 3.3 `issues` activity types behind Liquid conditions were rejected
 
-The other docs parsers behave differently: the permissions parser kept `copilot-requests` (inside `ifversion copilot`) and the context-types parser kept `github.artifacts*` (inside `ifversion actions-artifacts-file`). The webhook parser is the only one that drops Liquid-gated entries.
+`on.issues.types: [status_changed]`, `field_added`, and `field_removed` all produced `on.issues.types contains unsupported activity type`. The docs list them inside `{% ifversion issue-fields %}` and `{% ifversion issue-status-webhooks %}` blocks, and the webhook docs parser dropped everything inside a Liquid version-condition block. `field_added` and `field_removed` were already rejected before this refresh; `status_changed` is new. schemastore lists all three.
 
-This needs a decision (D2) because it changes §4.3.1 and makes `syntax-check` accept more input.
+The other docs parsers already kept Liquid-gated entries: `copilot-requests` (inside `ifversion copilot`) and `github.artifacts*` (inside `ifversion actions-artifacts-file`) both came through.
+
+**D2: accepted.** The webhook docs parser now removes Liquid tags and keeps the values they wrap, so the result is the union across GitHub versions. A cell that holds only a Liquid include (`{% data reusables... %}`), and a table whose rows are selected per version, stay unparseable and keep falling back to the schema; `pull_request_target` is such a table and is unaffected. `Seiton_Update_spec.md` §4.3.1 records the policy and the reason.
+
+This makes `syntax-check` accept more input. It is isolated in its own commit (`4758597`) so it can be reverted alone. The only data change it causes is `issues` gaining the three types.
 
 ### 3.4 Runner labels
 
-| Change | Effect | Work |
+| Change | Effect | Resolution |
 |---|---|---|
-| `macos-14`, `macos-14-large`, `macos-14-xlarge` removed from both docs pages | `runs-on: macos-14` now warns `label "macos-14" is unknown`, the same treatment `macos-12` gets | Confirm the retirement date in the `actions/runner-images` announcement (D3). Update tests and the `docs/rules.md` examples at lines 814–834 that use `macos-14`. |
-| `ubuntu-26.04`, `ubuntu-26.04-arm`, `windows-11-vs2026-arm` left public preview | Moved from `previewLabels` to `stableLabels`. `IsPreviewHostedLabel` has no consumer outside generated code, so lint output does not change. | Update two tests that assert the preview flag. |
-| `xcode-27` and `xcode-27-xlarge` are now in the docs without a preview marker | Was not picked up: `GitHubDocsRunnerLabelsMarkdownParser` only accepted `ubuntu-`, `windows-`, and `macos-` prefixes, so both labels came from `supplemental-labels.json` as `previewLabels`. | **Done.** The parser accepts `xcode-` in both the supported-runners and larger-runners sections, and both entries were removed from `supplemental-labels.json`. They are now stable, which leaves `previewLabels` empty and breaks one Core test (§4). |
-| `macos-latest` now maps to the macOS 26 image; `windows-latest` and `windows-2025` map to the VS2026 image | No label change | Check `docs/` text for statements about what `-latest` resolves to. |
+| `macos-14`, `macos-14-large`, `macos-14-xlarge` removed from both docs pages | `runs-on: macos-14` warns `label "macos-14" is unknown`, the same treatment `macos-12` gets | **D3: retired.** `actions/runner-images#13518` announces the macOS 14 retirement on GitHub Actions for 2026-11-02, so the refreshed data stands. Tests and the `docs/rules.md` examples now use `macos-15`, and a retired-label case was added. |
+| `ubuntu-26.04`, `ubuntu-26.04-arm`, `windows-11-vs2026-arm` left public preview | Moved from `previewLabels` to `stableLabels`. `IsPreviewHostedLabel` has no consumer outside generated code, so lint output does not change. | Tests assert stable. |
+| `xcode-27` and `xcode-27-xlarge` are in the docs without a preview marker | Were not picked up: the runner docs parser only accepted `ubuntu-`, `windows-`, and `macos-` prefixes, so both came from `supplemental-labels.json` as `previewLabels`. | The parser accepts `xcode-` in both sections, and both entries were removed from `supplemental-labels.json`. They are stable (`actions/runner-images#15397` announces Xcode 27 as generally available), which leaves `previewLabels` empty. |
+| `macos-latest` now maps to the macOS 26 image; `windows-latest` and `windows-2025` map to the VS2026 image | No label change | Nothing to do: `runner-no-latest` has no built-in mapping from `-latest` to a version, only the user-supplied `fix-mapping`. |
 
-### 3.5 Changes that work after regeneration
+### 3.5 Changes that worked after regeneration
 
-Verified with the rebuilt CLI; only fixtures and docs need updating.
+Verified with the rebuilt CLI; only fixtures needed updating.
 
 - `permissions.copilot-requests: write` is accepted; `read` is rejected with `available values are "write", "none"`. No hard-coded scope list exists outside generated code.
 - `github.artifacts` and `github.artifacts_list` resolve in expressions.
@@ -143,59 +144,62 @@ Verified with the rebuilt CLI; only fixtures and docs need updating.
 - Matrix keys are already treated as case-insensitive (duplicate detection and `matrix.OS` lookup).
 - `services: ${{ ... }}` (newly allowed by schemastore) was already accepted.
 
-### 3.6 `cache-poisoning` rule and `cache-mode`
+### 3.6 `cache-poisoning-trigger` and `cache-mode`
 
-`CachePoisoningRule` warns when a write-capable cache action runs in a workflow with a low-trust trigger (`pull_request_target`, `workflow_run`, `issue_comment`, plus configured extras). `cache-mode` changes what that rule should conclude:
+`cache-poisoning-trigger` warns when a write-capable cache action runs in a workflow with a low-trust trigger (`pull_request_target`, `workflow_run`, `issue_comment`, plus configured extras). GitHub gives such runs read-only cache access by default, and an explicit `cache-mode: write` or `write-only` opts out of that default.
 
-- Explicit `cache-mode: write` or `write-only` on a low-trust trigger is exactly the bypass the docs warn about. Reporting it would be a new, stricter check.
-- An effective `cache-mode: read` or `none` makes the cache step unable to save. Suppressing the existing warning in that case would be a relaxation.
+**D4: the stricter check was added; the relaxation was not.**
 
-Both depend on the trigger-based defaults, which are documented on the dependency-caching reference page. That page is not part of any dataset today and must be read before designing this. Tracked as decision D4; it depends on §3.2 exposing `cache-mode` on the AST.
+Added (`Seiton_Linter_spec.md` §5.8.4): in a workflow with a low-trust trigger, the rule reports
+
+- a job-level `cache-mode` of `write` or `write-only`, including on a job that calls a reusable workflow;
+- a workflow-level `cache-mode` of `write` or `write-only` when at least one job has no `cache-mode` of its own. A workflow-level value that every job overrides grants nothing and is not reported.
+
+`read`, `none`, an absent key, an invalid value, and any workflow without a low-trust trigger are not reported.
+
+**Still open:** an effective `cache-mode` of `read` or `none` makes a cache step unable to save, so the existing write-capable cache step warning could be suppressed in that case. That would relax an existing rule and needs an explicit decision. Today the warning is still emitted, and a test pins that behavior.
 
 ### 3.7 Minor findings
 
-- **`WebhookTypesCSharpGenerator` formatting.** `pull_request` and `pull_request_target` now share one type list, so the generator emits a shared helper `IsPullRequestType` for the first time. The helper's closing brace was emitted as `}    }` on one line. **Done:** the generator now ends the helper with a newline, and `WebhookTypes.g.cs` was re-synced.
-- **`ExpectedKeys.OnKeys` and `WorkflowDispatchInputKeys`.** Both changed (`merge_group` added; `default`, `description`, `options` added) and neither is referenced outside generated code. `WorkflowDispatchInputKeys` now equals the hand-written `workflow-dispatch-input-field` section in `WorkflowSyntaxExpectedKeysParser`. That hand-written section can be dropped in a follow-up.
-- **schemastore-only differences**, recorded for reference: `issues` also lists `field_added` / `field_removed` / `status_changed`; `permissions.copilot-requests` allows only `write`; `workflowDispatchInput` is now a `oneOf` per `type`.
+- **`WebhookTypesCSharpGenerator` formatting.** `pull_request` and `pull_request_target` now share one type list, so the generator emits a shared helper `IsPullRequestType` for the first time. Its closing brace was emitted as `}    }` on one line. Fixed: the helper now ends with a newline.
+- **`ExpectedKeys.OnKeys` and `WorkflowDispatchInputKeys`.** Both changed (`merge_group` added; `default`, `description`, `options` added) and neither is referenced outside generated code. `WorkflowDispatchInputKeys` now equals the hand-written `workflow-dispatch-input-field` section in `WorkflowSyntaxExpectedKeysParser`. **Still open:** that hand-written section can be dropped.
+- **schemastore-only differences**, recorded for reference: `permissions.copilot-requests` allows only `write` (the docs also allow `none`); `workflowDispatchInput` is now a `oneOf` per `type`.
 
 ## 4. Test fallout
 
-The first refresh left 32 failures: 16 in `Seiton.Update.Tests`, 16 in `Seiton.Core.Tests`. `Seiton.Tests` (443) and `Seiton.Playground.Tests` (190) passed. After step 1, `Seiton.Update.Tests` is green and 17 failures remain, all in `Seiton.Core.Tests`.
+The first refresh left 32 failures: 16 in `Seiton.Update.Tests` and 16 in `Seiton.Core.Tests`. Moving `xcode-27*` to stable in step 1 added one more Core failure. All are resolved.
 
 | Tests | Count | Cause | Resolution |
 |---|---:|---|---|
-| `GitHubWorkflowStepSchemaParserTests`, step-schema merge and fetcher tests | 14 | Parser exception (§3.1) | **Fixed** in step 1 |
-| `RunnerLabelsDocs_ExtractsHostedRunnerLabels` | 1 | Asserted `ubuntu-26.04` is preview | **Fixed** in step 1: asserts stable, plus `xcode-27` |
-| `MergeParsedSources_CanonicalEntries_MatchExpectedContexts` | 1 | Asserted key `jobs.<job_id>.secrets.<secrets_id>` | **Fixed** in step 1: uses `<secret_id>` |
-| `RuleRegression_RunnerLabelRule_TableDriven` | 1 | `ok-macos-14` case | Replace with a supported label; add `macos-14` as an unknown-label case |
-| `RunnerLabelRule_LargerRunnerLabels_NotReportedAsUnknown` | 1 | Lists `macos-14-large`, `macos-14-xlarge` | Remove both |
-| `IsKnownHostedLabel_PreviewUbuntu2604Labels_AreRecognized` | 1 | Asserts preview status | Assert stable |
-| `IsKnownHostedLabel_PreviewXcode27Labels_AreRecognized` | 1 | Asserts preview status; new failure caused by step 1 moving `xcode-27*` to stable | Assert stable |
-| `.seiton.out` snapshot fixtures under `fixtures/schema/actionlint/testdata/{err,examples}` | 13 | Message text lists changed: job and workflow keys (`cache-mode`), permission scopes (`copilot-requests`), hosted labels (`macos-14`), `github` properties (`artifacts*`) | Regenerate after §3.2 and §3.4 land, then review the diff |
+| `GitHubWorkflowStepSchemaParserTests`, step-schema merge and fetcher tests | 14 | Parser exception (§3.1) | Fixed by the parser change |
+| `RunnerLabelsDocs_ExtractsHostedRunnerLabels` | 1 | Asserted `ubuntu-26.04` is preview | Asserts stable, plus `xcode-27` |
+| `MergeParsedSources_CanonicalEntries_MatchExpectedContexts` | 1 | Asserted key `jobs.<job_id>.secrets.<secrets_id>` | Uses `<secret_id>` |
+| `RuleRegression_RunnerLabelRule_TableDriven` | 1 | `ok-macos-14` case | Uses `macos-15`; `macos-14` added as a retired-label case |
+| `RunnerLabelRule_LargerRunnerLabels_NotReportedAsUnknown` | 1 | Listed `macos-14-large`, `macos-14-xlarge` | Removed |
+| `IsKnownHostedLabel_Preview*Labels_AreRecognized` | 2 | Asserted preview status for `ubuntu-26.04` and `xcode-27` | Renamed; assert stable |
+| `.seiton.out` snapshot fixtures under `fixtures/schema/actionlint/testdata/{err,examples}` | 13 | Message text lists changed: job and workflow keys (`cache-mode`), permission scopes (`copilot-requests`), hosted labels (`macos-14`), `github` properties (`artifacts*`) | Regenerated with `SEITON_UPDATE_OUT=1`; the diff contains only those list changes |
 
-Regenerate the snapshot fixtures last. The key-list messages will change again when §3.2 lands.
+Tests added for new behavior: 28 for `cache-mode` parsing, 1 that every generated job key consumes its value, 5 for Liquid-gated activity types, 14 for the step-schema and runner-label parsers and the generator, and 17 rule cases (7 reported, 10 not reported) plus 4 dedicated tests for `cache-poisoning-trigger`.
 
-## 5. Open decisions
+## 5. Decisions
 
-| ID | Question | Recommendation |
+| ID | Question | Outcome |
 |---|---|---|
-| D1 | Should `cache-mode` accept a `${{ }}` expression? The docs and schema show literal values only. | Accept literals only, and report an expression as invalid until GitHub documents otherwise. |
-| D2 | Should Liquid-gated `issues` activity types be accepted? | Yes: keep Liquid-gated values in the webhook docs parser so it matches the permissions and context-types parsers, and amend `Seiton_Update_spec.md` §4.3.1. This relaxes `syntax-check`, so it needs explicit approval. |
-| D3 | Is `macos-14` already retired, or still in a brownout window? | If retired, keep the refreshed data as is. If still runnable, add the three labels to `supplemental-labels.json` and `deprecated-labels.json` so users get a deprecation warning instead of "unknown". |
-| D4 | How should `cache-poisoning` use `cache-mode`? | Add the stricter check for explicit `write` / `write-only` on low-trust triggers. Treat suppression on `read` / `none` as a separate, explicitly approved change. |
+| D1 | Should `cache-mode` accept a `${{ }}` expression? | No. Literals only (§3.2). |
+| D2 | Should Liquid-gated `issues` activity types be accepted? | Yes (§3.3). Relaxes `syntax-check`; isolated in `4758597`. |
+| D3 | Is `macos-14` already retired? | Yes, on 2026-11-02 (§3.4). The refreshed data stands. |
+| D4 | How should `cache-poisoning-trigger` use `cache-mode`? | Stricter check added. Suppression on `read` / `none` is still open (§3.6). |
 
-## 6. Suggested order
+## 6. Performance
 
-1. **Update tooling** (done) — §3.1 step-schema parser, `xcode-` prefix in the runner docs parser, generator newline fix. `update` re-run end to end and confirmed to complete.
-2. **`cache-mode` parser support** — §3.2, spec first. Lands together with the regenerated `ExpectedKeys.g.cs`.
-3. **Data refresh commit** — all `data/sources/` and `Generated/` changes, the test updates in §4, snapshot fixtures, `docs/rules.md` examples.
-4. **Liquid-gated activity types** — §3.3, after D2.
-5. **`cache-poisoning` and `cache-mode`** — §3.6, after D4.
+The `cache-mode` change touches the workflow and job parse paths, and the rule change adds a per-job check.
 
-Steps 1–3 can be one PR or three, but step 3 must not merge before step 2.
+Allocated bytes, `CoreParsingBenchmark` (`WorkflowParser.Parse`), before → after:
 
-## 7. Performance
+| Size | Before | After |
+|---|---:|---:|
+| Small | 240 B | 248 B |
+| Medium | 840 B | 848 B |
+| Large | 2600 B | 2608 B |
 
-Step 2 touches the workflow and job parse paths. Take a `CoreLintBenchmark` baseline for mean time and allocated bytes on `main` before starting, and compare after. One extra key in `JobMappingKeyTable` (20 → 21 entries) and one stored scalar per workflow and job should not move either number; `jobKeyFirstMark` is sized from `KeyCount` and the duplicate bitmask is a `ulong`, so neither needs resizing.
-
-The other steps change generated lookup data or `Seiton.Update` only and do not affect the lint hot path.
+The flat +8 B is the one field added to the `Workflow` root object. `CoreLintBenchmark` allocations moved by the same 8 B (3.73 → 3.74 KB for Small). Both are inside the +10% budget.
