@@ -203,3 +203,17 @@ Allocated bytes, `CoreParsingBenchmark` (`WorkflowParser.Parse`), before → aft
 | Large | 2600 B | 2608 B |
 
 The flat +8 B is the one field added to the `Workflow` root object. `CoreLintBenchmark` allocations moved by the same 8 B (3.73 → 3.74 KB for Small). Both are inside the +10% budget.
+
+Mean time was compared between `72a9c58` (before) and `347f51d` (after), run back to back on one machine with the default BenchmarkDotNet job. The local `ShortRun` job was too noisy to judge: the same code varied by 40% between runs.
+
+| Benchmark | Case | Before | After |
+|---|---|---:|---:|
+| `LintEngine.Check` | Small, fix off | 58.52 μs | 57.61 μs |
+| `LintEngine.Check` | Small, fix on | 65.76 μs | 64.06 μs |
+| `LintEngine.Check` | Medium, fix off | 1,174.01 μs | 1,175.64 μs |
+| `LintEngine.Check` | Large, fix on | 28,152.88 μs | 28,701.82 μs |
+| `WorkflowParser.Parse` | Small | 46.08 μs | 41.73 μs |
+| `WorkflowParser.Parse` | Medium | 1,585.83 μs | 1,038.46 μs |
+| `WorkflowParser.Parse` | Large | 23,254.19 μs | 17,622.39 μs |
+
+The four `LintEngine.Check` rows are the ones where both runs were stable (standard deviation under 4% of the mean); the largest change is +1.9%. The "before" `WorkflowParser.Parse` runs and the two omitted `LintEngine.Check` cases had a standard deviation of 16% to 24%, so their lower "after" values show no regression but are not evidence of a speed-up.
