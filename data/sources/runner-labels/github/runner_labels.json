@@ -30,11 +30,10 @@
     "windows-2025",
     "windows-2025-vs2026",
     "windows-latest",
-    "windows-latest-8-cores"
-  ],
-  "previewLabels": [
+    "windows-latest-8-cores",
     "xcode-27",
     "xcode-27-xlarge"
   ],
+  "previewLabels": [],
   "deprecatedLabels": []
 }

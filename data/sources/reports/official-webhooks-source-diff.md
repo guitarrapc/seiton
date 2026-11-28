@@ -3,7 +3,7 @@
 - source-a: parsed schema input (raw schema file in-repo)
 - source-b: parsed docs input (raw GitHub Docs markdown in-repo)
 - exclude-schema-only: False
-- generated-at-utc: 2026-11-28T14:07:49.8027475Z
+- generated-at-utc: 2026-11-28T14:24:46.1518414Z
 
 Policy: normalized snapshot follows GitHub Docs for activity types when Docs table is parseable.
 

@@ -111,6 +111,14 @@
     {
       "label": "windows-latest",
       "isPreview": false
+    },
+    {
+      "label": "xcode-27",
+      "isPreview": false
+    },
+    {
+      "label": "xcode-27-xlarge",
+      "isPreview": false
     }
   ]
 }

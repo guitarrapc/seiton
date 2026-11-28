@@ -28,8 +28,7 @@ internal static class RunnerLabels
 
     internal static bool IsPreviewHostedLabel(ReadOnlySpan<byte> labelUtf8)
     {
-        return EqualsAsciiIgnoreCase(labelUtf8, "xcode-27"u8)
-            || EqualsAsciiIgnoreCase(labelUtf8, "xcode-27-xlarge"u8);
+        return false;
     }
 
     internal static bool IsStableHostedLabel(ReadOnlySpan<byte> labelUtf8)
@@ -62,7 +61,9 @@ internal static class RunnerLabels
             || EqualsAsciiIgnoreCase(labelUtf8, "windows-2025"u8)
             || EqualsAsciiIgnoreCase(labelUtf8, "windows-2025-vs2026"u8)
             || EqualsAsciiIgnoreCase(labelUtf8, "windows-latest"u8)
-            || EqualsAsciiIgnoreCase(labelUtf8, "windows-latest-8-cores"u8);
+            || EqualsAsciiIgnoreCase(labelUtf8, "windows-latest-8-cores"u8)
+            || EqualsAsciiIgnoreCase(labelUtf8, "xcode-27"u8)
+            || EqualsAsciiIgnoreCase(labelUtf8, "xcode-27-xlarge"u8);
     }
 
     internal static bool IsSelfHostedLabel(ReadOnlySpan<byte> labelUtf8)

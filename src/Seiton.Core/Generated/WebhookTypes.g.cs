@@ -228,7 +228,8 @@ internal static class WebhookTypes
         private static bool IsPullRequestType(ReadOnlySpan<byte> value)
         {
             return value.SequenceEqual("assigned"u8) || value.SequenceEqual("auto_merge_disabled"u8) || value.SequenceEqual("auto_merge_enabled"u8) || value.SequenceEqual("closed"u8) || value.SequenceEqual("converted_to_draft"u8) || value.SequenceEqual("demilestoned"u8) || value.SequenceEqual("dequeued"u8) || value.SequenceEqual("edited"u8) || value.SequenceEqual("enqueued"u8) || value.SequenceEqual("labeled"u8) || value.SequenceEqual("locked"u8) || value.SequenceEqual("milestoned"u8) || value.SequenceEqual("opened"u8) || value.SequenceEqual("ready_for_review"u8) || value.SequenceEqual("reopened"u8) || value.SequenceEqual("review_request_removed"u8) || value.SequenceEqual("review_requested"u8) || value.SequenceEqual("synchronize"u8) || value.SequenceEqual("unassigned"u8) || value.SequenceEqual("unlabeled"u8) || value.SequenceEqual("unlocked"u8);
-        }    }
+        }
+    }
     internal static readonly string[] AllEventNames =
     [
         "branch_protection_rule", "check_run", "check_suite", "create", "delete",

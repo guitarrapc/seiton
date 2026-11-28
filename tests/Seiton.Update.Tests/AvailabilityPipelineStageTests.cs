@@ -147,9 +147,9 @@ public sealed class AvailabilityPipelineStageTests
             await Assert.That(entries["jobs.<job_id>.steps.run"]).Contains("steps");
 
             // Reusable workflow call secrets: has secrets
-            await Assert.That(entries).ContainsKey("jobs.<job_id>.secrets.<secrets_id>");
-            await Assert.That(entries["jobs.<job_id>.secrets.<secrets_id>"]).Contains("secrets");
-            await Assert.That(entries["jobs.<job_id>.secrets.<secrets_id>"]).Contains("needs");
+            await Assert.That(entries).ContainsKey("jobs.<job_id>.secrets.<secret_id>");
+            await Assert.That(entries["jobs.<job_id>.secrets.<secret_id>"]).Contains("secrets");
+            await Assert.That(entries["jobs.<job_id>.secrets.<secret_id>"]).Contains("needs");
         }
         finally
         {

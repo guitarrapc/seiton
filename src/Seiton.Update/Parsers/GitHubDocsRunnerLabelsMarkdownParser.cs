@@ -9,9 +9,9 @@ internal sealed partial class GitHubDocsRunnerLabelsMarkdownParser
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
         TimeSpan.FromSeconds(2));
 
-    // Matches comma-separated labels in table cells: "macos-15-large (latest), macos-26-large"
+    // Matches comma-separated labels in table cells: "macos-15-large (latest), macos-26-large, xcode-27-xlarge"
     private static readonly Regex LargerLabelRegex = new(
-        @"(?<label>macos-[A-Za-z0-9][A-Za-z0-9.-]*)\s*(?<preview>\((?:public\s+)?preview\))?",
+        @"(?<label>(?:macos|xcode)-[A-Za-z0-9][A-Za-z0-9.-]*)\s*(?<preview>\((?:public\s+)?preview\))?",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
         TimeSpan.FromSeconds(2));
 
@@ -147,7 +147,8 @@ internal sealed partial class GitHubDocsRunnerLabelsMarkdownParser
     {
         if (value.StartsWith("ubuntu-", StringComparison.OrdinalIgnoreCase)
             || value.StartsWith("windows-", StringComparison.OrdinalIgnoreCase)
-            || value.StartsWith("macos-", StringComparison.OrdinalIgnoreCase))
+            || value.StartsWith("macos-", StringComparison.OrdinalIgnoreCase)
+            || value.StartsWith("xcode-", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
