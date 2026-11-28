@@ -12,11 +12,6 @@ internal sealed class GitHubDocsWebhookMarkdownParser
         "`(?<token>[a-z0-9_]+)`",
         RegexOptions.Compiled);
 
-    private static readonly Regex LiquidIfBlockRegex = new(
-        "\\{%\\s*ifversion\\b.*?%\\}.*?\\{%\\s*endif\\s*%\\}",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Singleline,
-        TimeSpan.FromSeconds(2));
-
     private static readonly Regex LiquidTagRegex = new(
         "\\{%.*?%\\}",
         RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.Singleline,
@@ -165,9 +160,10 @@ internal sealed class GitHubDocsWebhookMarkdownParser
             return true;
         }
 
-        // Remove Liquid condition blocks/tags and parse stable backtick tokens from the remaining content.
-        // This keeps static values (e.g. typed/untyped) while ignoring version-gated values.
-        var parseableCell = StripLiquidTemplateContent(typesCell);
+        // Remove the Liquid tags but keep what they wrap: a version-gated value (for example
+        // `{% ifversion issue-fields %}` around `field_added`) is valid on at least one GitHub
+        // version, and dropping it reports a working workflow as invalid.
+        var parseableCell = StripLiquidTags(typesCell);
 
         var values = new List<string>();
         foreach (Match token in BacktickTokenRegex.Matches(parseableCell))
@@ -193,9 +189,6 @@ internal sealed class GitHubDocsWebhookMarkdownParser
         return true;
     }
 
-    private static string StripLiquidTemplateContent(string value)
-    {
-        var withoutIfBlocks = LiquidIfBlockRegex.Replace(value, string.Empty);
-        return LiquidTagRegex.Replace(withoutIfBlocks, string.Empty);
-    }
+    private static string StripLiquidTags(string value)
+        => LiquidTagRegex.Replace(value, string.Empty);
 }
