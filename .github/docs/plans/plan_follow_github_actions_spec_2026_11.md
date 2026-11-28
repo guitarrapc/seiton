@@ -8,7 +8,7 @@ The refresh was not shippable as a data-only change. Two things blocked it: the 
 
 ## Status
 
-All five steps are done on branch `update`. `dotnet test` passes 3018 of 3019 (one pre-existing skip in `Seiton.Playground.Tests`), and `verify --dataset all` passes.
+All five steps and one review follow-up are done on branch `update`. `dotnet test` passes 3040 of 3041 (one pre-existing skip in `Seiton.Playground.Tests`), and `verify --dataset all` passes.
 
 | Step | State | Commit |
 |---|---|---|
@@ -18,10 +18,11 @@ All five steps are done on branch `update`. `dotnet test` passes 3018 of 3019 (o
 | 3. `cache-mode` parser support | Done | `7a7f881` |
 | 4. Liquid-gated activity types | Done | `4758597` |
 | 5. `cache-poisoning-trigger` and `cache-mode` | Done | `347f51d` |
+| Review follow-up: escaped `cache-mode` values (§3.2) | Done | `f95ddf1` |
 
 `c756a22` and `2e91de5` on their own still contain the `cache-mode` parser regression described in §3.2. It is fixed by `7a7f881`. Merge the branch as a whole, or squash it; do not cherry-pick the data refresh without the parser commit.
 
-Two items remain open and are not part of this branch: the relaxation in §3.6, and the cleanup in §3.7.
+Three items remain open and are not part of this branch: locating escaped scalars in the reader (§3.2), the relaxation in §3.6, and the cleanup in §3.7.
 
 ## 1. How the diff was produced
 
@@ -108,6 +109,8 @@ Fix (`Seiton_Parser_spec.md` §2.17):
 - In action metadata the key stays an unexpected root key.
 - The job-key `switch` has a `default` branch that skips the value. A test walks every generated job key and asserts its value is consumed, so a key the generated table learns before the parser does can no longer desynchronize the parse.
 
+**Review follow-up, escaped values.** The first version compared the string node's source slice with the four values. A review showed that `cache-mode: "\x77rite"` (the value `write`) was rejected with `workflow cache-mode '\n  bu' is invalid` on a later line, and that `cache-poisoning-trigger` then stayed silent. The cause is general: the reader locates a scalar by searching the source for its decoded bytes, and an escaped spelling is not there. `permissions`, `runs-on`, and `shell` values show the same symptom and are unchanged here. For `cache-mode` the value is now classified from the decoded scalar and stored as `CacheModeKind`; the rule decides from the kind, and an escaped value is located at the key (`Seiton_Parser_spec.md` §2.17). **Still open:** locating escaped scalars in the reader, which would fix the other fields.
+
 **D1, expressions: not accepted.** The context availability table in the GitHub Docs lists no contexts for `cache-mode` or `jobs.<job_id>.cache-mode`, the same as for `permissions`. A `${{ }}` value is reported as an invalid value like any other string outside the set.
 
 `feature_matrix.md` needed no change: it compares tools, not syntax coverage.
@@ -179,7 +182,7 @@ The first refresh left 32 failures: 16 in `Seiton.Update.Tests` and 16 in `Seito
 | `IsKnownHostedLabel_Preview*Labels_AreRecognized` | 2 | Asserted preview status for `ubuntu-26.04` and `xcode-27` | Renamed; assert stable |
 | `.seiton.out` snapshot fixtures under `fixtures/schema/actionlint/testdata/{err,examples}` | 13 | Message text lists changed: job and workflow keys (`cache-mode`), permission scopes (`copilot-requests`), hosted labels (`macos-14`), `github` properties (`artifacts*`) | Regenerated with `SEITON_UPDATE_OUT=1`; the diff contains only those list changes |
 
-Tests added for new behavior: 28 for `cache-mode` parsing, 1 that every generated job key consumes its value, 5 for Liquid-gated activity types, 14 for the step-schema and runner-label parsers and the generator, and 17 rule cases (7 reported, 10 not reported) plus 4 dedicated tests for `cache-poisoning-trigger`.
+Tests added for new behavior: 28 for `cache-mode` parsing, 1 that every generated job key consumes its value, 5 for Liquid-gated activity types, 14 for the step-schema and runner-label parsers and the generator, and 17 rule cases (7 reported, 10 not reported) plus 4 dedicated tests for `cache-poisoning-trigger`. The review follow-up added 21 parser cases for escaped and quoted `cache-mode` values, and 6 rule cases (2 reported, 4 not reported) plus 1 location test.
 
 ## 5. Decisions
 
@@ -203,6 +206,8 @@ Allocated bytes, `CoreParsingBenchmark` (`WorkflowParser.Parse`), before → aft
 | Large | 2600 B | 2608 B |
 
 The flat +8 B is the one field added to the `Workflow` root object. `CoreLintBenchmark` allocations moved by the same 8 B (3.73 → 3.74 KB for Small). Both are inside the +10% budget.
+
+The review follow-up (`f95ddf1`) added the one-byte `CacheModeKind` to the workflow and job nodes. Allocations did not move: 248 B, 848 B, and 2608 B for `WorkflowParser.Parse`, and 3.74 KB for `LintEngine.Check` Small.
 
 Mean time was compared between `72a9c58` (before) and `347f51d` (after), run back to back on one machine with the default BenchmarkDotNet job. The local `ShortRun` job was too noisy to judge: the same code varied by 40% between runs.
 
