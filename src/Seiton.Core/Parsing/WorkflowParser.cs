@@ -452,6 +452,7 @@ public static partial class WorkflowParser
         DefaultsId defaultsNode = default;
         ConcurrencyId concurrencyNode = default;
         StringNodeId cacheModeNode = default;
+        var cacheModeKind = CacheModeKind.Unspecified;
         var hasOn = false;
         var hasJobs = false;
         var lastRootKeyMark = new TextPosition(0, 1, 1);
@@ -583,7 +584,7 @@ public static partial class WorkflowParser
 
                         continue;
                     case WorkflowRootMappingKey.CacheMode:
-                        cacheModeNode = ParseCacheMode(ref reader, arena, ref diagnostics, source, default, jobLevel: false);
+                        cacheModeNode = ParseCacheMode(ref reader, arena, ref diagnostics, source, default, jobLevel: false, keyMark, out cacheModeKind);
                         continue;
                     default:
                         if (!reader.End)
@@ -739,6 +740,7 @@ public static partial class WorkflowParser
             Defaults = defaultsNode,
             Concurrency = concurrencyNode,
             CacheMode = cacheModeNode,
+            CacheModeKind = cacheModeKind,
             Jobs = jobs,
             Range = workflowRange,
         };
@@ -1359,36 +1361,85 @@ public static partial class WorkflowParser
     // `cache-mode` takes a literal only: GitHub lists no expression contexts for it, so a
     // `${{ }}` value fails the same literal check as any other string outside the set.
     // The path text is built only on the error path; a clean parse allocates nothing here.
-    private static StringNodeId ParseCacheMode<TReader>(ref TReader reader, AstArena arena, ref PooledBuffer<Diagnostic> diagnostics, ReadOnlySpan<byte> source, Utf8Slice jobId, bool jobLevel)
+    private static StringNodeId ParseCacheMode<TReader>(ref TReader reader, AstArena arena, ref PooledBuffer<Diagnostic> diagnostics, ReadOnlySpan<byte> source, Utf8Slice jobId, bool jobLevel, TextPosition keyMark, out CacheModeKind kind)
         where TReader : IYamlStreamReader, allows ref struct
     {
+        kind = CacheModeKind.Unspecified;
         if (reader.End)
         {
             return default;
         }
 
-        var node = ParseString(ref reader, arena, out var notScalar, out var errorMark, allowEmpty: true);
-        if (notScalar)
+        if (reader.CurrentKind != YamlEventKind.Scalar)
         {
-            AddError(ref diagnostics, $"{CacheModePath(source, jobId, jobLevel)} must be string", errorMark);
+            AddError(ref diagnostics, $"{CacheModePath(source, jobId, jobLevel)} must be string", reader.CurrentStart);
+            reader.SkipCurrentNode();
             return default;
         }
 
-        var value = arena.GetStringValue(node);
-        if (value.SequenceEqual("read"u8)
-            || value.SequenceEqual("write"u8)
-            || value.SequenceEqual("write-only"u8)
-            || value.SequenceEqual("none"u8))
+        // IsScalarQuoted must be called before GetScalarSlice (see ParseFloatOrExpression).
+        var isQuoted = reader.IsScalarQuoted();
+        var slice = reader.GetScalarSlice();
+
+        // Classify the decoded scalar, not the located source bytes: a double-quoted scalar can
+        // spell a value with escapes ("\x77rite"), and then the two differ.
+        var decoded = reader.GetScalarUtf8();
+        kind = ClassifyCacheMode(decoded);
+
+        // The reader locates a scalar by searching the source for its decoded bytes. An escaped
+        // spelling is not there, so the search lands on the next token or on a later scalar with
+        // the same text. Such a slice is dropped and the node is located at the key.
+        TextRange range;
+        if (decoded.Length == 0)
         {
-            return node;
+            range = BuildScalarLocation(reader.CurrentStart, 0);
+        }
+        else if (ValueDirectlyFollowsKey(source, keyMark.Offset, slice.Offset))
+        {
+            range = BuildScalarLocation(reader.ComputePositionFromOffset(slice.Offset), decoded.Length);
+        }
+        else
+        {
+            slice = default;
+            isQuoted = false;
+            range = BuildScalarLocation(keyMark, "cache-mode"u8.Length);
         }
 
-        var valueRange = arena.GetStringRange(node);
-        AddError(
-            ref diagnostics,
-            $"{CacheModePath(source, jobId, jobLevel)} '{Encoding.UTF8.GetString(value)}' is invalid; must be one of read, write, write-only, none",
-            new TextPosition(valueRange.Start, valueRange.StartLine, valueRange.StartColumn));
+        if (kind == CacheModeKind.Invalid)
+        {
+            AddError(
+                ref diagnostics,
+                $"{CacheModePath(source, jobId, jobLevel)} '{Encoding.UTF8.GetString(decoded)}' is invalid; must be one of read, write, write-only, none",
+                new TextPosition(range.Start, range.StartLine, range.StartColumn));
+        }
+
+        var node = arena.AddString(slice, isQuoted, range);
+        reader.Read();
         return node;
+    }
+
+    // True when only the key's closing quote, the mapping indicator, whitespace, and the value's
+    // opening quote lie between the `cache-mode` key and the located value.
+    private static bool ValueDirectlyFollowsKey(ReadOnlySpan<byte> source, int keyStart, int valueStart)
+    {
+        if ((uint)keyStart >= (uint)source.Length)
+        {
+            return false;
+        }
+
+        var keyEnd = keyStart + "cache-mode"u8.Length + (source[keyStart] is (byte)'"' or (byte)'\'' ? 1 : 0);
+        return valueStart >= keyEnd
+            && valueStart <= source.Length
+            && source[keyEnd..valueStart].IndexOfAnyExcept(": \t\r\n'\""u8) < 0;
+    }
+
+    private static CacheModeKind ClassifyCacheMode(ReadOnlySpan<byte> value)
+    {
+        if (value.SequenceEqual("read"u8)) return CacheModeKind.Read;
+        if (value.SequenceEqual("write"u8)) return CacheModeKind.Write;
+        if (value.SequenceEqual("write-only"u8)) return CacheModeKind.WriteOnly;
+        if (value.SequenceEqual("none"u8)) return CacheModeKind.None;
+        return CacheModeKind.Invalid;
     }
 
     private static string CacheModePath(ReadOnlySpan<byte> source, Utf8Slice jobId, bool jobLevel)

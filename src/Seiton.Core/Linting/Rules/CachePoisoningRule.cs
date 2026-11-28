@@ -37,25 +37,25 @@ public sealed class CachePoisoningRule() : RuleBase(RuleId.CachePoisoning)
             && HasLowTrustTrigger(workflow, additionalLowTrustTriggers);
 
         // A workflow-level value grants access only to jobs that do not set their own.
-        if (hasLowTrustTrigger && IsWriteCapableCacheMode(workflow.CacheMode) && AnyJobInheritsCacheMode(workflow))
+        if (hasLowTrustTrigger && IsWriteCapableCacheMode(workflow.CacheModeKind) && AnyJobInheritsCacheMode(workflow))
         {
             AddWorkflowWarning(
                 workflow,
-                $"workflow cache-mode '{workflow.CacheMode.Decode()}' {WriteCapableCacheModeAdvice}",
+                $"workflow cache-mode '{WriteCapableCacheModeName(workflow.CacheModeKind)}' {WriteCapableCacheModeAdvice}",
                 workflow.CacheMode.Range);
         }
     }
 
     public override void VisitJobPre(JobRef job)
     {
-        if (!hasLowTrustTrigger || !IsWriteCapableCacheMode(job.CacheMode))
+        if (!hasLowTrustTrigger || !IsWriteCapableCacheMode(job.CacheModeKind))
         {
             return;
         }
 
         AddJobWarning(
             job,
-            $"cache-mode '{job.CacheMode.Decode()}' in jobs.'{job.Id.Decode()}' {WriteCapableCacheModeAdvice}",
+            $"cache-mode '{WriteCapableCacheModeName(job.CacheModeKind)}' in jobs.'{job.Id.Decode()}' {WriteCapableCacheModeAdvice}",
             job.CacheMode.Range);
     }
 
@@ -120,11 +120,12 @@ public sealed class CachePoisoningRule() : RuleBase(RuleId.CachePoisoning)
 
     // An explicit write-capable `cache-mode` opts out of the read-only cache access that GitHub
     // gives low-trust runs by default. `read`, `none`, and invalid values grant no write access.
-    private static bool IsWriteCapableCacheMode(StringRef cacheMode)
-    {
-        var value = cacheMode.Value;
-        return value.SequenceEqual("write"u8) || value.SequenceEqual("write-only"u8);
-    }
+    // The kind comes from the decoded scalar, so an escaped spelling ("\x77rite") counts too.
+    private static bool IsWriteCapableCacheMode(CacheModeKind cacheMode)
+        => cacheMode is CacheModeKind.Write or CacheModeKind.WriteOnly;
+
+    private static string WriteCapableCacheModeName(CacheModeKind cacheMode)
+        => cacheMode == CacheModeKind.WriteOnly ? "write-only" : "write";
 
     private static bool AnyJobInheritsCacheMode(WorkflowRef workflow)
     {

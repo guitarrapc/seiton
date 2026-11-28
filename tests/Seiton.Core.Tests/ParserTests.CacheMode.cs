@@ -1,6 +1,7 @@
 ﻿using System.Text;
 using Seiton.Core.Generated;
 using Seiton.Core.Parsing;
+using Seiton.Core.Parsing.Ast;
 
 namespace Seiton.Core.Tests;
 
@@ -97,6 +98,8 @@ public sealed partial class ParserTests
         await Assert.That(result.Diagnostics).IsEmpty();
         await Assert.That(result.Workflow.CacheMode.HasValue).IsFalse();
         await Assert.That(job.CacheMode.HasValue).IsFalse();
+        await Assert.That(result.Workflow.CacheModeKind).IsEqualTo(CacheModeKind.Unspecified);
+        await Assert.That(job.CacheModeKind).IsEqualTo(CacheModeKind.Unspecified);
     }
 
     [Test]
@@ -125,6 +128,174 @@ public sealed partial class ParserTests
         await Assert.That(result.Workflow.CacheMode.Decode()).IsEqualTo("read");
         await Assert.That(build.CacheMode.Decode()).IsEqualTo("write");
         await Assert.That(test.CacheMode.HasValue).IsFalse();
+    }
+
+    // The decoded meaning is exposed as CacheModeKind; quoting style does not change it.
+    [Test]
+    [Arguments("read", CacheModeKind.Read)]
+    [Arguments("'write'", CacheModeKind.Write)]
+    [Arguments("\"write-only\"", CacheModeKind.WriteOnly)]
+    [Arguments("none", CacheModeKind.None)]
+    public async Task Parse_CacheMode_ValidLiteral_SetsKind(string value, CacheModeKind expected)
+    {
+        var yaml = $$"""
+        on: push
+        cache-mode: {{value}}
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            cache-mode: {{value}}
+            steps:
+              - run: echo ok
+        """;
+
+        using var result = ParseWorkflow(yaml);
+        result.Workflow.Jobs.TryGetValue("build"u8, out var job);
+
+        await Assert.That(result.Diagnostics).IsEmpty();
+        await Assert.That(result.Workflow.CacheModeKind).IsEqualTo(expected);
+        await Assert.That(job.CacheModeKind).IsEqualTo(expected);
+    }
+
+    // A double-quoted scalar may spell a valid value with YAML escapes. The source bytes then differ
+    // from the value, so validity must follow the decoded scalar.
+    [Test]
+    [Arguments("\"\\x77rite\"", CacheModeKind.Write)]
+    [Arguments("\"\\u0072ead\"", CacheModeKind.Read)]
+    [Arguments("\"write\\x2Donly\"", CacheModeKind.WriteOnly)]
+    [Arguments("\"n\\x6Fne\"", CacheModeKind.None)]
+    public async Task Parse_WorkflowCacheMode_EscapedValidLiteral_IsAcceptedAsDecodedValue(string value, CacheModeKind expected)
+    {
+        var yaml = $$"""
+        on: pull_request_target
+        cache-mode: {{value}}
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            steps:
+              - run: echo ok
+        """;
+
+        using var result = ParseWorkflow(yaml);
+
+        await Assert.That(result.Diagnostics).IsEmpty();
+        await Assert.That(result.Workflow.CacheMode.HasValue).IsTrue();
+        await Assert.That(result.Workflow.CacheModeKind).IsEqualTo(expected);
+        await Assert.That(result.Workflow.Jobs.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("\"\\x77rite\"", CacheModeKind.Write)]
+    [Arguments("\"\\u0072ead\"", CacheModeKind.Read)]
+    [Arguments("\"write\\x2Donly\"", CacheModeKind.WriteOnly)]
+    [Arguments("\"n\\x6Fne\"", CacheModeKind.None)]
+    public async Task Parse_JobCacheMode_EscapedValidLiteral_IsAcceptedAsDecodedValue(string value, CacheModeKind expected)
+    {
+        var yaml = $$"""
+        on: pull_request_target
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            cache-mode: {{value}}
+            timeout-minutes: 10
+            steps:
+              - run: echo ok
+        """;
+
+        using var result = ParseWorkflow(yaml);
+        result.Workflow.Jobs.TryGetValue("build"u8, out var job);
+
+        await Assert.That(result.Diagnostics).IsEmpty();
+        await Assert.That(job.CacheMode.HasValue).IsTrue();
+        await Assert.That(job.CacheModeKind).IsEqualTo(expected);
+        await Assert.That(job.TimeoutMinutes.HasValue).IsTrue();
+        await Assert.That(job.Steps.Count).IsEqualTo(1);
+    }
+
+    // Escapes that decode to something else stay invalid, and the message shows the decoded value.
+    // Single quotes do not process escapes, so the backslash is part of the value.
+    [Test]
+    [Arguments("\"\\x77rong\"", "wrong")]
+    [Arguments("\"\\x57rite\"", "Write")]
+    [Arguments("\"write\\x20\"", "write ")]
+    [Arguments("'\\x77rite'", "\\x77rite")]
+    public async Task Parse_CacheMode_EscapedInvalidValue_ReportsDecodedValue(string value, string decoded)
+    {
+        var yaml = $$"""
+        on: push
+        cache-mode: {{value}}
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            cache-mode: {{value}}
+            steps:
+              - run: echo ok
+        """;
+
+        using var result = ParseWorkflow(yaml);
+        result.Workflow.Jobs.TryGetValue("build"u8, out var job);
+
+        await Assert.That(result.Diagnostics.Count).IsEqualTo(2);
+        await Assert.That(result.Diagnostics[0].Message)
+            .IsEqualTo($"workflow cache-mode '{decoded}' is invalid; must be one of read, write, write-only, none");
+        await Assert.That(result.Diagnostics[1].Message)
+            .IsEqualTo($"jobs.'build'.cache-mode '{decoded}' is invalid; must be one of read, write, write-only, none");
+        await Assert.That(result.Workflow.CacheModeKind).IsEqualTo(CacheModeKind.Invalid);
+        await Assert.That(job.CacheModeKind).IsEqualTo(CacheModeKind.Invalid);
+        await Assert.That(job.Steps.Count).IsEqualTo(1);
+    }
+
+    // An escaped spelling cannot be found in the source by its decoded bytes. The diagnostic then
+    // points at the `cache-mode` key instead of at whatever token follows, or at a later scalar
+    // that happens to contain the decoded text (`contents: wrong` below).
+    [Test]
+    public async Task Parse_CacheMode_EscapedInvalidValue_ReportsAtKey()
+    {
+        var yaml = """
+        on: push
+        cache-mode: "\x77rong"
+        env:
+          contents: wrong
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            cache-mode: "\x77rong"
+            steps:
+              - run: echo wrong
+        """;
+
+        using var result = ParseWorkflow(yaml);
+
+        await Assert.That(result.Diagnostics.Count).IsEqualTo(2);
+        await Assert.That(result.Diagnostics[0].Location.StartLine).IsEqualTo(2);
+        await Assert.That(result.Diagnostics[0].Location.StartColumn).IsEqualTo(1);
+        await Assert.That(result.Diagnostics[1].Location.StartLine).IsEqualTo(8);
+        await Assert.That(result.Diagnostics[1].Location.StartColumn).IsEqualTo(5);
+    }
+
+    // Value location is unchanged for every spelling whose source bytes are the value.
+    [Test]
+    [Arguments("cache-mode: readwrite", 13)]
+    [Arguments("cache-mode:   'readwrite'", 16)]
+    [Arguments("cache-mode: \"readwrite\"", 14)]
+    [Arguments("\"cache-mode\": readwrite", 15)]
+    public async Task Parse_CacheMode_InvalidValue_ReportsAtValueWhenLocated(string line, int expectedColumn)
+    {
+        var yaml = $$"""
+        on: push
+        {{line}}
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            steps:
+              - run: echo ok
+        """;
+
+        using var result = ParseWorkflow(yaml);
+
+        await Assert.That(result.Diagnostics.Count).IsEqualTo(1);
+        await Assert.That(result.Diagnostics[0].Location.StartLine).IsEqualTo(2);
+        await Assert.That(result.Diagnostics[0].Location.StartColumn).IsEqualTo(expectedColumn);
     }
 
     [Test]
@@ -156,6 +327,7 @@ public sealed partial class ParserTests
         await Assert.That(result.Diagnostics[0].Location.StartLine).IsEqualTo(2);
         await Assert.That(result.Diagnostics[0].Location.StartColumn).IsEqualTo(13);
         await Assert.That(result.Workflow.CacheMode.HasValue).IsTrue();
+        await Assert.That(result.Workflow.CacheModeKind).IsEqualTo(CacheModeKind.Invalid);
     }
 
     [Test]
@@ -231,6 +403,8 @@ public sealed partial class ParserTests
         await Assert.That(result.Diagnostics[1].Message).IsEqualTo("jobs.'build'.cache-mode must be string");
         await Assert.That(result.Workflow.CacheMode.HasValue).IsFalse();
         await Assert.That(job.CacheMode.HasValue).IsFalse();
+        await Assert.That(result.Workflow.CacheModeKind).IsEqualTo(CacheModeKind.Unspecified);
+        await Assert.That(job.CacheModeKind).IsEqualTo(CacheModeKind.Unspecified);
         await Assert.That(job.Steps.Count).IsEqualTo(1);
     }
 

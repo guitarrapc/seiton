@@ -73,6 +73,7 @@ public static partial class WorkflowParser
         var wcInheritSecrets = false;
         SnapshotId snapshotNode = default;
         StringNodeId cacheModeNode = default;
+        var cacheModeKind = CacheModeKind.Unspecified;
         TextPosition stepsKeyPos = default;
         TextPosition runsOnKeyPos = default;
         TextPosition withKeyPos = default;
@@ -378,7 +379,7 @@ public static partial class WorkflowParser
                         break;
 
                     case ExpectedKeys.JobMappingKey.CacheMode:
-                        cacheModeNode = ParseCacheMode(ref reader, arena, ref diagnostics, source, jobId, jobLevel: true);
+                        cacheModeNode = ParseCacheMode(ref reader, arena, ref diagnostics, source, jobId, jobLevel: true, keyMark, out cacheModeKind);
                         break;
 
                     default:
@@ -503,6 +504,7 @@ public static partial class WorkflowParser
                 : default,
             Snapshot = snapshotNode,
             CacheMode = cacheModeNode,
+            CacheModeKind = cacheModeKind,
             Range = BuildCompositeLocation(jobIdMark, mappingEndMark),
         });
     }

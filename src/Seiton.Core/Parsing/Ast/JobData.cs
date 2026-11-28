@@ -52,8 +52,11 @@ public readonly struct JobData
 
     public SnapshotId Snapshot { get; init; }
 
-    /// <summary>The job-level <c>cache-mode:</c> value. default = key absent or not a scalar.</summary>
+    /// <summary>The job-level <c>cache-mode:</c> scalar (presence and location). default = key absent or not a scalar.</summary>
     public StringNodeId CacheMode { get; init; }
+
+    /// <summary>What the job-level <c>cache-mode:</c> value means. Read this, not the source bytes of <see cref="CacheMode"/>.</summary>
+    public CacheModeKind CacheModeKind { get; init; }
 
     public TextRange Range { get; init; }
 }

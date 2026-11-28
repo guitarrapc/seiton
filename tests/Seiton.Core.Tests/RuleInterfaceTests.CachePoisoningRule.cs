@@ -404,6 +404,79 @@ public sealed partial class RuleInterfaceTests
             jobs: {}
             """,
             []),
+            // YAML escapes in a double-quoted scalar: the decision follows the decoded value.
+            new RuleCase(
+            "ng-workflow-cache-mode-escaped-write-on-pull-request-target",
+            """
+            on: pull_request_target
+            cache-mode: "\x77rite"
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo ng
+            """,
+            ["workflow cache-mode 'write' grants cache write access on low-trust triggers"]),
+            new RuleCase(
+            "ng-job-cache-mode-escaped-write-only-on-pull-request-target",
+            """
+            on: pull_request_target
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    cache-mode: "write\x2Donly"
+                    steps:
+                        - run: echo ng
+            """,
+            ["cache-mode 'write-only' in jobs.'build' grants cache write access on low-trust triggers"]),
+            new RuleCase(
+            "ok-workflow-cache-mode-escaped-read-on-pull-request-target",
+            """
+            on: pull_request_target
+            cache-mode: "read"
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo ok
+            """,
+            []),
+            new RuleCase(
+            "ok-job-cache-mode-escaped-none-on-pull-request-target",
+            """
+            on: pull_request_target
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    cache-mode: "n\x6Fne"
+                    steps:
+                        - run: echo ok
+            """,
+            []),
+            new RuleCase(
+            "ok-job-cache-mode-escaped-write-on-push",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    cache-mode: "\x77rite"
+                    steps:
+                        - run: echo ok
+            """,
+            []),
+            new RuleCase(
+            "ok-job-cache-mode-single-quoted-backslash-is-not-write",
+            """
+            on: pull_request_target
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    cache-mode: '\x77rite'
+                    steps:
+                        - run: echo ok
+            """,
+            []),
         };
 
         await AssertRuleCases(new CachePoisoningRule(), "cache-poisoning-trigger", cases);
@@ -436,6 +509,41 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(diagnostics[0].Location.StartColumn).IsEqualTo(13);
         await Assert.That(diagnostics[1].Location.StartLine).IsEqualTo(10);
         await Assert.That(diagnostics[1].Location.StartColumn).IsEqualTo(17);
+    }
+
+    // An escaped spelling cannot be located in the source, so the warning points at the key rather
+    // than at a later scalar that contains the decoded text (`contents: write`).
+    [Test]
+    public async Task CachePoisoningRule_EscapedCacheModeWrite_ReportsAtKeyLocation()
+    {
+        var yaml = """
+        on: pull_request_target
+        cache-mode: "\x77rite"
+        permissions:
+          contents: write
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            steps:
+              - run: echo ng
+          other:
+            runs-on: ubuntu-latest
+            cache-mode: "write\x2Donly"
+            steps:
+              - run: echo ng
+        """.Replace("\r\n", "\n");
+
+        var engine = new LintEngine([new CachePoisoningRule()]);
+        using var result = engine.Check(System.Text.Encoding.UTF8.GetBytes(yaml), "test.yaml");
+        var diagnostics = result.Diagnostics.Where(d => d.RuleId == "cache-poisoning-trigger").ToList();
+
+        await Assert.That(diagnostics.Count).IsEqualTo(2);
+        await Assert.That(diagnostics[0].Message).Contains("workflow cache-mode 'write' grants");
+        await Assert.That(diagnostics[0].Location.StartLine).IsEqualTo(2);
+        await Assert.That(diagnostics[0].Location.StartColumn).IsEqualTo(1);
+        await Assert.That(diagnostics[1].Message).Contains("cache-mode 'write-only' in jobs.'other' grants");
+        await Assert.That(diagnostics[1].Location.StartLine).IsEqualTo(12);
+        await Assert.That(diagnostics[1].Location.StartColumn).IsEqualTo(5);
     }
 
     [Test]
