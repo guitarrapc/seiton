@@ -4,7 +4,7 @@
   "rawSources": [
     {
       "fileName": "aquasecurity_setup-trivy.action.yaml",
-      "sha256": "sha256:ebbd967df4bb297e9ef9212878988b326a9eecbbead97e695c393efc01afb922"
+      "sha256": "sha256:1053cbb3adb3570070cf15dd6bff8d31cabbf9b3bfc351b1924130d7656fc80a"
     }
   ],
   "actions": [

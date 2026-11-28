@@ -321,7 +321,7 @@ jobs:
 
 | Webhook event payload | Activity types | `GITHUB_SHA` | `GITHUB_REF` |
 | --------------------- | -------------- | ------------ | -------------|
-| [`issues`](/webhooks/webhook-events-and-payloads#issues) | - `opened`<br/>- `edited`<br/>- `deleted`<br/>- `transferred`<br/>- `pinned`<br/>- `unpinned`<br/>- `closed`<br/>- `reopened`<br/>- `assigned`<br/>- `unassigned`<br/>- `labeled`<br/>- `unlabeled`<br/>- `locked`<br/>- `unlocked`<br/>- `milestoned`<br/> - `demilestoned`<br/> - `typed`<br/> - `untyped`{% ifversion issue-fields %}<br/> - `field_added`<br/> - `field_removed`{% endif %} | Last commit on default branch | Default branch |
+| [`issues`](/webhooks/webhook-events-and-payloads#issues) | - `opened`<br/>- `edited`<br/>- `deleted`<br/>- `transferred`<br/>- `pinned`<br/>- `unpinned`<br/>- `closed`<br/>- `reopened`<br/>- `assigned`<br/>- `unassigned`<br/>- `labeled`<br/>- `unlabeled`<br/>- `locked`<br/>- `unlocked`<br/>- `milestoned`<br/> - `demilestoned`<br/> - `typed`<br/> - `untyped`{% ifversion issue-fields %}<br/> - `field_added`<br/> - `field_removed`{% endif %}{% ifversion issue-status-webhooks %}<br/> - `status_changed`{% endif %} | Last commit on default branch | Default branch |
 
 > [!NOTE]
 > * {% data reusables.developer-site.multiple_activity_types %} For information about each activity type, see [AUTOTITLE](/webhooks/webhook-events-and-payloads#issues). {% data reusables.developer-site.limit_workflow_to_activity_types %}
@@ -345,6 +345,64 @@ You can also run a workflow when an issue field value is set, changed, or cleare
 on:
   issues:
     types: [field_added, field_removed]
+```
+
+{% endif %}
+
+{% ifversion issue-status-webhooks %}
+
+> [!NOTE]
+> {% data reusables.issues.issue-status-webhooks-preview %}
+
+You can also run a workflow when the status of an issue changes. A workflow that uses the `status_changed` activity type runs whenever an issue's status changes. This includes status changes caused by creating, closing, reopening, or assigning an issue, or by changes to a linked pull request. In the workflow, the following properties of the `github.event` context describe the change.
+
+* `github.event.status` contains the status the issue changed to.
+* `github.event.changes.status.from` contains the previous status, or `null` if the issue didn't have one.
+* `github.event.issue.status` contains the status of the issue when the payload was built. Payloads for every `issues` activity type include this property.
+
+For more information, see [AUTOTITLE](/issues/tracking-your-work-with-issues/using-issues/issue-status-webhooks-and-workflows).
+
+> [!IMPORTANT]
+> {% data reusables.issues.status-changed-workflows-without-types %}
+
+To match one status, use its ID. You can find the ID of a status in the `status` object of a `status_changed` payload. For example, if the ID of the In review status is `8`, the following workflow runs when an issue moves to In review.
+
+```yaml
+on:
+  issues:
+    types: [status_changed]
+
+jobs:
+  in-review:
+    if: {% raw %}${{ github.event.status.id == 8 }}{% endraw %}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "Issue #$NUMBER moved to $STATUS"
+        env:
+          NUMBER: {% raw %}${{ github.event.issue.number }}{% endraw %}
+          STATUS: {% raw %}${{ github.event.status.name }}{% endraw %}
+```
+
+To match every status in a category, use the status's `category`. For example, the following workflow runs when an issue moves into the `started` category from a status in another category, or from no status. It doesn't run again when the issue moves between two statuses in the `started` category, such as from In progress to In review.
+
+```yaml
+on:
+  issues:
+    types: [status_changed]
+
+jobs:
+  work-started:
+    if: >-
+      {% raw %}${{ github.event.status.category == 'started' &&
+      (github.event.changes.status.from == null ||
+      github.event.changes.status.from.category != 'started') }}{% endraw %}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "Work started on issue #$NUMBER"
+        env:
+          NUMBER: {% raw %}${{ github.event.issue.number }}{% endraw %}
 ```
 
 {% endif %}
@@ -384,14 +442,17 @@ on:
 
 Runs your workflow when a pull request is added to a merge queue, which adds the pull request to a merge group. For more information see [AUTOTITLE](/pull-requests/how-tos/merge-and-close-pull-requests/merging-a-pull-request-with-a-merge-queue).
 
-For example, you can run a workflow when the `checks_requested` activity has occurred.
+You can use the `branches` or `branches-ignore` filter to configure your workflow to run only for merge groups that target specific branches. For more information, see [AUTOTITLE](/actions/using-workflows/workflow-syntax-for-github-actions#onmerge_groupbranchesbranches-ignore).
+
+For example, the following workflow runs when the `checks_requested` activity occurs for a merge group that targets `main`.
 
 ```yaml
 on:
   pull_request:
-    branches: [ "main" ]
+    branches: [main]
   merge_group:
     types: [checks_requested]
+    branches: [main]
 ```
 
 ## `milestone`
@@ -1073,7 +1134,7 @@ on: workflow_call
 > [!NOTE]
 > {% data reusables.actions.branch-requirement %}
 
-To enable a workflow to be triggered manually, you need to configure the `workflow_dispatch` event. You can manually trigger a workflow run using the {% data variables.product.github %} API, {% data variables.product.prodname_cli %}, or the {% data variables.product.github %} UI. For more information, see [AUTOTITLE](/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
+To enable a workflow to be triggered manually, you need to configure the `workflow_dispatch` event. On the {% data variables.product.github %} UI, the "Run workflow" button will be present if the workflow file exists on the default branch. Once a workflow has run at least once, you can dispatch it against any branch or tag via the {% data variables.product.github %} API or {% data variables.product.prodname_cli %}. For more information, see [AUTOTITLE](/actions/how-tos/manage-workflow-runs/manually-run-a-workflow).
 
 ```yaml
 on: workflow_dispatch
@@ -1248,6 +1309,9 @@ on:
 jobs:
   download:
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      issues: write
     steps:
       - name: 'Download artifact'
         uses: {% data reusables.actions.action-download-artifact %}
