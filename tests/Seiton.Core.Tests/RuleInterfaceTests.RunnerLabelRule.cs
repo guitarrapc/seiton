@@ -37,19 +37,19 @@ public sealed partial class RuleInterfaceTests
             """,
             []),
             new RuleCase(
-            "ok-macos-14",
+            "ok-macos-15",
             """
             on: push
             jobs:
                 build:
-                    runs-on: macos-14
+                    runs-on: macos-15
                     permissions: {}
                     steps:
                         - run: echo ok
             """,
             []),
             new RuleCase(
-            "ok-ubuntu-26-04-preview",
+            "ok-ubuntu-26-04",
             """
             on: push
             jobs:
@@ -61,7 +61,7 @@ public sealed partial class RuleInterfaceTests
             """,
             []),
             new RuleCase(
-            "ok-ubuntu-26-04-arm-preview",
+            "ok-ubuntu-26-04-arm",
             """
             on: push
             jobs:
@@ -73,7 +73,7 @@ public sealed partial class RuleInterfaceTests
             """,
             []),
             new RuleCase(
-            "ok-xcode-27-preview",
+            "ok-xcode-27",
             """
             on: push
             jobs:
@@ -85,7 +85,7 @@ public sealed partial class RuleInterfaceTests
             """,
             []),
             new RuleCase(
-            "ok-xcode-27-xlarge-preview",
+            "ok-xcode-27-xlarge",
             """
             on: push
             jobs:
@@ -132,6 +132,18 @@ public sealed partial class RuleInterfaceTests
                         - run: echo ng
             """,
             ["is unknown. available labels are"]),
+            new RuleCase(
+            "ng-retired-macos-14-label",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: macos-14
+                    permissions: {}
+                    steps:
+                        - run: echo ng
+            """,
+            ["label \"macos-14\" is unknown. available labels are"]),
             new RuleCase(
             "ng-unknown-mapping-label",
             """
@@ -507,15 +519,13 @@ public sealed partial class RuleInterfaceTests
     [Test]
     public async Task RunnerLabelRule_LargerRunnerLabels_NotReportedAsUnknown()
     {
-        // GitHub larger runners (macOS from docs + Ubuntu/Windows supplemental) should be known labels.
+        // GitHub larger runners (macOS and Xcode from docs + Ubuntu/Windows supplemental) should be known labels.
         var cases = new[]
         {
             "macos-latest-xlarge",
             "macos-latest-large",
             "macos-15-xlarge",
             "macos-15-large",
-            "macos-14-xlarge",
-            "macos-14-large",
             "macos-26-xlarge",
             "macos-26-large",
             // Supplemental larger runners (not in docs, from blog announcement)
@@ -523,7 +533,6 @@ public sealed partial class RuleInterfaceTests
             "ubuntu-latest-8-cores",
             "ubuntu-latest-16-cores",
             "windows-latest-8-cores",
-            // Supplemental preview runners (not in docs yet)
             "xcode-27-xlarge",
         };
 

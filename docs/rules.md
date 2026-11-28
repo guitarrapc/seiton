@@ -811,7 +811,7 @@ jobs:
     strategy:
       matrix:
         node: [10, 12, 14]
-        os: [ubuntu-24.04, macos-14]
+        os: [ubuntu-24.04, macos-15]
         exclude:
           - node: 13        # ERROR: value 13 does not match matrix combinations
             os: ubuntu-24.04
@@ -828,10 +828,10 @@ jobs:
     strategy:
       matrix:
         node: [10, 12, 14]
-        os: [ubuntu-24.04, macos-14]
+        os: [ubuntu-24.04, macos-15]
         exclude:
           - node: 10
-            os: macos-14
+            os: macos-15
     steps:
       - run: echo ok
 ```
