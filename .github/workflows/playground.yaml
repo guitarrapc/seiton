@@ -65,7 +65,7 @@ jobs:
         with:
           dotnet-version: 10.0
       - name: Install wasm-tools workload
-        run: dotnet workload install wasm-tools
+        run: dotnet workload install wasm-tools-net10
       # No -p:Version: the tree at this ref already defines Version (Directory.Build.props etc.).
       - name: Publish Playground (browser-wasm Release)
         run: |
