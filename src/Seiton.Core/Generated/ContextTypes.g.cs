@@ -27,6 +27,8 @@ internal static class ContextTypes
                 { new Utf8String("actor_id"u8), ExprType.String },
                 { new Utf8String("api_url"u8), ExprType.String },
                 { new Utf8String("artifact_cache_size_limit"u8), ExprType.Number },
+                { new Utf8String("artifacts"u8), ExprType.String },
+                { new Utf8String("artifacts_list"u8), ExprType.String },
                 { new Utf8String("base_ref"u8), ExprType.String },
                 { new Utf8String("env"u8), ExprType.String },
                 { new Utf8String("event"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },

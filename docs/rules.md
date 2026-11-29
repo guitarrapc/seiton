@@ -811,7 +811,7 @@ jobs:
     strategy:
       matrix:
         node: [10, 12, 14]
-        os: [ubuntu-24.04, macos-14]
+        os: [ubuntu-24.04, macos-15]
         exclude:
           - node: 13        # ERROR: value 13 does not match matrix combinations
             os: ubuntu-24.04
@@ -828,10 +828,10 @@ jobs:
     strategy:
       matrix:
         node: [10, 12, 14]
-        os: [ubuntu-24.04, macos-14]
+        os: [ubuntu-24.04, macos-15]
         exclude:
           - node: 10
-            os: macos-14
+            os: macos-15
     steps:
       - run: echo ok
 ```
@@ -1996,7 +1996,7 @@ jobs:
 |---|---|---|
 | ✓ | — | ✗ |
 
-Warns when a **write-capable** `actions/cache` step appears in a workflow whose `on:` includes a **low-trust trigger** that can run on the default-branch cache scope. This aligns with [GitHub Actions read-only cache tokens for low-trust triggers](https://github.blog/changelog/2026-06-26-read-only-actions-cache-for-untrusted-triggers/) and the [dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers).
+Warns when a **write-capable** `actions/cache` step, or an explicit **`cache-mode: write`** / **`cache-mode: write-only`**, appears in a workflow whose `on:` includes a **low-trust trigger** that can run on the default-branch cache scope. This aligns with [GitHub Actions read-only cache tokens for low-trust triggers](https://github.blog/changelog/2026-06-26-read-only-actions-cache-for-untrusted-triggers/) and the [dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers).
 
 Built-in low-trust triggers: `pull_request_target`, `workflow_run`, `issue_comment`.
 
@@ -2013,6 +2013,29 @@ Built-in low-trust triggers: `pull_request_target`, `workflow_run`, `issue_comme
 | `actions/cache/restore` | No (restore-only) |
 
 `lookup-only: true` on `actions/cache` skips download but **does not** disable saves.
+
+**Explicit `cache-mode`:**
+
+GitHub gives low-trust runs read-only cache access by default. Declaring `cache-mode: write` or `cache-mode: write-only` opts out of that default and lets a low-trust run write caches that trusted workflows later restore.
+
+| Declaration | Reported |
+|---|---|
+| Job-level `cache-mode: write` / `write-only` | Yes, including a job that calls a reusable workflow |
+| Workflow-level `cache-mode: write` / `write-only` | Yes, when at least one job has no `cache-mode` of its own |
+| Workflow-level value that every job overrides | No (it grants nothing) |
+| `cache-mode: read` / `none`, or no `cache-mode` | No |
+
+`cache-mode: read` or `none` does not silence the write-capable cache step warning; switch the step to `actions/cache/restore` as well.
+
+```yaml
+on: pull_request_target
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    cache-mode: write                # WARNING: cache write access on low-trust trigger
+    steps:
+      - run: make build
+```
 
 **Example trigger:**
 
@@ -2046,6 +2069,7 @@ jobs:
 
 - On low-trust triggers, use `actions/cache/restore` (restore-only) or split workflows so trusted triggers (`push`, `schedule`, `workflow_dispatch`, etc.) perform cache saves.
 - Keep cache saves on trusted triggers that update the default-branch cache scope.
+- Remove a write-capable `cache-mode` from low-trust workflows, or set `cache-mode: read` / `none` to state the restriction explicitly.
 
 ```yaml
 # Trusted trigger: save caches

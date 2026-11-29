@@ -4,26 +4,14 @@
   "rawSources": [
     {
       "fileName": "github-hosted-runners.docs.md",
-      "sha256": "sha256:00de6d25d34517f5e5fda1af9a3443af7ea3e33ee591efb657628a8d3d3c41bf"
+      "sha256": "sha256:9745b4a47e889a2e77a7a6da7d646f4121935513a2aebf93a377b239f6fbc048"
     },
     {
       "fileName": "larger-runners.docs.md",
-      "sha256": "sha256:1ce785dbd5c38e7839745855a2b0d50f5afe5adbbb2728c0b24e3139804aec77"
+      "sha256": "sha256:a66d64d6d638297d43a671b7a5be81f91ba85fcc7498bbe52d5f17d2106cce13"
     }
   ],
   "labels": [
-    {
-      "label": "macos-14",
-      "isPreview": false
-    },
-    {
-      "label": "macos-14-large",
-      "isPreview": false
-    },
-    {
-      "label": "macos-14-xlarge",
-      "isPreview": false
-    },
     {
       "label": "macos-15",
       "isPreview": false
@@ -86,11 +74,11 @@
     },
     {
       "label": "ubuntu-26.04",
-      "isPreview": true
+      "isPreview": false
     },
     {
       "label": "ubuntu-26.04-arm",
-      "isPreview": true
+      "isPreview": false
     },
     {
       "label": "ubuntu-latest",
@@ -106,7 +94,7 @@
     },
     {
       "label": "windows-11-vs2026-arm",
-      "isPreview": true
+      "isPreview": false
     },
     {
       "label": "windows-2022",
@@ -122,6 +110,14 @@
     },
     {
       "label": "windows-latest",
+      "isPreview": false
+    },
+    {
+      "label": "xcode-27",
+      "isPreview": false
+    },
+    {
+      "label": "xcode-27-xlarge",
       "isPreview": false
     }
   ]

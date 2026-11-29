@@ -4,7 +4,7 @@
   "rawSources": [
     {
       "fileName": "workflow-syntax.md",
-      "sha256": "sha256:39956f62e8fafb6465ed7dd3458d463c6375255972ee2d1afdebc1581a26e379"
+      "sha256": "sha256:9ed43ea04708b8a60e001e7cf09ff29c4c98b25a6f2326eacc647ab7c66afd19"
     }
   ],
   "sections": [
@@ -65,6 +65,7 @@
       "name": "job",
       "description": "Expected keys for jobs.\u003Cjob_id\u003E",
       "keys": [
+        "cache-mode",
         "concurrency",
         "container",
         "continue-on-error",
@@ -113,6 +114,7 @@
       "name": "on",
       "description": "Expected keys for on",
       "keys": [
+        "merge_group",
         "pull_request",
         "pull_request_target",
         "push",
@@ -289,6 +291,7 @@
       "name": "workflow",
       "description": "Top-level workflow keys",
       "keys": [
+        "cache-mode",
         "concurrency",
         "defaults",
         "env",
@@ -343,6 +346,9 @@
       "name": "workflow-dispatch-input",
       "description": "Expected keys for on.workflow_dispatch.inputs.\u003Cinput_id\u003E",
       "keys": [
+        "default",
+        "description",
+        "options",
         "required",
         "type"
       ]

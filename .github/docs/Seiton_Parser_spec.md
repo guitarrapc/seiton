@@ -129,6 +129,8 @@ sequenceDiagram
 | Env | Env? | - | `env:` |
 | Defaults | Defaults? | - | `defaults:` |
 | Concurrency | Concurrency? | - | `concurrency:` |
+| CacheMode | StringNode? | - | `cache-mode:` (§2.17) |
+| CacheModeKind | CacheModeKind | - | Decoded meaning of `cache-mode:` (§2.17) |
 | Jobs | map[string, Job] | ✓ | `jobs:` mapping |
 | Range | TextRange | ✓ | Source range |
 
@@ -227,6 +229,8 @@ WorkflowCallEventOutput: `Name`, `Description?`, `Value` (required)
 | ContinueOnError | BoolNode? | - | `continue-on-error:` |
 | Container | Container? | - | `container:` |
 | Services | Services? | - | `services:` |
+| CacheMode | StringNode? | - | `cache-mode:` (§2.17) |
+| CacheModeKind | CacheModeKind | - | Decoded meaning of `cache-mode:` (§2.17) |
 | WorkflowCall | WorkflowCall? | ※ | `uses:` reusable workflow call |
 
 ### 2.5 Step
@@ -337,6 +341,30 @@ Required-key validation: When parsing in action-metadata mode, the parser checks
 
 ---
 
+### 2.17 CacheMode
+
+`cache-mode` sets the level of GitHub Actions cache access. It is valid at the workflow top level and on a job, including a job that calls a reusable workflow. A job value overrides the workflow value for that job.
+
+- The value is a literal string: `read`, `write`, `write-only`, or `none`. The comparison is case-sensitive.
+- Expressions are not accepted. The context availability table in the GitHub Docs lists no contexts for `cache-mode` or `jobs.<job_id>.cache-mode`, so a `${{ }}` value is reported as an invalid value like any other string outside the set.
+- Validity follows the decoded YAML scalar, not the source text. `cache-mode: "\x77rite"` is the value `write`. The invalid-value message shows the decoded value.
+- The meaning is stored next to the node as `CacheModeKind`: `Unspecified` (key absent or not a scalar), `Read`, `Write`, `WriteOnly`, `None`, or `Invalid`. Consumers decide from the kind and use the node only for presence and location.
+- The node is stored even when the value is invalid, so that later analysis can still locate it.
+- An absent key leaves the field empty. The parser does not compute the trigger-dependent default that GitHub applies.
+- In action-metadata mode `cache-mode` is not a root key and is reported as an unexpected key.
+
+| Condition | Message |
+|---|---|
+| Value outside the set, at workflow level | `workflow cache-mode '{value}' is invalid; must be one of read, write, write-only, none` |
+| Value outside the set, on a job | `jobs.'{job_id}'.cache-mode '{value}' is invalid; must be one of read, write, write-only, none` |
+| Sequence or mapping value | `workflow cache-mode must be string` / `jobs.'{job_id}'.cache-mode must be string` |
+
+**Why the kind is stored separately**: a string node is a slice of the source, and the reader finds that slice by searching the source for the decoded scalar. A double-quoted scalar that uses escapes does not contain its decoded bytes, so the search lands on the following token, or on a later scalar that happens to hold the same text. Comparing the slice with `write` then rejected a valid value with a message quoting unrelated text, and the lint check that depends on the value saw nothing. This limit applies to every string node, not only to `cache-mode`; `cache-mode` avoids it because its value set is closed and can be classified from the decoded scalar at parse time.
+
+**Location of an escaped value**: when the located slice does not directly follow the `cache-mode` key, the slice is discarded and the node is located at the key. The node's text is then empty. A diagnostic on the key's line is preferred to one on an unrelated later line.
+
+**Why the key needs explicit handling**: job keys are dispatched through a table generated from the GitHub Docs. When the docs add a key, the table recognizes it before the parser knows how to read its value. A recognized key whose value is not consumed makes the parser read that value as the next key, and one valid line then produces several unrelated errors. A recognized job key with no dedicated handling must therefore skip its value.
+
 ## 3. Parse Algorithms
 
 ### 3.1 Basic Design
@@ -422,6 +450,7 @@ ParseWorkflow(utf8Yaml) -> ParseResult
        "env"          -> ParseEnv -> workflow.Env
        "defaults"     -> ParseDefaults -> workflow.Defaults
        "concurrency"  -> ParseConcurrency -> workflow.Concurrency
+       "cache-mode"   -> ParseCacheMode -> workflow.CacheMode
        "jobs"         -> ParseJobs -> workflow.Jobs
        other          -> UnexpectedKey error + SkipValue
   4. Required key validation: error if "on" or "jobs" missing
@@ -593,9 +622,11 @@ ParseJob(id, node):
     "continue-on-error" -> parseBool
     "container"        -> ParseContainer
     "services"         -> ParseServices
+    "cache-mode"       -> ParseCacheMode
     "uses"             -> parseString -> WorkflowCall.Uses
     "with"             -> mapping -> WorkflowCall.Inputs
     "secrets"          -> "inherit" or mapping -> WorkflowCall.Secrets
+    recognized key without handling -> SkipValue
     other              -> unexpectedKey
 
   Post-validation:
@@ -612,7 +643,7 @@ ParseJob(id, node):
 #### 3.10.1 Allowed Keys for Reusable Workflow Calls
 
 Keys allowed when calling via `uses`:
-- `name`, `uses`, `with`, `secrets`, `needs`, `if`, `permissions`, `concurrency`, `strategy`
+- `name`, `uses`, `with`, `secrets`, `needs`, `if`, `permissions`, `concurrency`, `strategy`, `cache-mode`
 
 All other keys produce a `stepsOnlyKey` error.
 
@@ -1314,7 +1345,7 @@ Below is the complete list of allowed keys for each mapping section. All unknown
 ### 11.1 Workflow Top-Level
 
 ```
-name, run-name, on, permissions, env, defaults, concurrency, jobs
+name, run-name, on, permissions, env, defaults, concurrency, cache-mode, jobs
 ```
 
 ### 11.2 Job
@@ -1322,7 +1353,7 @@ name, run-name, on, permissions, env, defaults, concurrency, jobs
 ```
 name, needs, runs-on, permissions, environment, concurrency, outputs,
 env, defaults, if, steps, timeout-minutes, strategy, continue-on-error,
-container, services, uses, with, secrets, snapshot
+container, services, uses, with, secrets, snapshot, cache-mode
 ```
 
 ### 11.3 Step

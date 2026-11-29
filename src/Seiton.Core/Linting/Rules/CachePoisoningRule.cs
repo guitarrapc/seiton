@@ -14,6 +14,9 @@ namespace Seiton.Core.Linting.Rules;
 /// </summary>
 public sealed class CachePoisoningRule() : RuleBase(RuleId.CachePoisoning)
 {
+    private const string WriteCapableCacheModeAdvice =
+        "grants cache write access on low-trust triggers and bypasses the default read-only cache access; use 'read' or 'none', or save caches from trusted triggers only (push, schedule, workflow_dispatch, etc.)";
+
     private bool hasLowTrustTrigger;
     private HashSet<string> additionalLowTrustTriggers = [];
 
@@ -32,6 +35,28 @@ public sealed class CachePoisoningRule() : RuleBase(RuleId.CachePoisoning)
         base.VisitWorkflowPre(workflow);
         hasLowTrustTrigger = Config.Utf8Yaml is not null
             && HasLowTrustTrigger(workflow, additionalLowTrustTriggers);
+
+        // A workflow-level value grants access only to jobs that do not set their own.
+        if (hasLowTrustTrigger && IsWriteCapableCacheMode(workflow.CacheModeKind) && AnyJobInheritsCacheMode(workflow))
+        {
+            AddWorkflowWarning(
+                workflow,
+                $"workflow cache-mode '{WriteCapableCacheModeName(workflow.CacheModeKind)}' {WriteCapableCacheModeAdvice}",
+                workflow.CacheMode.Range);
+        }
+    }
+
+    public override void VisitJobPre(JobRef job)
+    {
+        if (!hasLowTrustTrigger || !IsWriteCapableCacheMode(job.CacheModeKind))
+        {
+            return;
+        }
+
+        AddJobWarning(
+            job,
+            $"cache-mode '{WriteCapableCacheModeName(job.CacheModeKind)}' in jobs.'{job.Id.Decode()}' {WriteCapableCacheModeAdvice}",
+            job.CacheMode.Range);
     }
 
     public override void VisitStep(StepRef step)
@@ -91,6 +116,29 @@ public sealed class CachePoisoningRule() : RuleBase(RuleId.CachePoisoning)
         }
 
         return additionalLowTrustTriggers.Contains(NormalizeAsciiLower(hook));
+    }
+
+    // An explicit write-capable `cache-mode` opts out of the read-only cache access that GitHub
+    // gives low-trust runs by default. `read`, `none`, and invalid values grant no write access.
+    // The kind comes from the decoded scalar, so an escaped spelling ("\x77rite") counts too.
+    private static bool IsWriteCapableCacheMode(CacheModeKind cacheMode)
+        => cacheMode is CacheModeKind.Write or CacheModeKind.WriteOnly;
+
+    private static string WriteCapableCacheModeName(CacheModeKind cacheMode)
+        => cacheMode == CacheModeKind.WriteOnly ? "write-only" : "write";
+
+    private static bool AnyJobInheritsCacheMode(WorkflowRef workflow)
+    {
+        var jobs = workflow.Jobs;
+        for (var i = 0; i < jobs.Count; i++)
+        {
+            if (!jobs.GetAt(i).Value.CacheMode.HasValue)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsWriteCapableCacheAction(ReadOnlySpan<byte> uses)
