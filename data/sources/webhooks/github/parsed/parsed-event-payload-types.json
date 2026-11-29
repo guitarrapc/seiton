@@ -1196,6 +1196,56 @@
       ]
     },
     {
+      "name": "issue_relates_to",
+      "properties": [
+        {
+          "name": "action",
+          "type": "string",
+          "elementType": null
+        },
+        {
+          "name": "installation",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "issue",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "issue_id",
+          "type": "number",
+          "elementType": null
+        },
+        {
+          "name": "organization",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "related_issue",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "related_issue_id",
+          "type": "number",
+          "elementType": null
+        },
+        {
+          "name": "repository",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "sender",
+          "type": "object",
+          "elementType": null
+        }
+      ]
+    },
+    {
       "name": "issues",
       "properties": [
         {
@@ -3385,7 +3435,7 @@
   "rawSources": [
     {
       "fileName": "webhook-events-and-payloads.html",
-      "sha256": "sha256:601767ec8238ddee55bf4f9563f536059fbf0f3b8a59767ffb86ec45915f5038"
+      "sha256": "sha256:b99289284a67f905645443297af31f27b6e39e1e6671f5a3ba1c6521671387c1"
     }
   ]
 }

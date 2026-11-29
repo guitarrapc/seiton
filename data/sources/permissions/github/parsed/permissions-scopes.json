@@ -5,7 +5,7 @@
   "rawSources": [
     {
       "fileName": "github-token-available-permissions.md",
-      "sha256": "sha256:f33d4c386b317098612b0a6ac15e0cf8a3a66d585001bccd0e69bdc607332d33"
+      "sha256": "sha256:eb094f3263420ba6007dad1fd2228396db5bff64780ab3396d2090bfb347c0a7"
     }
   ],
   "scopes": [
@@ -53,6 +53,13 @@
       "name": "contents",
       "allowed": [
         "read",
+        "write",
+        "none"
+      ]
+    },
+    {
+      "name": "copilot-requests",
+      "allowed": [
         "write",
         "none"
       ]

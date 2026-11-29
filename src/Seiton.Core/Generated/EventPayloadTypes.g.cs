@@ -377,6 +377,21 @@ internal static class EventPayloadTypes
         },
         dynamicPropertyType: ExprType.Any);
 
+    private static readonly ObjectExprType IssueRelatesToEventType = ExprType.Object(
+        new Dictionary<Utf8String, ExprType>
+        {
+            { new Utf8String("action"u8), ExprType.String },
+            { new Utf8String("installation"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("issue"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("issue_id"u8), ExprType.Number },
+            { new Utf8String("organization"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("related_issue"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("related_issue_id"u8), ExprType.Number },
+            { new Utf8String("repository"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("sender"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+        },
+        dynamicPropertyType: ExprType.Any);
+
     private static readonly ObjectExprType IssuesEventType = ExprType.Object(
         new Dictionary<Utf8String, ExprType>
         {
@@ -1224,6 +1239,12 @@ internal static class EventPayloadTypes
         if (SpanHelpers.EqualsAsciiIgnoreCase(eventNameUtf8, "issue_dependencies"u8))
         {
             payloadType = IssueDependenciesEventType;
+            return true;
+        }
+
+        if (SpanHelpers.EqualsAsciiIgnoreCase(eventNameUtf8, "issue_relates_to"u8))
+        {
+            payloadType = IssueRelatesToEventType;
             return true;
         }
 

@@ -72,6 +72,8 @@ public static partial class WorkflowParser
         TextRange? wcSecretsKeyRange = null;
         var wcInheritSecrets = false;
         SnapshotId snapshotNode = default;
+        StringNodeId cacheModeNode = default;
+        var cacheModeKind = CacheModeKind.Unspecified;
         TextPosition stepsKeyPos = default;
         TextPosition runsOnKeyPos = default;
         TextPosition withKeyPos = default;
@@ -375,6 +377,21 @@ public static partial class WorkflowParser
                         }
 
                         break;
+
+                    case ExpectedKeys.JobMappingKey.CacheMode:
+                        cacheModeNode = ParseCacheMode(ref reader, arena, ref diagnostics, source, jobId, jobLevel: true, keyMark, out cacheModeKind);
+                        break;
+
+                    default:
+                        // The key table is generated from the GitHub Docs, so it can learn a key
+                        // before this switch does. Skip the value: leaving it unconsumed would make
+                        // the loop read it as the next key.
+                        if (!reader.End)
+                        {
+                            reader.SkipCurrentNode();
+                        }
+
+                        break;
                 }
 
                 continue;
@@ -486,6 +503,8 @@ public static partial class WorkflowParser
                 })
                 : default,
             Snapshot = snapshotNode,
+            CacheMode = cacheModeNode,
+            CacheModeKind = cacheModeKind,
             Range = BuildCompositeLocation(jobIdMark, mappingEndMark),
         });
     }

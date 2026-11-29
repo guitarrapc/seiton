@@ -315,20 +315,43 @@ internal sealed class GitHubWorkflowStepSchemaParser
 
     private static string InferFromAnyOf(JsonElement anyOf, JsonElement definitions)
     {
+        var hasString = false;
+        var hasBoolean = false;
+        var hasNull = false;
         foreach (var branch in anyOf.EnumerateArray())
         {
             var resolved = ResolveSchemaNode(branch, definitions);
-            if (resolved.TryGetProperty("type", out var typeElement)
-                && typeElement.ValueKind == JsonValueKind.String
-                && typeElement.GetString() == "string")
+            var type = resolved.TryGetProperty("type", out var typeElement) && typeElement.ValueKind == JsonValueKind.String
+                ? typeElement.GetString()
+                : null;
+            switch (type)
             {
-                continue;
+                case "string":
+                    hasString = true;
+                    break;
+                case "boolean":
+                    hasBoolean = true;
+                    break;
+                case "null":
+                    hasNull = true;
+                    break;
+                default:
+                    throw new InvalidDataException("Unsupported anyOf branch for step property.");
             }
-
-            throw new InvalidDataException("Unsupported anyOf branch for step property.");
         }
 
-        return "string";
+        if (!hasBoolean && !hasNull)
+        {
+            return "string";
+        }
+
+        // Same shape as `"type": ["boolean", "null"]`, which InferFromType maps to nullary.
+        if (hasBoolean && hasNull && !hasString)
+        {
+            return "nullary";
+        }
+
+        throw new InvalidDataException("Unsupported anyOf branch for step property.");
     }
 
     private static string InferArrayKind(JsonElement resolved, JsonElement definitions)

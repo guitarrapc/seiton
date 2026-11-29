@@ -193,7 +193,7 @@
       ]
     },
     {
-      "workflowKey": "jobs.\u003Cjob_id\u003E.secrets.\u003Csecrets_id\u003E",
+      "workflowKey": "jobs.\u003Cjob_id\u003E.secrets.\u003Csecret_id\u003E",
       "contexts": [
         "github",
         "needs",
@@ -432,7 +432,7 @@
       ]
     },
     {
-      "workflowKey": "jobs.\u003Cjob_id\u003E.with.\u003Cwith_id\u003E",
+      "workflowKey": "jobs.\u003Cjob_id\u003E.with.\u003Cinput_id\u003E",
       "contexts": [
         "github",
         "needs",

@@ -204,7 +204,7 @@ internal sealed class WebhookTypesCSharpGenerator
 
         if (usePullRequestHelper && pullRequestTypes is not null)
         {
-            sb.Append(
+            sb.AppendLine(
                 $$"""
 
                         private static bool IsPullRequestType(ReadOnlySpan<byte> value)

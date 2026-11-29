@@ -4,7 +4,7 @@
   "rawSources": [
     {
       "fileName": "events-that-trigger-workflows.docs.md",
-      "sha256": "sha256:b37e685c1bfc1302bea89b4df20046bb201c379b16a14924becf72ac04d03b33"
+      "sha256": "sha256:3e02f28e2a2f6d4409e1c7bff02d84ad8a4fc8d30c70913dd472ebe56ccb12b8"
     }
   ],
   "events": [
@@ -115,12 +115,15 @@
         "deleted",
         "demilestoned",
         "edited",
+        "field_added",
+        "field_removed",
         "labeled",
         "locked",
         "milestoned",
         "opened",
         "pinned",
         "reopened",
+        "status_changed",
         "transferred",
         "typed",
         "unassigned",

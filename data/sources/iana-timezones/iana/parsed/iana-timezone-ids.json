@@ -4,10 +4,10 @@
   "rawSources": [
     {
       "fileName": "tzdata.zi",
-      "sha256": "sha256:c63188e9f5017bb86bf93bcc12613cf4f814f6864119333fae06881b5b603814"
+      "sha256": "sha256:76f36b09780cd03f8d0576d0208813395e01bbc9bd861e9bdeadb4db35721fda"
     }
   ],
-  "version": "2026c",
+  "version": "2026f",
   "zones": [
     "Africa/Abidjan",
     "Africa/Algiers",
@@ -250,6 +250,8 @@
     "Australia/Melbourne",
     "Australia/Perth",
     "Australia/Sydney",
+    "CST6CDT",
+    "EST5EDT",
     "Etc/GMT",
     "Etc/GMT\u002B1",
     "Etc/GMT\u002B10",
@@ -320,6 +322,8 @@
     "Indian/Chagos",
     "Indian/Maldives",
     "Indian/Mauritius",
+    "MST7MDT",
+    "PST8PDT",
     "Pacific/Apia",
     "Pacific/Auckland",
     "Pacific/Bougainville",
@@ -486,7 +490,6 @@
     "Brazil/East",
     "Brazil/West",
     "CET",
-    "CST6CDT",
     "Canada/Atlantic",
     "Canada/Central",
     "Canada/Eastern",
@@ -500,7 +503,6 @@
     "Cuba",
     "EET",
     "EST",
-    "EST5EDT",
     "Egypt",
     "Eire",
     "Etc/GMT\u002B0",
@@ -562,7 +564,6 @@
     "Libya",
     "MET",
     "MST",
-    "MST7MDT",
     "Mexico/BajaNorte",
     "Mexico/BajaSur",
     "Mexico/General",
@@ -570,7 +571,6 @@
     "NZ-CHAT",
     "Navajo",
     "PRC",
-    "PST8PDT",
     "Pacific/Chuuk",
     "Pacific/Enderbury",
     "Pacific/Funafuti",

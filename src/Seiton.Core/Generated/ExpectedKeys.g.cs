@@ -42,7 +42,7 @@ internal static class ExpectedKeys
     internal const string EnvironmentKeys = "\"deployment\", \"name\", \"url\"";
 
     /// <summary>Expected keys for jobs.<job_id></summary>
-    internal const string JobKeys = "\"concurrency\", \"container\", \"continue-on-error\", \"defaults\", \"env\", \"environment\", \"if\", \"name\", \"needs\", \"outputs\", \"permissions\", \"runs-on\", \"secrets\", \"services\", \"snapshot\", \"steps\", \"strategy\", \"timeout-minutes\", \"uses\", \"with\"";
+    internal const string JobKeys = "\"cache-mode\", \"concurrency\", \"container\", \"continue-on-error\", \"defaults\", \"env\", \"environment\", \"if\", \"name\", \"needs\", \"outputs\", \"permissions\", \"runs-on\", \"secrets\", \"services\", \"snapshot\", \"steps\", \"strategy\", \"timeout-minutes\", \"uses\", \"with\"";
 
     /// <summary>Expected keys for jobs.<job_id>.defaults</summary>
     internal const string JobDefaultsKeys = "\"run\"";
@@ -54,7 +54,7 @@ internal static class ExpectedKeys
     internal const string JobSecretsKeys = "\"inherit\"";
 
     /// <summary>Expected keys for on</summary>
-    internal const string OnKeys = "\"pull_request\", \"pull_request_target\", \"push\", \"schedule\", \"workflow_call\", \"workflow_dispatch\", \"workflow_run\"";
+    internal const string OnKeys = "\"merge_group\", \"pull_request\", \"pull_request_target\", \"push\", \"schedule\", \"workflow_call\", \"workflow_dispatch\", \"workflow_run\"";
 
     /// <summary>Expected keys for on.<event_name></summary>
     internal const string OnEventKeys = "\"types\"";
@@ -111,7 +111,7 @@ internal static class ExpectedKeys
     internal const string WebhookEventOptionKeys = "\"branches\", \"branches-ignore\", \"paths\", \"paths-ignore\", \"tags\", \"tags-ignore\", \"types\", \"workflows\"";
 
     /// <summary>Top-level workflow keys</summary>
-    internal const string WorkflowKeys = "\"concurrency\", \"defaults\", \"env\", \"jobs\", \"name\", \"on\", \"permissions\", \"run-name\"";
+    internal const string WorkflowKeys = "\"cache-mode\", \"concurrency\", \"defaults\", \"env\", \"jobs\", \"name\", \"on\", \"permissions\", \"run-name\"";
 
     /// <summary>Expected keys for on.workflow_call.inputs.<input_id></summary>
     internal const string WorkflowCallInputKeys = "\"type\"";
@@ -129,7 +129,7 @@ internal static class ExpectedKeys
     internal const string WorkflowCallSecretFieldKeys = "\"description\", \"required\"";
 
     /// <summary>Expected keys for on.workflow_dispatch.inputs.<input_id></summary>
-    internal const string WorkflowDispatchInputKeys = "\"required\", \"type\"";
+    internal const string WorkflowDispatchInputKeys = "\"default\", \"description\", \"options\", \"required\", \"type\"";
 
     /// <summary>Expected keys for on.workflow_dispatch.inputs.<input_id> fields</summary>
     internal const string WorkflowDispatchInputFieldKeys = "\"default\", \"description\", \"options\", \"required\", \"type\"";
@@ -137,62 +137,65 @@ internal static class ExpectedKeys
     /// <summary>UTF-8 ordinals for jobs.&lt;job_id&gt; mapping keys; matches <see cref="JobMappingKeyTable"/>.</summary>
     internal enum JobMappingKey : byte
     {
-        Concurrency = 0,
-        Container = 1,
-        ContinueOnError = 2,
-        Defaults = 3,
-        Env = 4,
-        Environment = 5,
-        If = 6,
-        Name = 7,
-        Needs = 8,
-        Outputs = 9,
-        Permissions = 10,
-        RunsOn = 11,
-        Secrets = 12,
-        Services = 13,
-        Snapshot = 14,
-        Steps = 15,
-        Strategy = 16,
-        TimeoutMinutes = 17,
-        Uses = 18,
-        With = 19,
+        CacheMode = 0,
+        Concurrency = 1,
+        Container = 2,
+        ContinueOnError = 3,
+        Defaults = 4,
+        Env = 5,
+        Environment = 6,
+        If = 7,
+        Name = 8,
+        Needs = 9,
+        Outputs = 10,
+        Permissions = 11,
+        RunsOn = 12,
+        Secrets = 13,
+        Services = 14,
+        Snapshot = 15,
+        Steps = 16,
+        Strategy = 17,
+        TimeoutMinutes = 18,
+        Uses = 19,
+        With = 20,
     }
 
     /// <summary>UTF-8 rows for <see cref="JobMappingKey"/>; ordinal must match enum value and duplicate-tracking bit index.</summary>
     internal readonly struct JobMappingKeyTable : global::Seiton.Core.Parsing.IUtf8OrderedKeyTable
     {
-        public static int KeyCount => 20;
+        public static int KeyCount => 21;
 
         public static ReadOnlySpan<byte> Utf8Key(int ordinal) => ordinal switch
         {
-            0 => "concurrency"u8,
-            1 => "container"u8,
-            2 => "continue-on-error"u8,
-            3 => "defaults"u8,
-            4 => "env"u8,
-            5 => "environment"u8,
-            6 => "if"u8,
-            7 => "name"u8,
-            8 => "needs"u8,
-            9 => "outputs"u8,
-            10 => "permissions"u8,
-            11 => "runs-on"u8,
-            12 => "secrets"u8,
-            13 => "services"u8,
-            14 => "snapshot"u8,
-            15 => "steps"u8,
-            16 => "strategy"u8,
-            17 => "timeout-minutes"u8,
-            18 => "uses"u8,
-            19 => "with"u8,
+            0 => "cache-mode"u8,
+            1 => "concurrency"u8,
+            2 => "container"u8,
+            3 => "continue-on-error"u8,
+            4 => "defaults"u8,
+            5 => "env"u8,
+            6 => "environment"u8,
+            7 => "if"u8,
+            8 => "name"u8,
+            9 => "needs"u8,
+            10 => "outputs"u8,
+            11 => "permissions"u8,
+            12 => "runs-on"u8,
+            13 => "secrets"u8,
+            14 => "services"u8,
+            15 => "snapshot"u8,
+            16 => "steps"u8,
+            17 => "strategy"u8,
+            18 => "timeout-minutes"u8,
+            19 => "uses"u8,
+            20 => "with"u8,
             _ => ReadOnlySpan<byte>.Empty,
         };
     }
 
     internal static bool IsKnownJobKey(ReadOnlySpan<byte> keyUtf8)
     {
-        return keyUtf8.SequenceEqual("concurrency"u8)
+        return keyUtf8.SequenceEqual("cache-mode"u8)
+            || keyUtf8.SequenceEqual("concurrency"u8)
             || keyUtf8.SequenceEqual("container"u8)
             || keyUtf8.SequenceEqual("continue-on-error"u8)
             || keyUtf8.SequenceEqual("defaults"u8)

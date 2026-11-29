@@ -688,6 +688,7 @@ Top-level mapping traversal:
 - `"env"` → `ParseEnv`
 - `"defaults"` → `ParseDefaults`
 - `"concurrency"` → `ParseConcurrency`
+- `"cache-mode"` → `ParseCacheMode`
 - `"jobs"` → `ParseJobs`
 - Other → `unexpectedKey`
 

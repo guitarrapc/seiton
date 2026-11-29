@@ -50,6 +50,13 @@
       ]
     },
     {
+      "name": "copilot-requests",
+      "allowed": [
+        "write",
+        "none"
+      ]
+    },
+    {
       "name": "deployments",
       "allowed": [
         "read",
