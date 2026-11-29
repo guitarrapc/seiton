@@ -42,6 +42,14 @@
           "undocumented": true
         },
         {
+          "name": "artifacts",
+          "type": "string"
+        },
+        {
+          "name": "artifacts_list",
+          "type": "string"
+        },
+        {
           "name": "base_ref",
           "type": "string"
         },

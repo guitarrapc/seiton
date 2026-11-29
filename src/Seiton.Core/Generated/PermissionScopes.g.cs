@@ -17,6 +17,7 @@ internal static class PermissionScopes
         "checks",
         "code-quality",
         "contents",
+        "copilot-requests",
         "deployments",
         "discussions",
         "id-token",
@@ -32,7 +33,7 @@ internal static class PermissionScopes
     ];
 
     /// <summary>Pre-formatted list of all scope names for error messages.</summary>
-    internal static readonly string AllScopesList = "\"actions\", \"artifact-metadata\", \"attestations\", \"checks\", \"code-quality\", \"contents\", \"deployments\", \"discussions\", \"id-token\", \"issues\", \"models\", \"packages\", \"pages\", \"pull-requests\", \"repository-projects\", \"security-events\", \"statuses\", \"vulnerability-alerts\"";
+    internal static readonly string AllScopesList = "\"actions\", \"artifact-metadata\", \"attestations\", \"checks\", \"code-quality\", \"contents\", \"copilot-requests\", \"deployments\", \"discussions\", \"id-token\", \"issues\", \"models\", \"packages\", \"pages\", \"pull-requests\", \"repository-projects\", \"security-events\", \"statuses\", \"vulnerability-alerts\"";
 
     internal static bool IsKnownScope(string name)
     {
@@ -44,6 +45,7 @@ internal static class PermissionScopes
             "checks" => true,
             "code-quality" => true,
             "contents" => true,
+            "copilot-requests" => true,
             "deployments" => true,
             "discussions" => true,
             "id-token" => true,
@@ -83,6 +85,7 @@ internal static class PermissionScopes
             "repository-projects" => ["read", "write", "none"],
             "security-events" => ["read", "write", "none"],
             "statuses" => ["read", "write", "none"],
+            "copilot-requests" => ["write", "none"],
             "id-token" => ["write", "none"],
             "models" => ["read", "none"],
             "vulnerability-alerts" => ["read", "none"],

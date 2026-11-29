@@ -576,6 +576,7 @@ Structural sections are rows addressed by typed IDs (`Ast/SectionData.cs`):
 - `RunnerData` (`RunnerId`): `Labels` (`StringIdRange`), `LabelsExpr`, `Group`.
 - `WorkflowCallData` (`WorkflowCallId`): `Uses` + `with:` inputs and `secrets:` as key-embedded case-insensitive row maps + `InheritSecrets` flag. `WorkflowCallRef.IsSelfRepositoryReference` exposes whether the call uses the `$/` self-repository form; semantic validation enforces `$/.github/workflows/{filename}` and GitHub Enterprise Server compatibility.
 - `SnapshotData` (`SnapshotId`): job `snapshot:` section.
+- `cache-mode` has no row type: `Workflow.CacheMode` and `JobData.CacheMode` hold the scalar as a `StringNodeId`, read through `WorkflowRef.CacheMode` / `JobRef.CacheMode`. The decoded meaning is the `CacheModeKind` enum (one byte) on the same rows, read through `WorkflowRef.CacheModeKind` / `JobRef.CacheModeKind`. Rules decide from the kind; `StringRef.Value` is empty when the value is written with YAML escapes (parser spec §2.17).
 
 Implementation note: `Concurrency.Queue` accepts literal values `single` and `max`. When the scalar contains expression markers, the parser preserves the string node and still performs normal parse-time expression validation (including semantic validation of the expression); only the literal `single`/`max` domain check is skipped for expression-bearing strings.
 
@@ -670,6 +671,7 @@ Top-level mapping traversal:
 - `"env"` → `ParseEnv`
 - `"defaults"` → `ParseDefaults`
 - `"concurrency"` → `ParseConcurrency`
+- `"cache-mode"` → `ParseCacheMode` (workflow mode only; in action-metadata mode the key stays unexpected)
 - `"jobs"` → `ParseJobs`
 - Other → `unexpectedKey`
 

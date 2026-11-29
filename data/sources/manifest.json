@@ -6,9 +6,9 @@
       "sourceUrls": [
         "https://raw.githubusercontent.com/github/docs/main/content/actions/reference/workflows-and-actions/contexts.md"
       ],
-      "fetchedAtUtc": "2026-08-07T11:18:45.7261680\u002B00:00",
+      "fetchedAtUtc": "2026-11-28T14:24:46.3978007\u002B00:00",
       "rawFileHashes": {
-        "contexts.docs.md": "sha256:7c0c5a4bb7e22b28799a49b70b4cf1f95fc6444b251fdb186716f7c470b2bea8"
+        "contexts.docs.md": "sha256:aa2ad5cbba4f0b0544d7973779501101777509369765c129279f41e9b7ff5099"
       }
     },
     {
@@ -16,9 +16,9 @@
       "sourceUrls": [
         "https://raw.githubusercontent.com/github/docs/main/content/actions/reference/workflows-and-actions/contexts.md"
       ],
-      "fetchedAtUtc": "2026-08-07T11:18:48.8820288\u002B00:00",
+      "fetchedAtUtc": "2026-11-28T14:24:48.8619565\u002B00:00",
       "rawFileHashes": {
-        "contexts.docs.md": "sha256:7c0c5a4bb7e22b28799a49b70b4cf1f95fc6444b251fdb186716f7c470b2bea8"
+        "contexts.docs.md": "sha256:aa2ad5cbba4f0b0544d7973779501101777509369765c129279f41e9b7ff5099"
       }
     },
     {
@@ -26,9 +26,9 @@
       "sourceUrls": [
         "https://docs.github.com/en/webhooks/webhook-events-and-payloads"
       ],
-      "fetchedAtUtc": "2026-08-07T11:18:52.8857591\u002B00:00",
+      "fetchedAtUtc": "2026-11-28T14:24:52.0317343\u002B00:00",
       "rawFileHashes": {
-        "webhook-events-and-payloads.html": "sha256:601767ec8238ddee55bf4f9563f536059fbf0f3b8a59767ffb86ec45915f5038"
+        "webhook-events-and-payloads.html": "sha256:b99289284a67f905645443297af31f27b6e39e1e6671f5a3ba1c6521671387c1"
       }
     },
     {
@@ -36,9 +36,9 @@
       "sourceUrls": [
         "https://raw.githubusercontent.com/github/docs/main/content/actions/reference/workflows-and-actions/workflow-syntax.md"
       ],
-      "fetchedAtUtc": "2026-08-07T11:18:51.8762633\u002B00:00",
+      "fetchedAtUtc": "2026-11-28T14:24:50.4559159\u002B00:00",
       "rawFileHashes": {
-        "workflow-syntax.md": "sha256:39956f62e8fafb6465ed7dd3458d463c6375255972ee2d1afdebc1581a26e379"
+        "workflow-syntax.md": "sha256:9ed43ea04708b8a60e001e7cf09ff29c4c98b25a6f2326eacc647ab7c66afd19"
       }
     },
     {
@@ -46,9 +46,9 @@
       "sourceUrls": [
         "https://raw.githubusercontent.com/github/docs/main/content/actions/reference/workflows-and-actions/expressions.md"
       ],
-      "fetchedAtUtc": "2026-08-07T11:18:49.2014583\u002B00:00",
+      "fetchedAtUtc": "2026-11-28T14:24:49.1480334\u002B00:00",
       "rawFileHashes": {
-        "expressions.docs.md": "sha256:32b79ee49f178654471ff5c7a090f171f05a59d6ab3655d194edce286a1ee3a6"
+        "expressions.docs.md": "sha256:61fcae832a7bc5134b94eacef043123f409208b93890db1cb305bd20d9f95c77"
       }
     },
     {
@@ -56,9 +56,9 @@
       "sourceUrls": [
         "https://data.iana.org/time-zones/tzdb/tzdata.zi"
       ],
-      "fetchedAtUtc": "2026-08-07T11:18:50.8203365\u002B00:00",
+      "fetchedAtUtc": "2026-11-28T14:24:49.4810552\u002B00:00",
       "rawFileHashes": {
-        "tzdata.zi": "sha256:c63188e9f5017bb86bf93bcc12613cf4f814f6864119333fae06881b5b603814"
+        "tzdata.zi": "sha256:76f36b09780cd03f8d0576d0208813395e01bbc9bd861e9bdeadb4db35721fda"
       }
     },
     {
@@ -66,9 +66,9 @@
       "sourceUrls": [
         "https://raw.githubusercontent.com/github/docs/main/data/reusables/actions/github-token-available-permissions.md"
       ],
-      "fetchedAtUtc": "2026-08-07T11:18:49.5574302\u002B00:00",
+      "fetchedAtUtc": "2026-11-28T14:24:49.3696734\u002B00:00",
       "rawFileHashes": {
-        "github-token-available-permissions.md": "sha256:f33d4c386b317098612b0a6ac15e0cf8a3a66d585001bccd0e69bdc607332d33"
+        "github-token-available-permissions.md": "sha256:eb094f3263420ba6007dad1fd2228396db5bff64780ab3396d2090bfb347c0a7"
       }
     },
     {
@@ -88,7 +88,7 @@
         "https://raw.githubusercontent.com/reviewdog/action-actionlint/v1/action.yml",
         "https://raw.githubusercontent.com/rhysd/action-setup-vim/v1/action.yml"
       ],
-      "fetchedAtUtc": "2026-08-07T11:18:48.1271959\u002B00:00",
+      "fetchedAtUtc": "2026-11-28T14:24:48.6709812\u002B00:00",
       "rawFileHashes": {
         "actions_cache.action.yml": "sha256:c04edf35104c16c8944076df01561748bac9cd10941417e467a236e508e52dda",
         "actions_checkout.action.yml": "sha256:fc3f945029a3905c34bb8d52a6d2faf4a2bdde2ce7baa57ae648154b0b6f05b5",
@@ -101,7 +101,7 @@
         "docker_login-action.action.yml": "sha256:e65e6bdc57fc10adcee036a393229aae6b9a9f451b69528f4ff50d4b0e93f156",
         "octokit_request-action.action.yml": "sha256:bb286e504a0e382a926ee922bd1cd2dd15d390b60220cc9bf97e442db65ebd80",
         "pypa_gh-action-pypi-publish.action.yml": "sha256:4833fe3c15180e27fc7af77018b1d8c670abf1f17958d45d5e0feb4f9acc5d3d",
-        "reviewdog_action-actionlint.action.yml": "sha256:cad4982b5e9d72ce58d20c69d208c6f7be9744d17f769f7c70555e6c43bc8f12",
+        "reviewdog_action-actionlint.action.yml": "sha256:9fbbf0c75480ecab3a820f203f40291105f6b929cb039f54428d7b09ff35d8fa",
         "rhysd_action-setup-vim.action.yml": "sha256:0f702bb4a94e4d14477cf3c800eb0d226e02c322bf5790bd537400ceff09cdea"
       }
     },
@@ -111,10 +111,10 @@
         "https://docs.github.com/en/actions/reference/runners/github-hosted-runners.md",
         "https://docs.github.com/en/actions/reference/runners/larger-runners.md"
       ],
-      "fetchedAtUtc": "2026-08-07T11:18:48.8139105\u002B00:00",
+      "fetchedAtUtc": "2026-11-28T14:24:48.7955728\u002B00:00",
       "rawFileHashes": {
-        "github-hosted-runners.docs.md": "sha256:00de6d25d34517f5e5fda1af9a3443af7ea3e33ee591efb657628a8d3d3c41bf",
-        "larger-runners.docs.md": "sha256:1ce785dbd5c38e7839745855a2b0d50f5afe5adbbb2728c0b24e3139804aec77"
+        "github-hosted-runners.docs.md": "sha256:9745b4a47e889a2e77a7a6da7d646f4121935513a2aebf93a377b239f6fbc048",
+        "larger-runners.docs.md": "sha256:a66d64d6d638297d43a671b7a5be81f91ba85fcc7498bbe52d5f17d2106cce13"
       }
     },
     {
@@ -122,7 +122,7 @@
       "sourceUrls": [
         "https://raw.githubusercontent.com/github/docs/main/data/reusables/actions/supported-shells.md"
       ],
-      "fetchedAtUtc": "2026-08-07T11:18:51.0991037\u002B00:00",
+      "fetchedAtUtc": "2026-11-28T14:24:49.7068314\u002B00:00",
       "rawFileHashes": {
         "supported-shells.md": "sha256:49b49c756f8c6f47a91111d5e46363526ff101d4d3095012b9b9df3b4cb733cf"
       }
@@ -133,10 +133,10 @@
         "https://json.schemastore.org/github-workflow.json",
         "https://raw.githubusercontent.com/github/docs/main/content/actions/reference/workflows-and-actions/workflow-syntax.md"
       ],
-      "fetchedAtUtc": "2026-08-07T11:18:51.7820726\u002B00:00",
+      "fetchedAtUtc": "2026-11-28T14:24:50.3847359\u002B00:00",
       "rawFileHashes": {
-        "github-workflow.schema.json": "sha256:7a952fdb7c1b130732e40ccea9db9bced906c1198e97834f8a49ae3b411f3161",
-        "workflow-syntax.md": "sha256:39956f62e8fafb6465ed7dd3458d463c6375255972ee2d1afdebc1581a26e379"
+        "github-workflow.schema.json": "sha256:dc7058e3ec7d8bd25530d63120544f2b0b8331c0ca34db0ec0850fe8e8aa5560",
+        "workflow-syntax.md": "sha256:9ed43ea04708b8a60e001e7cf09ff29c4c98b25a6f2326eacc647ab7c66afd19"
       }
     },
     {
@@ -144,9 +144,9 @@
       "sourceUrls": [
         "https://raw.githubusercontent.com/aquasecurity/setup-trivy/main/action.yaml"
       ],
-      "fetchedAtUtc": "2026-08-07T11:18:52.1349557\u002B00:00",
+      "fetchedAtUtc": "2026-11-28T14:24:50.6845391\u002B00:00",
       "rawFileHashes": {
-        "aquasecurity_setup-trivy.action.yaml": "sha256:ebbd967df4bb297e9ef9212878988b326a9eecbbead97e695c393efc01afb922"
+        "aquasecurity_setup-trivy.action.yaml": "sha256:1053cbb3adb3570070cf15dd6bff8d31cabbf9b3bfc351b1924130d7656fc80a"
       }
     },
     {
@@ -155,10 +155,10 @@
         "https://json.schemastore.org/github-workflow.json",
         "https://raw.githubusercontent.com/github/docs/main/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md"
       ],
-      "fetchedAtUtc": "2026-08-07T11:18:45.4646965\u002B00:00",
+      "fetchedAtUtc": "2026-11-28T14:24:46.1597256\u002B00:00",
       "rawFileHashes": {
-        "github-workflow.schema.json": "sha256:7a952fdb7c1b130732e40ccea9db9bced906c1198e97834f8a49ae3b411f3161",
-        "events-that-trigger-workflows.docs.md": "sha256:b37e685c1bfc1302bea89b4df20046bb201c379b16a14924becf72ac04d03b33"
+        "github-workflow.schema.json": "sha256:dc7058e3ec7d8bd25530d63120544f2b0b8331c0ca34db0ec0850fe8e8aa5560",
+        "events-that-trigger-workflows.docs.md": "sha256:3e02f28e2a2f6d4409e1c7bff02d84ad8a4fc8d30c70913dd472ebe56ccb12b8"
       }
     }
   ]

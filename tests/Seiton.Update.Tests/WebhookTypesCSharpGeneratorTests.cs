@@ -22,4 +22,43 @@ public sealed class WebhookTypesCSharpGeneratorTests
         await Assert.That(output).Contains(
             "EventId.ProjectCard => valueUtf8.SequenceEqual(\"converted\"u8) || valueUtf8.SequenceEqual(\"created\"u8) || valueUtf8.SequenceEqual(\"deleted\"u8) || valueUtf8.SequenceEqual(\"edited\"u8) || valueUtf8.SequenceEqual(\"moved\"u8),");
     }
+
+    [Test]
+    public async Task Generate_SharedPullRequestTypes_HelperClosesOnItsOwnLine()
+    {
+        var events = new[]
+        {
+            new WebhookEventModel("pull_request", ["opened", "closed"]),
+            new WebhookEventModel("pull_request_target", ["opened", "closed"]),
+        };
+
+        var generator = new WebhookTypesCSharpGenerator();
+        var output = generator.Generate(events, new Dictionary<string, string[]>(StringComparer.Ordinal))
+            .ReplaceLineEndings("\n");
+
+        await Assert.That(output).Contains("EventId.PullRequest => IsPullRequestType(valueUtf8),");
+        await Assert.That(output).Contains("EventId.PullRequestTarget => IsPullRequestType(valueUtf8),");
+        await Assert.That(output).Contains(
+            "        private static bool IsPullRequestType(ReadOnlySpan<byte> value)\n"
+            + "        {\n"
+            + "            return value.SequenceEqual(\"closed\"u8) || value.SequenceEqual(\"opened\"u8);\n"
+            + "        }\n"
+            + "    }\n"
+            + "    internal static readonly string[] AllEventNames =");
+    }
+
+    [Test]
+    public async Task Generate_DifferentPullRequestTypes_DoesNotEmitHelper()
+    {
+        var events = new[]
+        {
+            new WebhookEventModel("pull_request", ["opened", "closed", "enqueued"]),
+            new WebhookEventModel("pull_request_target", ["opened", "closed"]),
+        };
+
+        var generator = new WebhookTypesCSharpGenerator();
+        var output = generator.Generate(events, new Dictionary<string, string[]>(StringComparer.Ordinal));
+
+        await Assert.That(output).DoesNotContain("IsPullRequestType");
+    }
 }

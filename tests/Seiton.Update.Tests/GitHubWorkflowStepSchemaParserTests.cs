@@ -70,6 +70,67 @@ public sealed class GitHubWorkflowStepSchemaParserTests
         await Assert.That(shell!.RequiresPrimary).IsEqualTo("run");
     }
 
+    [Test]
+    public async Task Parse_CommittedSchema_InfersWaitAllAsNullary()
+    {
+        var repoRoot = FindRepoRoot();
+        var schemaPath = Path.Combine(
+            repoRoot,
+            "data",
+            "sources",
+            "step-schema",
+            "github",
+            "raw",
+            "github-workflow.schema.json");
+
+        var parser = new GitHubWorkflowStepSchemaParser();
+        var model = parser.ParseFile(schemaPath);
+
+        await Assert.That(model.Properties["wait-all"].ValueKind).IsEqualTo("nullary");
+    }
+
+    [Test]
+    public async Task InferValueKind_AnyOfBooleanAndNull_IsNullary()
+    {
+        var kind = InferKind("""{ "anyOf": [{ "type": "boolean" }, { "type": "null" }] }""");
+
+        await Assert.That(kind).IsEqualTo("nullary");
+    }
+
+    [Test]
+    public async Task InferValueKind_TypeArrayBooleanAndNull_IsNullary()
+    {
+        var kind = InferKind("""{ "type": ["boolean", "null"] }""");
+
+        await Assert.That(kind).IsEqualTo("nullary");
+    }
+
+    [Test]
+    public async Task InferValueKind_AnyOfStringsOnly_IsString()
+    {
+        var kind = InferKind("""{ "anyOf": [{ "type": "string" }, { "type": "string" }] }""");
+
+        await Assert.That(kind).IsEqualTo("string");
+    }
+
+    [Test]
+    [Arguments("""{ "anyOf": [{ "type": "boolean" }] }""")]
+    [Arguments("""{ "anyOf": [{ "type": "null" }] }""")]
+    [Arguments("""{ "anyOf": [{ "type": "boolean" }, { "type": "number" }] }""")]
+    [Arguments("""{ "anyOf": [{ "type": "boolean" }, { "type": "null" }, { "type": "number" }] }""")]
+    [Arguments("""{ "anyOf": [{ "type": "string" }, { "type": "null" }] }""")]
+    public async Task InferValueKind_UnsupportedAnyOf_Throws(string schemaNodeJson)
+    {
+        await Assert.That(() => InferKind(schemaNodeJson)).Throws<InvalidDataException>();
+    }
+
+    private static string InferKind(string schemaNodeJson)
+    {
+        using var node = System.Text.Json.JsonDocument.Parse(schemaNodeJson);
+        using var definitions = System.Text.Json.JsonDocument.Parse("{}");
+        return GitHubWorkflowStepSchemaParser.InferValueKind("sample", node.RootElement, definitions.RootElement, out _);
+    }
+
     private static string FindRepoRoot()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

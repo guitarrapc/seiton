@@ -245,7 +245,8 @@ Cross-walk of maintainer-facing datasets (including satellite **`event-payload-t
 When official GitHub sources disagree for webhook activity types:
 
 - GitHub Docs values are preferred when the Docs event table is parseable for the event.
-- Docs cells that mix static activity types and Liquid version-condition blocks are treated as parseable for the static subset; static backtick values are retained and Liquid-only conditional values are ignored.
+- Docs cells that wrap activity types in Liquid version-condition blocks (`{% ifversion ... %}`, `{% else %}`) contribute every listed value: the Liquid tags are removed and the values they wrap are retained, so the result is the union across GitHub versions. Docs gate features that are live on GitHub.com behind feature flags (for example `issue-fields` around `field_added`), so dropping gated values reported working workflows as invalid. Accepting a value that only some versions support is the smaller error. This matches the permissions and context-types parsers, which also keep Liquid-gated entries.
+- A cell that holds only a Liquid include (`{% data reusables... %}`), or a table whose rows are selected per version by row-level Liquid tags, has no values to read and stays unparseable.
 - SchemaStore metadata is used as fallback for events where Docs values are unavailable/unparseable.
 - Official-source mismatches are recorded in a dedicated official-source diff report.
 - actionlint parity is a separate differential check and never overrides official-source resolution.

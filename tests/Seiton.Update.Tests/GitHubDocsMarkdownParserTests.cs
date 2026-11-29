@@ -95,7 +95,7 @@ public sealed class GitHubDocsMarkdownParserTests
     }
 
     [Test]
-    public async Task ParseActivityTypesByEvent_IssuesWithLiquidConditional_ParsesStableTypes()
+    public async Task ParseActivityTypesByEvent_IssuesWithLiquidConditional_KeepsVersionGatedTypes()
     {
         var markdown = """
             ## `issues`
@@ -112,8 +112,99 @@ public sealed class GitHubDocsMarkdownParserTests
         var types = result["issues"]!;
         await Assert.That(types).Contains("typed");
         await Assert.That(types).Contains("untyped");
-        await Assert.That(types).DoesNotContain("field_added");
-        await Assert.That(types).DoesNotContain("field_removed");
+        await Assert.That(types).Contains("field_added");
+        await Assert.That(types).Contains("field_removed");
+    }
+
+    [Test]
+    public async Task ParseActivityTypesByEvent_ConsecutiveLiquidConditionals_KeepsEveryGatedType()
+    {
+        var markdown = """
+            ## `issues`
+
+            | Event | Activity types | `GITHUB_SHA` | `GITHUB_REF` |
+            | --- | --- | --- | --- |
+            | `issues` | - `opened`{% ifversion issue-fields %}<br/> - `field_added`{% endif %}{% ifversion issue-status-webhooks %}<br/> - `status_changed`{% endif %} | ... | ... |
+            """;
+
+        var parser = new GitHubDocsWebhookMarkdownParser();
+        var result = parser.ParseActivityTypesByEvent(markdown);
+
+        await Assert.That(result["issues"]!).IsEquivalentTo(new[] { "field_added", "opened", "status_changed" });
+    }
+
+    [Test]
+    public async Task ParseActivityTypesByEvent_LiquidElseBranch_KeepsBothBranches()
+    {
+        var markdown = """
+            ## `sample`
+
+            | Event | Activity types | `GITHUB_SHA` | `GITHUB_REF` |
+            | --- | --- | --- | --- |
+            | `sample` | - `created`{% ifversion fpt or ghec %}<br/>- `enqueued`{% else %}<br/>- `legacy`{% endif %} | ... | ... |
+            """;
+
+        var parser = new GitHubDocsWebhookMarkdownParser();
+        var result = parser.ParseActivityTypesByEvent(markdown);
+
+        await Assert.That(result["sample"]!).IsEquivalentTo(new[] { "created", "enqueued", "legacy" });
+    }
+
+    [Test]
+    public async Task ParseActivityTypesByEvent_OnlyLiquidGatedTypes_IsParseable()
+    {
+        var markdown = """
+            ## `sample`
+
+            | Event | Activity types | `GITHUB_SHA` | `GITHUB_REF` |
+            | --- | --- | --- | --- |
+            | `sample` | {% ifversion fpt %}- `created`{% endif %} | ... | ... |
+            """;
+
+        var parser = new GitHubDocsWebhookMarkdownParser();
+        var result = parser.ParseActivityTypesByEvent(markdown);
+
+        await Assert.That(result["sample"]!).IsEquivalentTo(new[] { "created" });
+    }
+
+    [Test]
+    public async Task ParseActivityTypesByEvent_LiquidTagNamesAndArguments_AreNotActivityTypes()
+    {
+        // Text inside a Liquid tag is never a value, even when it looks like a backtick token.
+        var markdown = """
+            ## `sample`
+
+            | Event | Activity types | `GITHUB_SHA` | `GITHUB_REF` |
+            | --- | --- | --- | --- |
+            | `sample` | - `created`{% ifversion `fake` %}<br/>- `gated`{% endif %} | ... | ... |
+            """;
+
+        var parser = new GitHubDocsWebhookMarkdownParser();
+        var result = parser.ParseActivityTypesByEvent(markdown);
+
+        await Assert.That(result["sample"]!).IsEquivalentTo(new[] { "created", "gated" });
+    }
+
+    [Test]
+    public async Task ParseActivityTypesByEvent_RowLevelLiquidConditional_EventAbsentFromResult()
+    {
+        // A table whose first row is only a Liquid tag (per-version rows) has no single cell to read.
+        var markdown = """
+            ## `pull_request_target`
+
+            | Event | Activity types | `GITHUB_SHA` | `GITHUB_REF` |
+            | --- | --- | --- | --- |
+            | {% ifversion ghes < 3.20 %} |
+            | `pull_request` | - `opened`<br/>- `closed` | ... | ... |
+            | {% else %} |
+            | `pull_request` | {% data reusables.actions.workflow-triggers-pull-request-activity-types %} | ... | ... |
+            | {% endif %} |
+            """;
+
+        var parser = new GitHubDocsWebhookMarkdownParser();
+        var result = parser.ParseActivityTypesByEvent(markdown);
+
+        await Assert.That(result.ContainsKey("pull_request_target")).IsFalse();
     }
 
     [Test]

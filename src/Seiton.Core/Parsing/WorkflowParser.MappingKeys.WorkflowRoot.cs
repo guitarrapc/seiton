@@ -25,11 +25,12 @@ public static partial class WorkflowParser
         Permissions = 5,
         Defaults = 6,
         Concurrency = 7,
+        CacheMode = 8,
     }
 
     private readonly struct WorkflowRootKeyTable : IUtf8OrderedKeyTable
     {
-        public static int KeyCount => 8;
+        public static int KeyCount => 9;
 
         public static ReadOnlySpan<byte> Utf8Key(int ordinal) => ordinal switch
         {
@@ -41,6 +42,7 @@ public static partial class WorkflowParser
             5 => "permissions"u8,
             6 => "defaults"u8,
             7 => "concurrency"u8,
+            8 => "cache-mode"u8,
             _ => ReadOnlySpan<byte>.Empty,
         };
     }
@@ -55,6 +57,7 @@ public static partial class WorkflowParser
         WorkflowRootMappingKey.Permissions => "permissions",
         WorkflowRootMappingKey.Defaults => "defaults",
         WorkflowRootMappingKey.Concurrency => "concurrency",
+        WorkflowRootMappingKey.CacheMode => "cache-mode",
         _ => "workflow key",
     };
 

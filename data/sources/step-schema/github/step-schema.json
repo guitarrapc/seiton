@@ -4,11 +4,11 @@
   "rawSources": [
     {
       "fileName": "github-workflow.schema.json",
-      "sha256": "sha256:7a952fdb7c1b130732e40ccea9db9bced906c1198e97834f8a49ae3b411f3161"
+      "sha256": "sha256:dc7058e3ec7d8bd25530d63120544f2b0b8331c0ca34db0ec0850fe8e8aa5560"
     },
     {
       "fileName": "workflow-syntax.md",
-      "sha256": "sha256:39956f62e8fafb6465ed7dd3458d463c6375255972ee2d1afdebc1581a26e379"
+      "sha256": "sha256:9ed43ea04708b8a60e001e7cf09ff29c4c98b25a6f2326eacc647ab7c66afd19"
     }
   ],
   "appliesTo": [
