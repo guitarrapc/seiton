@@ -51,6 +51,10 @@ jobs:
         run: |
           chmod +x ./publish/cli/seiton
           ./publish/cli/seiton version
+      - name: Pack (dotnet tool)
+        run: dotnet pack src/Seiton/Seiton.csproj -c Release -o publish/nupkg/
+      - name: Verify dotnet tool package
+        run: bash scripts/test-dotnet-tool-package.sh publish/nupkg
       - name: Verify Docker image build (linux/amd64 only, no push)
         run: |
           set -euo pipefail

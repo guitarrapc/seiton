@@ -6,6 +6,7 @@ There are several ways to install or download Seiton.
 
 1. [Homebrew](#homebrew)
 1. [Scoop](#scoop)
+1. [.NET Tool](#net-tool)
 1. [Prebuilt Binaries](#prebuilt-binaries)
 1. [GitHub Actions](#github-actions)
 1. [Docker](#docker)
@@ -16,7 +17,7 @@ There are several ways to install or download Seiton.
 
 ## Homebrew
 
-Seiton provides a Homebrew formula from the repository tap for macOS and Linux:
+Homebrew for macOS and Linux.
 
 ```sh
 brew tap guitarrapc/seiton https://github.com/guitarrapc/seiton
@@ -27,7 +28,7 @@ brew install seiton
 
 ## Scoop
 
-Seiton is available from [`guitarrapc/scoop-bucket`](https://github.com/guitarrapc/scoop-bucket) for Windows.
+[`guitarrapc/scoop-bucket`](https://github.com/guitarrapc/scoop-bucket) for Windows.
 
 ```powershell
 scoop bucket add guitarrapc https://github.com/guitarrapc/scoop-bucket
@@ -35,6 +36,25 @@ scoop install seiton
 ```
 
 Upgrade later with `scoop update seiton`.
+
+---
+
+## .NET Tool
+
+.NET tool from [NuGet](https://www.nuget.org/packages/seiton) for multiple platforms. Unlike the other distributions, the package is run on the .NET runtime, so you need to install .NET SDK 10 or later.
+
+```sh
+# dnx
+dnx seiton -- --fix --dry-run
+
+# dotnet tool
+dotnet tool install -g seiton
+dotnet tool exec seiton -- --fix --dry-run
+```
+
+> [!WARNING]
+> Windows users: The `dnx` command of some .NET SDK versions (10.0.3xx and 10.0.4xx) exits with `0` even when Seiton reports issues. When you need the exit code, use `dotnet tool exec`, which takes the same arguments: `dotnet tool exec seiton -- --include-actions`.
+
 
 ---
 

@@ -19,7 +19,7 @@
 | ダウンロード用スクリプト（curl \| sh 等） | ❌ | ❌ 廃止（[`guitarrapc/setup-seiton`](https://github.com/guitarrapc/setup-seiton) に置き換え） |
 | GitHub CLI (`gh release download`) | ✅ | ✅ ドキュメントのみ（release workflow の SLSA attestation をそのまま利用） |
 | GitHub Action (`guitarrapc/setup-seiton`) | ✅ | ✅ [`guitarrapc/setup-seiton`](https://github.com/guitarrapc/setup-seiton) 公開済み |
-| dotnet tool (NuGet) | ❌ | ❌ NuGet パッケージ未公開 |
+| dotnet tool (NuGet) | ✅ | △ 実装済み。nuget.org の Trusted Publishing 設定と初回リリースが残り |
 
 ### リリースアセット名（現行 release.yaml）
 
@@ -228,41 +228,38 @@ checksums-sha256.txt
 
 ### フェーズ 9 — dotnet tool (NuGet)
 
-**WHY**: .NET SDK を持つ開発者や CI 環境では `dotnet tool install -g seiton` が最も手軽。NuGet は自己申請で審査不要のため、mise/aqua/winget と異なり即座に公開できる。
+**WHY**: .NET SDK を持つ開発者や CI 環境では `dnx seiton`（インストール不要）または `dotnet tool install -g seiton` が最も手軽。`dnx` があればローカルでも CI でも専用の導入手順（`setup-seiton` など）が要らない。NuGet は自己申請で審査不要のため、mise/aqua/winget と異なり即座に公開できる。
 
-**注意**: dotnet tool は framework-dependent 実行のため NativeAOT バイナリより起動が遅い。また利用者に .NET SDK 10.0+ が必要。NativeAOT バイナリが不要な環境（CI で .NET SDK が既にある、.NET 開発者のローカル環境）向け。
+#### 9-1. パッケージ方式（実装済み）
 
-#### 9-1. csproj の変更
+**framework-dependent の単一パッケージ**（`seiton`、約 0.8 MB）とする。RID 別の NativeAOT tool パッケージ（.NET 10 SDK の `ToolPackageRuntimeIdentifiers`）は採用しない。
 
-- `src/Seiton/Seiton.csproj` に以下を追加:
-  ```xml
-  <PackAsTool>true</PackAsTool>
-  <ToolCommandName>seiton</ToolCommandName>
-  <IsPackable>true</IsPackable>
-  <PackageId>seiton</PackageId>
-  ```
-- `Directory.Build.props` の `<IsPackable>false</IsPackable>` はソリューション全体のデフォルトなので、Seiton.csproj 側で上書きする。
-- `PublishAot=true` は `dotnet pack` 時には影響しない（tool は framework-dependent）。
+- `dnx` / `dotnet tool` の利用者は必ず SDK（= ランタイム）を持つため、ランタイム不要という AOT の利点が効かない。
+- RID 別方式はパッケージが「本体 + 6 RID」に増え、全 RID を本体より先に push する順序制約も生じる。
+- **Alpine では `any` フォールバックが選ばれない。** RID グラフ上 `linux-musl-x64` は `linux-x64` に解決されるため、glibc 向け AOT バイナリが落ちてくる。RID 別にするなら musl 向けパッケージが必須になる。
+- 代償は起動時間。Windows での一例では、`dnx` 経由（取得済み）の中央値は約 540 ms、AOT は約 320 ms。遅さが問題になれば、同じ `PackageId` のまま RID 別方式へ移行できる。
 
-#### 9-2. NuGet パッケージメタデータ
+#### 9-2. 実測で判明した制約
 
-- `Seiton.csproj` または `Directory.Build.props` にメタデータを追加:
-  - `PackageDescription`, `PackageTags`, `PackageLicenseExpression` (MIT), `PackageProjectUrl`, `RepositoryUrl`, `PackageReadmeFile`
+- **`PublishAot=true` のまま pack してはならない。** SDK 10 では `runtimeconfig.json` が「pack した SDK が知る最新パッチ」（例 10.0.15）を要求し、それより古いパッチの環境では起動できない。そのため pack 時だけ `PublishAot` を無効にする。
+- **`RollForward=Major` が必須。** .NET 11 SDK だけの環境では net10.0 の tool が起動しない。
+- **Windows の `dnx.cmd` は終了コードを失うことがある。** SDK 10.0.3xx / 10.0.4xx のシムは `endlocal` で終わるため、lint 違反があっても 0 を返す（11.0.1xx では修正済み、Linux / macOS のシムは該当しない）。seiton 側では直せないので、`dotnet tool exec` をドキュメントで案内する。
+- `dnx` は `--help` / `--version` / `-v` を自分のオプションとして解釈する。seiton のオプションは `--` の後に置く。
 
-#### 9-3. リリース自動化
+#### 9-3. 検証
 
-- release workflow に `dotnet pack` + `dotnet nuget push` ステップを追加（publish ジョブ後または release ジョブ内）。
-- NuGet API キーを GitHub Secrets (`NUGET_API_KEY`) に登録。
+[scripts/test-dotnet-tool-package.sh](../../scripts/test-dotnet-tool-package.sh) が、ローカルフィードからの install、`dnx` / `dotnet tool exec` の終了コード、`runtimeconfig.json` の要求バージョンを検証する。build workflow と、release workflow の push 直前の両方で実行する。
 
-#### 9-4. ドキュメント
+#### 9-4. リリース自動化（実装済み・要メンテナ作業）
 
-- `docs/installation.md` に dotnet tool セクションを追加:
-  ```sh
-  dotnet tool install -g seiton
-  ```
-- `README.md` の Quick Start にも追記。
+release workflow の `nuget-publish` ジョブが Trusted Publishing（OIDC）で push する。長期 API キーは使わない。`release` ジョブの後に動くが、Draft Release の Publish は待たない。
 
-**完了条件**: `dotnet tool install -g seiton` でインストールでき、`seiton version` が動作する。
+初回リリース前にメンテナが行うこと:
+
+- nuget.org に Trusted Publishing ポリシーを登録する（repository `guitarrapc/seiton`、workflow `release.yaml`）。
+- リポジトリから secret `SYNCED_NUGET_USER`（nuget.org のプロフィール名）を参照できるようにする。
+
+**完了条件**: `dnx seiton version` と `dotnet tool install -g seiton` が nuget.org のパッケージで動作する。
 
 ---
 
