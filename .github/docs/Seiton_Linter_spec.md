@@ -585,7 +585,7 @@ GitHub gives low-trust runs read-only cache access by default. An explicit `cach
 - A workflow-level `cache-mode` of `write` or `write-only` is reported at its value when at least one job has no `cache-mode` of its own and therefore inherits it. When every job sets its own `cache-mode`, the workflow-level value grants nothing and is not reported.
 - `read`, `none`, an absent key, and a value outside the allowed set are not reported.
 - A workflow without a low-trust trigger is not reported, whatever its `cache-mode`.
-- The decision uses the decoded value, so a double-quoted spelling with YAML escapes (`"\x77rite"`) is reported like `write`. The message names the decoded value. Such a value cannot be located in the source, so the report points at the `cache-mode` key (parser spec §2.17).
+- The decision uses the decoded value, so a double-quoted spelling with YAML escapes (`"\x77rite"`) is reported like `write`. The message names the decoded value, and the report points at the value (parser spec §2.17).
 
 An effective `cache-mode` of `read` or `none` does **not** suppress the write-capable cache step report above. The step cannot save in that case, so suppressing would be defensible, but it would relax an existing check and is left as a separate decision.
 

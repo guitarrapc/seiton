@@ -337,6 +337,8 @@ Defense against malicious configuration input.
 
 If a limit is exceeded, validation fails and the configuration is not loaded.
 
+**Lesson learned**: the YAML reader has its own nesting limit, and its default is also `64` (VYaml 1.6.0 and later). With equal limits the reader stops first, and its error replaces the loader message `maximum nesting depth`. The loader sets the reader limit one level higher, so the loader reports the first level over the limit.
+
 ---
 
 ## 10. Configuration File Discovery

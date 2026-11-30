@@ -2497,6 +2497,23 @@ public sealed partial class ParserTests
         await Assert.That(result.Diagnostics.Any(d => d.Message.Contains("yaml parse failure", StringComparison.OrdinalIgnoreCase))).IsTrue();
     }
 
+    // The YAML reader stops at 64 levels of mappings and sequences. The workflow root, jobs,
+    // the job, strategy and matrix are 5 levels, so 59 nested sequences reach the limit.
+    [Test]
+    [Arguments(59, false)]
+    [Arguments(60, true)]
+    public async Task Parse_NestingDepth_OverYamlReaderLimit_ReportsFatalYamlParseDiagnostic(int nestedSequences, bool expectFatal)
+    {
+        var yaml = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    strategy:\n      matrix:\n        v: "
+            + new string('[', nestedSequences) + new string(']', nestedSequences)
+            + "\n    steps:\n      - run: echo\n";
+
+        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "nested.yaml", out var arena);
+
+        await Assert.That(result.HasFatalError).IsEqualTo(expectFatal);
+        await Assert.That(result.Diagnostics.Any(d => d.Message.Contains("yaml parse failure: The nesting depth exceeds", StringComparison.Ordinal))).IsEqualTo(expectFatal);
+    }
+
     [Test]
     public async Task Parse_ActionlintErrFixture_RecursiveAnchors_ReportsDeterministicDiagnostics()
     {

@@ -379,7 +379,7 @@ public static partial class WorkflowParser
                         break;
 
                     case ExpectedKeys.JobMappingKey.CacheMode:
-                        cacheModeNode = ParseCacheMode(ref reader, arena, ref diagnostics, source, jobId, jobLevel: true, keyMark, out cacheModeKind);
+                        cacheModeNode = ParseCacheMode(ref reader, arena, ref diagnostics, source, jobId, jobLevel: true, out cacheModeKind);
                         break;
 
                     default:

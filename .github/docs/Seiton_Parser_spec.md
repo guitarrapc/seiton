@@ -269,6 +269,38 @@ WorkflowCallEventOutput: `Name`, `Description?`, `Value` (required)
 | **IntNode** | Value, Expression?, Range | Integer literal or expression |
 | **FloatNode** | Value, Expression?, Range | Floating-point literal or expression |
 
+**A string value is a slice of the source.** `Value` is text from the document, so no copy is made, and an offset inside `Value` is an offset in the document. For most scalars the source text and the decoded YAML value are the same bytes. They differ for a quoted scalar with escapes and for a block scalar.
+
+| Scalar | `Value` | Decoded YAML value |
+|---|---|---|
+| Plain scalar, or quoted scalar without escapes: `echo hi` | `echo hi` | the same |
+| Double-quoted scalar with `\` escapes: `"echo \"hi\""` | `echo \"hi\"` (the source text) | `echo "hi"` |
+| Single-quoted scalar with a doubled quote: `'it''s'` | `it''s` (the source text) | `it's` |
+| Quoted scalar whose source text holds the decoded value: `"feature\\"` | `feature\` (that part of the source text) | `feature\` |
+| Block scalar | the lines with their indentation | the lines without it |
+
+Parse-time validation (expressions, numbers, closed value sets) reads the decoded value. Lint rules read `Value`.
+
+**Why a quoted scalar with escapes needs its own search**: the YAML reader reports a scalar's decoded value and not its position. The position is found by searching the source for the decoded bytes. A quoted scalar with escapes does not hold those bytes. The search then landed on the token that follows, or on later text that happens to equal the decoded value, and the following scalars were searched from the wrong place. One escaped scalar gave unrelated text to itself and to its neighbours:
+
+- `run: "echo \"${{ github.event.issue.title }}\""` was not seen by `template-injection`.
+- `shell: 'ba''sh'` moved the `run:` of the same step to the text of the next step.
+- A `cache-mode` value written as `"\x77rite"` was reported with text from a later line (§2.17).
+
+Such a scalar is now found by reading the quoted text in the source, decoding it, and comparing the result with the value from the YAML reader. The comparison uses the reader's own decoded value, so a spelling the search does not understand fails to match and is not located at a wrong place.
+
+**Why the value part is preferred when the source text holds it**: `branches: ["feature\\"]` has the value `feature\`, and `glob-pattern` must report its trailing backslash. The source text `feature\\` would read as an escaped backslash and pass. The first eight bytes of the source text are the value, so the node is those bytes. This also keeps the result that the plain byte search gave for these scalars before.
+
+**Lessons learned**:
+
+- The decoded value can occur inside its own source text: `''a` holds `'a`, and `\\` begins with `\`. A match for the decoded bytes is therefore not proof that the scalar is unescaped. The check for an escaped scalar must cover the bytes before the match and the first two bytes of the match. A scalar that only begins with its decoded value needs no check, because the match is then the value.
+- The check runs for every scalar. A first version scanned the whole length of each scalar and cost about 7% of parse time. Limiting it to the bytes before the match removed most of that (C# spec §0.4.5).
+- Using the source text for every escaped scalar looked simpler and failed an existing `glob-pattern` test. A rule that interprets the content needs the decoded value.
+- The escapes that the YAML reader accepts are not the YAML 1.2 list. VYaml rejects `\/` and `\<TAB>` with a parse failure, and it reads `\'` as `'`. The source match must follow the reader, not the YAML specification, so it knows `\'` too. A first version used the YAML 1.2 list only and did not locate `"it\'s"`.
+- The update from VYaml 1.4.0 to 1.6.1 did not change this. The escapes are the same, and there is still no API for the start position of a scalar, so the source match stays. The update added two behaviours: a nesting limit of 64 (§3.1), and anchors that end with their document.
+
+**Still open**: when the source text does not hold the decoded value, a rule that interprets the content reads the escapes. `if: 'github.ref == ''refs/heads/main'''` is a valid condition, and `if-cond` reports a syntax error for it because the expression text it reads holds `''`. Map keys and permission scope values are source slices too. A decoded value for these needs storage beside the source slice, and a way to map an offset in the decoded value back to the document, because rules compute diagnostic positions and fix edits from offsets in `Value`.
+
 ### 2.7 Permissions
 
 - **scalar form**: `read-all` / `write-all` / `{}`
@@ -359,9 +391,9 @@ Required-key validation: When parsing in action-metadata mode, the parser checks
 | Value outside the set, on a job | `jobs.'{job_id}'.cache-mode '{value}' is invalid; must be one of read, write, write-only, none` |
 | Sequence or mapping value | `workflow cache-mode must be string` / `jobs.'{job_id}'.cache-mode must be string` |
 
-**Why the kind is stored separately**: a string node is a slice of the source, and the reader finds that slice by searching the source for the decoded scalar. A double-quoted scalar that uses escapes does not contain its decoded bytes, so the search lands on the following token, or on a later scalar that happens to hold the same text. Comparing the slice with `write` then rejected a valid value with a message quoting unrelated text, and the lint check that depends on the value saw nothing. This limit applies to every string node, not only to `cache-mode`; `cache-mode` avoids it because its value set is closed and can be classified from the decoded scalar at parse time.
+**Why the kind is stored separately**: a string node holds the scalar's source text (§2.6), and for a double-quoted scalar with escapes that text is not the value: `"\x77rite"` has the source text `\x77rite`. Comparing the node's text with `write` would reject a valid value, and the lint check that depends on the value would see nothing. The value set is closed, so it is classified from the decoded scalar at parse time.
 
-**Location of an escaped value**: when the located slice does not directly follow the `cache-mode` key, the slice is discarded and the node is located at the key. The node's text is then empty. A diagnostic on the key's line is preferred to one on an unrelated later line.
+**Location of an escaped value**: the node and its diagnostics are located at the value, as for any other spelling. An earlier version located such a value at the `cache-mode` key, because the reader could not find an escaped scalar in the source. That fallback was removed when the reader learned to find it (§2.6).
 
 **Why the key needs explicit handling**: job keys are dispatched through a table generated from the GitHub Docs. When the docs add a key, the table recognizes it before the parser knows how to read its value. A recognized key whose value is not consumed makes the parser read that value as the next key, and one valid line then produces several unrelated errors. A recognized job key with no dedicated handling must therefore skip its value.
 
@@ -372,6 +404,7 @@ Required-key validation: When parsing in action-metadata mode, the parser checks
 - **Hand-written recursive descent** over YAML event stream
 - Parser depends only on the YAML adapter's read contract
 - Errors are accumulated; **parsing does not abort** (multi-error recovery)
+- **Nesting limit**: a document with more than 64 levels of mappings and sequences is a fatal `yaml parse failure`. The limit is the default of the YAML reader (VYaml 1.6.0 and later, `MaxDepth`). Seiton keeps the default: it bounds the recursion of the parser on untrusted input, and GitHub rejects a workflow long before this depth. Before VYaml 1.6.0 there was no limit.
 
 ### 3.1.1 YAML Anchor and Alias Support
 

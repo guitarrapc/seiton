@@ -245,11 +245,10 @@ public sealed partial class ParserTests
         await Assert.That(job.Steps.Count).IsEqualTo(1);
     }
 
-    // An escaped spelling cannot be found in the source by its decoded bytes. The diagnostic then
-    // points at the `cache-mode` key instead of at whatever token follows, or at a later scalar
-    // that happens to contain the decoded text (`contents: wrong` below).
+    // An escaped spelling is reported at the value itself: not at the token that follows it, and
+    // not at a later scalar that happens to contain the decoded text (`contents: wrong` below).
     [Test]
-    public async Task Parse_CacheMode_EscapedInvalidValue_ReportsAtKey()
+    public async Task Parse_CacheMode_EscapedInvalidValue_ReportsAtValue()
     {
         var yaml = """
         on: push
@@ -268,9 +267,9 @@ public sealed partial class ParserTests
 
         await Assert.That(result.Diagnostics.Count).IsEqualTo(2);
         await Assert.That(result.Diagnostics[0].Location.StartLine).IsEqualTo(2);
-        await Assert.That(result.Diagnostics[0].Location.StartColumn).IsEqualTo(1);
+        await Assert.That(result.Diagnostics[0].Location.StartColumn).IsEqualTo(14);
         await Assert.That(result.Diagnostics[1].Location.StartLine).IsEqualTo(8);
-        await Assert.That(result.Diagnostics[1].Location.StartColumn).IsEqualTo(5);
+        await Assert.That(result.Diagnostics[1].Location.StartColumn).IsEqualTo(18);
     }
 
     // Value location is unchanged for every spelling whose source bytes are the value.
