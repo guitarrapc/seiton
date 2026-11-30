@@ -2082,6 +2082,120 @@ public sealed partial class ParserTests
     }
 
     [Test]
+    public async Task Parse_ConcurrencyQueueMaxWithCancelInProgressTrue_ReportsErrorAtQueueValue_TableDriven()
+    {
+        var cases = new (string Name, string Body)[]
+        {
+            ("cancel-in-progress first", "cancel-in-progress: true\n{0}queue: max"),
+            ("queue first", "queue: max\n{0}cancel-in-progress: true"),
+            ("double-quoted queue", "cancel-in-progress: true\n{0}queue: \"max\""),
+            ("single-quoted queue", "cancel-in-progress: true\n{0}queue: 'max'"),
+        };
+
+        foreach (var (name, body) in cases)
+        {
+            // The value position is the same at both levels: "queue: " is 7 characters, and a quote shifts it by one.
+            var queueLineOffset = body.StartsWith("queue", StringComparison.Ordinal) ? 0 : 1;
+            var valueColumn = 8 + (body.EndsWith('"') || body.EndsWith('\'') ? 1 : 0);
+
+            var workflowYaml = $"on: push\nconcurrency:\n  group: deploy\n  {string.Format(body, "  ")}\njobs: {{}}\n";
+            var workflowResult = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(workflowYaml), "concurrency-queue-conflict.yml", out var workflowArena);
+            await Assert.That(workflowResult.Diagnostics.Select(x => x.Message)).IsEquivalentTo(["workflow concurrency.queue 'max' cannot be combined with cancel-in-progress: true"]).Because(name);
+            await Assert.That(workflowResult.Diagnostics[0].Severity).IsEqualTo(DiagnosticSeverity.Error).Because(name);
+            await Assert.That(workflowResult.Diagnostics[0].Location.StartLine).IsEqualTo(4 + queueLineOffset).Because(name);
+            await Assert.That(workflowResult.Diagnostics[0].Location.StartColumn).IsEqualTo(2 + valueColumn).Because(name);
+            // The section stays in the AST with both values.
+            var concurrency = new ConcurrencyRef(workflowArena, workflowResult.Workflow!.Concurrency);
+            await Assert.That(concurrency.Queue.Decode()).IsEqualTo("max").Because(name);
+            await Assert.That(concurrency.CancelInProgress.Value).IsTrue().Because(name);
+
+            var jobYaml = $"on: push\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    concurrency:\n      group: deploy\n      {string.Format(body, "      ")}\n    steps:\n      - run: echo deploy\n";
+            var jobResult = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(jobYaml), "job-concurrency-queue-conflict.yml", out _);
+            await Assert.That(jobResult.Diagnostics.Select(x => x.Message)).IsEquivalentTo(["jobs.'deploy'.concurrency.queue 'max' cannot be combined with cancel-in-progress: true"]).Because(name);
+            await Assert.That(jobResult.Diagnostics[0].Location.StartLine).IsEqualTo(7 + queueLineOffset).Because(name);
+            await Assert.That(jobResult.Diagnostics[0].Location.StartColumn).IsEqualTo(6 + valueColumn).Because(name);
+        }
+    }
+
+    [Test]
+    public async Task Parse_ConcurrencyQueueAndCancelInProgress_AllowedCombinations_NoDiagnostics_TableDriven()
+    {
+        var cases = new (string Name, string Body)[]
+        {
+            ("max without cancel-in-progress", "queue: max"),
+            ("max with false", "queue: max\n{0}cancel-in-progress: false"),
+            ("max with expression", "queue: max\n{0}cancel-in-progress: ${{{{ github.ref != 'refs/heads/main' }}}}"),
+            ("max with literal true expression", "queue: max\n{0}cancel-in-progress: ${{{{ true }}}}"),
+            ("single with true", "queue: single\n{0}cancel-in-progress: true"),
+            ("single with false", "queue: single\n{0}cancel-in-progress: false"),
+            ("expression queue with true", "queue: ${{{{ github.ref_name }}}}\n{0}cancel-in-progress: true"),
+            ("literal max expression queue with true", "queue: ${{{{ 'max' }}}}\n{0}cancel-in-progress: true"),
+            ("true without queue", "cancel-in-progress: true"),
+        };
+
+        foreach (var (name, body) in cases)
+        {
+            var workflowYaml = $"on: push\nconcurrency:\n  group: deploy\n  {string.Format(body, "  ")}\njobs: {{}}\n";
+            var workflowResult = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(workflowYaml), "concurrency-queue-allowed.yml", out _);
+            await Assert.That(workflowResult.Diagnostics).IsEmpty().Because(name);
+
+            var jobYaml = $"on: push\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    concurrency:\n      group: deploy\n      {string.Format(body, "      ")}\n    steps:\n      - run: echo deploy\n";
+            var jobResult = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(jobYaml), "job-concurrency-queue-allowed.yml", out _);
+            await Assert.That(jobResult.Diagnostics).IsEmpty().Because(name);
+        }
+    }
+
+    [Test]
+    public async Task Parse_ConcurrencyQueueMaxAndCancelInProgressTrue_InDifferentSections_NoDiagnostics()
+    {
+        // GitHub applies the restriction to one concurrency section, not across levels or jobs.
+        var yaml = NormalizeEol("""
+        on: push
+        concurrency:
+            group: workflow
+            queue: max
+        jobs:
+            build:
+                runs-on: ubuntu-latest
+                concurrency:
+                    group: build
+                    cancel-in-progress: true
+                steps:
+                    - run: echo build
+            deploy:
+                runs-on: ubuntu-latest
+                concurrency:
+                    group: deploy
+                    queue: max
+                steps:
+                    - run: echo deploy
+        """);
+
+        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "concurrency-queue-cross-section.yml", out _);
+
+        await Assert.That(result.Diagnostics).IsEmpty();
+    }
+
+    [Test]
+    public async Task Parse_ConcurrencyQueueConflict_MissingGroup_ReportsBothErrors()
+    {
+        var yaml = NormalizeEol("""
+        on: push
+        concurrency:
+            queue: max
+            cancel-in-progress: true
+        jobs: {}
+        """);
+
+        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "concurrency-queue-conflict-no-group.yml", out _);
+
+        await Assert.That(result.Diagnostics.Select(x => x.Message)).IsEquivalentTo([
+            "workflow concurrency.queue 'max' cannot be combined with cancel-in-progress: true",
+            "\"concurrency\" section is missing group name",
+        ]);
+    }
+
+    [Test]
     public async Task Parse_OnRepositoryDispatch_PopulatesEventAst()
     {
         var yaml = NormalizeEol("""

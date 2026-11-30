@@ -355,6 +355,7 @@ Such a scalar is now found by reading the quoted text in the source, decoding it
 - **scalar form**: group name only
 - **mapping form**: `group` (required), `cancel-in-progress?`, `queue?`
 - `queue` literal values are `single` or `max`; expression-bearing string values are also accepted and are validated at parse time for expression syntax and expression semantic/context-property rules. Only the literal `single`/`max` domain check is skipped for expression-bearing strings.
+- `queue: max` with `cancel-in-progress: true` in the same section is an error, because GitHub rejects the workflow. The check applies only when both values are literals: GitHub does not document the result for an expression, and its own language service does not evaluate one here. The error is reported at the `queue` value, and the section stays in the AST with both values.
 
 ### 2.11 Environment
 
@@ -657,6 +658,7 @@ ParseConcurrency(node):
     "cancel-in-progress" -> parseBool
     "queue" -> parseString; if plain literal, value must be `single` or `max`
     other -> unexpectedKey
+  queue is literal `max` and cancel-in-progress is literal true -> error
   group is nil -> error
 ```
 
@@ -1451,7 +1453,7 @@ shell, working-directory
 ### 11.7 Concurrency
 
 ```
-group, cancel-in-progress
+group, cancel-in-progress, queue
 ```
 
 ### 11.8 Container
@@ -1550,6 +1552,7 @@ paths, paths-ignore, workflows, inputs, secrets, outputs
 | Webhook event | `tags` and `tags-ignore` are mutually exclusive |
 | Webhook event | `paths` and `paths-ignore` are mutually exclusive |
 | Concurrency | `group` is required |
+| Concurrency | `queue: max` and `cancel-in-progress: true` are mutually exclusive (literals only) |
 | Container | `image` is required |
 | Credentials | Both `username` and `password` are required |
 | Environment | `name` is required |

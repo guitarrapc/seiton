@@ -1299,6 +1299,20 @@ public static partial class WorkflowParser
             reader.Read();
         }
 
+        // spec §3.8 / §12: queue: max and cancel-in-progress: true are mutually exclusive.
+        // An expression is never equal to the literal `max`, and its bool node holds false, so only literals match.
+        if (queueNode.HasValue
+            && cancelInProgressNode.HasValue
+            && arena.GetBoolValue(cancelInProgressNode)
+            && arena.GetStringValue(queueNode).SequenceEqual("max"u8))
+        {
+            var queueRange = arena.GetStringRange(queueNode);
+            AddError(
+                ref diagnostics,
+                $"{BuildConcurrencyQueuePath(sectionContext)} 'max' cannot be combined with cancel-in-progress: true",
+                new TextPosition(queueRange.Start, queueRange.StartLine, queueRange.StartColumn));
+        }
+
         // spec §3.8 / §12: concurrency.group is required
         if (!groupNode.HasValue)
         {
@@ -1323,9 +1337,7 @@ public static partial class WorkflowParser
             return default;
         }
 
-        var queuePrefix = sectionContext.Length > 0
-            ? $"{sectionContext}.concurrency.queue"
-            : "workflow concurrency.queue";
+        var queuePrefix = BuildConcurrencyQueuePath(sectionContext);
 
         var hasExpression = reader.CurrentKind == YamlEventKind.Scalar
             && ExpressionScanHelpers.ContainsExpressionMarker(reader.GetScalarUtf8());
@@ -1357,6 +1369,11 @@ public static partial class WorkflowParser
             new TextPosition(queueRange.Start, queueRange.StartLine, queueRange.StartColumn));
         return node;
     }
+
+    private static string BuildConcurrencyQueuePath(string sectionContext)
+        => sectionContext.Length > 0
+            ? $"{sectionContext}.concurrency.queue"
+            : "workflow concurrency.queue";
 
     // `cache-mode` takes a literal only: GitHub lists no expression contexts for it, so a
     // `${{ }}` value fails the same literal check as any other string outside the set.

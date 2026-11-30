@@ -765,7 +765,7 @@ func (p *parser) parseOutputs(n *yaml.Node) map[string]*Output
 
 Implementation note (2026-04-15 sync):
 - `defaults` requires `run` and `concurrency` requires `group`; both are parser-level structural diagnostics in the shared spec rather than later semantic checks.
-- `concurrency.queue` accepts literal `single` / `max` and reports a parser diagnostic for any other plain literal value. Expression-bearing strings are preserved and still go through the normal expression semantic validation path during parsing; only the plain-literal `single` / `max` check is bypassed.
+- `concurrency.queue` accepts literal `single` / `max` and reports a parser diagnostic for any other plain literal value. Expression-bearing strings are preserved and still go through the normal expression semantic validation path during parsing; only the plain-literal `single` / `max` check is bypassed. Literal `queue: max` with literal `cancel-in-progress: true` reports a parser diagnostic at the `queue` value.
 
 ### 3.6 Job Parse (Spec §3.9–§3.10)
 
