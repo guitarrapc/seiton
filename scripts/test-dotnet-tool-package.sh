@@ -25,6 +25,8 @@ done
 cd "$WORK"
 
 # dotnet tool install
+# The local feed must be enough: on arm64 macOS and Windows, the SDK requires an x64 apphost from the source when the
+# package has tools/any/<rid> instead of tools/<tfm>/<rid>.
 dotnet tool install seiton --version "$VERSION" --tool-path tool --source "$PKG_DIR"
 case "$RID" in
   win-*) SHIM="tool/seiton.cmd" BINARY="seiton.exe" ;;
@@ -33,8 +35,8 @@ esac
 bash "$SMOKE" "$SHIM"
 
 # The package of this RID must be the one installed, and hold the NativeAOT binary without its symbols.
-INSTALLED="$(find tool/.store -type d -path "*/tools/any/${RID}")"
-test -n "$INSTALLED" || { find tool/.store -type f >&2; fail "the package of ${RID} is not installed"; }
+INSTALLED="$(find tool/.store -type d -path "*/tools/net*/${RID}")"
+test -n "$INSTALLED" || { find tool/.store -type f >&2; fail "tools/<tfm>/${RID} is not installed"; }
 FILES="$(cd "$INSTALLED" && find . -type f ! -name DotnetToolSettings.xml)"
 test "$FILES" = "./${BINARY}" || fail "seiton.${RID} must hold only ${BINARY}, but holds: ${FILES}"
 

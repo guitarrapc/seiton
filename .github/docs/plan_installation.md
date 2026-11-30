@@ -253,6 +253,7 @@ checksums-sha256.txt
 - **RID なしの `dotnet pack` は SDK 10 と 11 で動作が違う。** SDK 10 は `seiton` だけを作る。SDK 11 はホストでビルドできる RID も pack しようとし、restore にその RID がないため `NETSDK1047` で失敗する。`RuntimeIdentifiers` を足せば通るが、ランナーの glibc でリンクしたパッケージが混ざる。そのため RID なしのときだけ `CreateRidSpecificToolPackages=false` にする。CI の `dotnet-version: 10.0` は SDK を固定せず、ランナーにある SDK 11 が使われる。
 - **push の順序は制御しない。** 一括 push では `seiton` が最初になり、途中で失敗すると未公開のパッケージを参照する。nuget.org は push 後に検証するため、順序を付けても公開順は保証されない。失敗時はジョブを再実行すれば `--skip-duplicate` で残りが push される。
 - **Windows の `dnx.cmd` は終了コードを失うことがある。** SDK 10.0.3xx / 10.0.4xx のシムは `endlocal` で終わるため、lint 違反があっても 0 を返す（11.0.1xx では修正済み、Linux / macOS のシムは該当しない）。seiton 側では直せないので、`dotnet tool exec` をドキュメントで案内する。
+- **RID 別パッケージのフォルダーは `tools/any/<rid>` ではなく `tools/net10.0/<rid>` にする。** SDK は AOT tool を `tools/any/<rid>` に pack するが、`dotnet tool install` はこのフォルダー名をフレームワークとして読み、`any` を古い .NET とみなす。その結果、arm64 の macOS / Windows では使われない x64 の apphost（`microsoft.netcore.app.host.{osx,win}-x64`、約 5.5 MB）をパッケージソースから取得し、ソースになければ install が失敗する。SDK 10 / 11 とも同じ。`dnx`、`dotnet tool exec`、ローカルマニフェストは該当しない。
 - `dnx` は `--help` / `--version` / `-v` を自分のオプションとして解釈する。seiton のオプションは `--` の後に置く。
 
 #### 9-3. 検証

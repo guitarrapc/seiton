@@ -58,4 +58,13 @@
     <EmbeddedResource Include="CiTemplates\**\*" LogicalName="CiTemplates/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <!-- The SDK packs a NativeAOT tool into tools/any/<rid>. On arm64 macOS and Windows, `dotnet tool install` takes "any" for an old framework, and requires an x64 apphost from the package source. -->
+  <Target Name="UseTargetFrameworkFolderInToolPackage" AfterTargets="PackTool" Condition="'$(RuntimeIdentifier)' != ''">
+    <ItemGroup>
+      <TfmSpecificPackageFile>
+        <PackagePath>$([System.String]::Copy('%(TfmSpecificPackageFile.PackagePath)').Replace('tools/any/', 'tools/$(TargetFramework)/'))</PackagePath>
+      </TfmSpecificPackageFile>
+    </ItemGroup>
+  </Target>
+
 </Project>
