@@ -86,6 +86,7 @@ Row structs have `init` properties only — **rows cannot be mutated after appen
 - Ref equality is (arena, id) value equality — stable within one parse, so `Dictionary<StepRef, T>` has the same semantics as the old object-identity keys. Caveat: equality is generation-blind (it never throws on stale refs by design), and arenas are pooled per thread — a ref retained across a re-parse can compare equal to a same-index ref from the new parse. Never key a collection with refs from more than one parse.
 - List indexers and map `GetAt` are bounds-checked against the range and throw `ArgumentOutOfRangeException` on misuse (the backing stores are shared across lists, so an unchecked out-of-range read would silently return another list's data).
 - Read strings via `StringRef.Value` (UTF-8 span) / `.Slice` / `.Range`. `.Decode()` (string materialization) is **only for building diagnostic messages**.
+- `StringRef.Value` is the source text, so an index in it is an index in the document. To parse an expression, read `StringRef.UnescapedValue` (the YAML value of a quoted scalar with escapes) and map an index in it back with `StringRef.SourceIndexOf` (parser spec §2.6). For a scalar without escapes both reads return the same bytes and the mapping is the identity.
 
 ## 5. Lifetime and Safety
 

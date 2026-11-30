@@ -51,7 +51,7 @@ public sealed class UnsoundContainsRule() : RuleBase(RuleId.UnsoundContains)
             return;
         }
 
-        var raw = condition.Value;
+        var raw = condition.UnescapedValue;
         if (raw.Length == 0)
         {
             return;

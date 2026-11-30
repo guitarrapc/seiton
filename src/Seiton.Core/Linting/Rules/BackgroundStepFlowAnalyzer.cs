@@ -529,7 +529,7 @@ internal static class BackgroundStepFlowAnalyzer
             return true;
         }
 
-        var raw = step.If.Value;
+        var raw = step.If.UnescapedValue;
         if (raw.Length == 0)
         {
             return false;

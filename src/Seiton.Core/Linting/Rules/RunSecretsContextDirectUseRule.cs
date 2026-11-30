@@ -55,7 +55,8 @@ public sealed class RunSecretsContextDirectUseRule() : RuleBase(RuleId.RunSecret
             return;
         }
 
-        var runText = runNode.Value;
+        // The script is the YAML value. A position in it is mapped back to the source text.
+        var runText = runNode.UnescapedValue;
         var searchStart = 0;
         while (TryFindExpression(runText, searchStart, out var bodyStart, out var bodyLength, out var nextSearchStart))
         {
@@ -86,7 +87,7 @@ public sealed class RunSecretsContextDirectUseRule() : RuleBase(RuleId.RunSecret
             }
 
             // Skip detection inside no-expand heredoc (<<'EOF') where shell variables don't expand
-            var absoluteOffset = runNode.Slice.Offset + bodyStart - 3;
+            var absoluteOffset = runNode.Slice.Offset + runNode.SourceIndexOf(bodyStart - 3);
             if (IsInsideNoExpandHereDoc(Config.Utf8Yaml, absoluteOffset))
             {
                 continue;
@@ -134,6 +135,14 @@ public sealed class RunSecretsContextDirectUseRule() : RuleBase(RuleId.RunSecret
     private bool TryBuildFix(StepRef step, StringRef runNode, ReadOnlySpan<byte> expression, int expressionBodyStart, int expressionLength, out DiagnosticFix fix)
     {
         fix = default;
+
+        // The replacement is shell text. Inside a quoted scalar with escapes it would need YAML
+        // escapes of its own, so no fix is offered there.
+        if (runNode.HasEscapes)
+        {
+            return false;
+        }
+
         if (Config.Utf8Yaml is null)
         {
             return false;

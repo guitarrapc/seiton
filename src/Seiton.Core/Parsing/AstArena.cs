@@ -228,6 +228,11 @@ internal sealed class AstArena : IDisposable
     private NodeTable<JobEntryData> _jobEntryTable;
     private NodeTable<JobOutputData> _jobOutputTable;
 
+    // YAML values of quoted scalars whose source text differs from them (parser spec §2.6).
+    // Rows are in ascending string index order. Both tables stay empty for most documents.
+    private NodeTable<UnescapedStringData> _unescapedStringTable;
+    private NodeTable<byte> _unescapedBytes;
+
     // D-1: Pooled diagnostics buffer registered by ParseClassified.
     // Returned to ArrayPool<Diagnostic>.Shared on Dispose.
     private Diagnostic[]? _diagnosticsBuffer;
@@ -432,6 +437,8 @@ internal sealed class AstArena : IDisposable
         _jobTable.Reset();
         _jobEntryTable.Reset();
         _jobOutputTable.Reset();
+        _unescapedStringTable.Reset();
+        _unescapedBytes.Reset();
         _stringIdItems.ReleaseOversized(DefaultStringIdItemsRetainedCapacity);
         _permissionsTable.ReleaseOversized(DefaultNodeTableRetainedCapacity);
         _permissionScopeTable.ReleaseOversized(DefaultStringIdItemsRetainedCapacity);
@@ -487,6 +494,8 @@ internal sealed class AstArena : IDisposable
         _jobTable.ReleaseOversized(DefaultNodeTableRetainedCapacity);
         _jobEntryTable.ReleaseOversized(DefaultNodeTableRetainedCapacity);
         _jobOutputTable.ReleaseOversized(DefaultStringIdItemsRetainedCapacity);
+        _unescapedStringTable.ReleaseOversized(DefaultNodeTableRetainedCapacity);
+        _unescapedBytes.ReleaseOversized(DefaultUnescapedBytesRetainedCapacity);
 
         _stringCount = 0;
         _boolCount = 0;
@@ -568,6 +577,8 @@ internal sealed class AstArena : IDisposable
             _jobTable.ReleaseAll();
             _jobEntryTable.ReleaseAll();
             _jobOutputTable.ReleaseAll();
+            _unescapedStringTable.ReleaseAll();
+            _unescapedBytes.ReleaseAll();
             _strings = null!;
             _bools = null!;
             _ints = null!;
@@ -591,6 +602,7 @@ internal sealed class AstArena : IDisposable
 
     // The shared StringNodeId list store grows with needs/labels/filter values across the file.
     private const int DefaultStringIdItemsRetainedCapacity = 512;
+    private const int DefaultUnescapedBytesRetainedCapacity = 4096;
     private const int DefaultEnvCapacity = 64;
     private const int DefaultStrategyCapacity = 16;
     private const int DefaultMatrixRowCapacity = 32;
@@ -676,6 +688,8 @@ internal sealed class AstArena : IDisposable
         _jobTable.Reset();
         _jobEntryTable.Reset();
         _jobOutputTable.Reset();
+        _unescapedStringTable.Reset();
+        _unescapedBytes.Reset();
         EnsureMinCapacity(ref _strings, Math.Max(64, source.Length / 20));
         EnsureMinCapacity(ref _bools, Math.Max(8, source.Length / 200));
         EnsureMinCapacity(ref _ints, Math.Max(4, source.Length / 500));
@@ -802,6 +816,96 @@ internal sealed class AstArena : IDisposable
     {
         if (!id.HasValue) return default;
         return _strings[id.Index].Expression;
+    }
+
+    /// <summary>
+    /// Keeps the YAML value of a quoted scalar beside its source text. Call it for the node just
+    /// added, and only when <paramref name="unescaped"/> differs from the node's source text.
+    /// </summary>
+    /// <remarks>
+    /// The value is kept only when the node's slice is the text between the quotes and decodes to
+    /// <paramref name="unescaped"/>. Then <see cref="GetStringSourceIndex"/> can map every index.
+    /// </remarks>
+    public void SetStringUnescapedValue(StringNodeId id, ReadOnlySpan<byte> unescaped)
+    {
+        var slice = _strings[id.Index].Value;
+        var quote = slice.Offset - 1;
+        if (quote < 0
+            || _source[quote] is not ((byte)'"' or (byte)'\'')
+            || !QuotedScalarText.TryMatch(_source, quote, unescaped, out var closingQuote)
+            || closingQuote != slice.Offset + slice.Length)
+        {
+            return;
+        }
+
+        Debug.Assert(_unescapedStringTable.Count == 0 || _unescapedStringTable[_unescapedStringTable.Count - 1].StringIndex < id.Index);
+        var first = _unescapedBytes.AddRange(unescaped);
+        _unescapedStringTable.Add(new UnescapedStringData(id.Index, first, unescaped.Length));
+    }
+
+    /// <summary>Whether a YAML value that differs from the source text is kept for the string node.</summary>
+    public bool HasStringUnescapedValue(StringNodeId id) =>
+        id.HasValue && _unescapedStringTable.Count != 0 && TryFindUnescapedString(id.Index, out _);
+
+    /// <summary>
+    /// Resolves a string node's YAML value: the source text with the escapes of a quoted scalar
+    /// resolved. It is the same bytes as <see cref="GetStringValue"/> for every other scalar.
+    /// </summary>
+    public ReadOnlySpan<byte> GetStringUnescapedValue(StringNodeId id)
+    {
+        if (!id.HasValue) return ReadOnlySpan<byte>.Empty;
+        if (_unescapedStringTable.Count != 0 && TryFindUnescapedString(id.Index, out var row))
+        {
+            return _unescapedBytes.AsSpan(row.First, row.Length);
+        }
+
+        return _strings[id.Index].Value.AsSpan(_source);
+    }
+
+    /// <summary>
+    /// Maps an index in <see cref="GetStringUnescapedValue"/> to the index in
+    /// <see cref="GetStringValue"/> where that byte is written.
+    /// </summary>
+    public int GetStringSourceIndex(StringNodeId id, int unescapedIndex)
+    {
+        if (!id.HasValue || _unescapedStringTable.Count == 0 || !TryFindUnescapedString(id.Index, out var row))
+        {
+            return unescapedIndex;
+        }
+
+        var slice = _strings[id.Index].Value;
+        var unescaped = _unescapedBytes.AsSpan(row.First, row.Length);
+        return QuotedScalarText.TryMatch(_source, slice.Offset - 1, unescaped, Math.Clamp(unescapedIndex, 0, row.Length), out _, out var sourceOffset)
+            ? sourceOffset - slice.Offset
+            : unescapedIndex;
+    }
+
+    private bool TryFindUnescapedString(int stringIndex, out UnescapedStringData row)
+    {
+        var low = 0;
+        var high = _unescapedStringTable.Count - 1;
+        while (low <= high)
+        {
+            var middle = (low + high) >>> 1;
+            ref readonly var candidate = ref _unescapedStringTable[middle];
+            if (candidate.StringIndex == stringIndex)
+            {
+                row = candidate;
+                return true;
+            }
+
+            if (candidate.StringIndex < stringIndex)
+            {
+                low = middle + 1;
+            }
+            else
+            {
+                high = middle - 1;
+            }
+        }
+
+        row = default;
+        return false;
     }
 
     // Bool read
@@ -1478,6 +1582,8 @@ internal sealed class AstArena : IDisposable
         public StringNodeId Expression = expression;
         public TextRange Range = range;
     }
+
+    private readonly record struct UnescapedStringData(int StringIndex, int First, int Length);
 
     private struct BoolNodeData(bool value, StringNodeId expression, TextRange range)
     {

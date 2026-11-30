@@ -51,7 +51,8 @@ public sealed class IfExprWrapperRule() : RuleBase(RuleId.IfExprWrapper)
             return;
         }
 
-        var raw = condition.Value;
+        // The condition is the YAML value: a quoted scalar may write it with escapes.
+        var raw = condition.UnescapedValue;
         if (raw.Length == 0)
         {
             return;
@@ -82,7 +83,7 @@ public sealed class IfExprWrapperRule() : RuleBase(RuleId.IfExprWrapper)
         // This is an expression without ${{ }} wrapper — emit warning with optional auto-fix
         var slice = condition.Slice;
         var range = condition.Range;
-        var (message, fixText) = GetOrBuildDiagnosticStrings(slice, Config.Utf8Yaml, containsMarker);
+        var (message, fixText) = GetOrBuildDiagnosticStrings(slice, raw, Config.Utf8Yaml, containsMarker);
 
         DiagnosticFix? fix = null;
         if (canFix)
@@ -166,7 +167,7 @@ public sealed class IfExprWrapperRule() : RuleBase(RuleId.IfExprWrapper)
         return new TextEdit(offset, length, fixText);
     }
 
-    private (string Message, string FixText) GetOrBuildDiagnosticStrings(Utf8Slice currentSlice, byte[] utf8Yaml, bool containsMarker)
+    private (string Message, string FixText) GetOrBuildDiagnosticStrings(Utf8Slice currentSlice, ReadOnlySpan<byte> value, byte[] utf8Yaml, bool containsMarker)
     {
         // §9: reuse cached strings when the same condition bytes repeat (same file only)
         if (_lastMessage is not null
@@ -180,7 +181,7 @@ public sealed class IfExprWrapperRule() : RuleBase(RuleId.IfExprWrapper)
         }
 
         // Trim trailing whitespace/newlines (block scalars include trailing \n)
-        var rawSpan = utf8Yaml.AsSpan(currentSlice.Offset, currentSlice.Length);
+        var rawSpan = value;
         while (rawSpan.Length > 0 && rawSpan[rawSpan.Length - 1] is (byte)'\n' or (byte)'\r' or (byte)' ' or (byte)'\t')
         {
             rawSpan = rawSpan[..^1];

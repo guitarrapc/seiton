@@ -22,8 +22,10 @@ internal static class RunContextDirectUseAnalyzer
 
     internal static TextRange BuildExpressionLocation(byte[] utf8Yaml, StringRef runNode, int bodyStart, int nextSearchStart, int[] lineStarts)
     {
-        var absoluteStart = runNode.Slice.Offset + bodyStart - 3;
-        var absoluteLength = nextSearchStart - (bodyStart - 3);
+        // bodyStart and nextSearchStart are indexes in the YAML value of the run node.
+        var sourceStart = runNode.SourceIndexOf(bodyStart - 3);
+        var absoluteStart = runNode.Slice.Offset + sourceStart;
+        var absoluteLength = runNode.SourceIndexOf(nextSearchStart) - sourceStart;
         if (absoluteStart < 0 || absoluteLength <= 0)
         {
             return runNode.Range;

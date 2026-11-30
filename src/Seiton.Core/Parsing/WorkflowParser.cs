@@ -1441,6 +1441,8 @@ public static partial class WorkflowParser
             return default;
         }
 
+        // IsScalarQuoted must be called BEFORE GetScalarSlice (see ParseFloatOrExpression).
+        var isQuoted = reader.IsScalarQuoted();
         var slice = reader.GetScalarSlice();
         var valueUtf8 = reader.GetScalarUtf8();
         var tag = reader.GetScalarTag();
@@ -1456,7 +1458,7 @@ public static partial class WorkflowParser
             return BoolNodeId;
         }
 
-        var expressionNode = ParseStringAndValidateExpression(ref reader, arena, ref diagnostics, context, out needsError, out errorMark, parseWholeValueIfNoEmbedded: false);
+        var expressionNode = AddStringAndValidateExpression(ref reader, arena, ref diagnostics, context, isQuoted, slice, parseWholeValueIfNoEmbedded: false);
         if (!expressionNode.HasValue)
         {
             return default;

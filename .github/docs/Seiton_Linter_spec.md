@@ -264,6 +264,19 @@ Repository-escaping paths are diagnosed rather than silently ignored. Filesystem
 
 Rules that perform filesystem-backed local resolution (`unpinned-uses`, `reusable-workflow`, `local-action-inputs`, and resolvers that depend on the same helper) share this base-directory policy.
 
+#### 4.5.3 Expressions in Quoted Scalars
+
+**Design decision**: a rule that parses an expression reads the decoded YAML value of the scalar, and reports the position where the text is written in the document (parser spec §2.6).
+
+A quoted scalar can write its value with escapes: `if: 'github.ref == ''refs/heads/main'''` is the condition `github.ref == 'refs/heads/main'`. The escaped spelling and the plain spelling of one value give the same diagnostics: the same rule, the same message, and the position of the same text. This applies to `if-cond`, `if-expr-wrapper`, `expr-undefined-var`, `template-injection`, `unsound-contains`, `bot-conditions`, `fake-ternary`, `secrets-outside-env`, `secrets-whole-context-access`, `job-secrets`, `workflow-secrets`, `unredacted-secrets` (the `env` values), `background-steps` (the constant `if:` check), and the three rules for direct `env`, `inputs` and `secrets` references in `run:`.
+
+Auto-fix:
+
+- `if-expr-wrapper` replaces the quoted scalar with a plain `${{ }}` scalar, so the fix writes the decoded value. The source text would put the YAML escapes inside the expression.
+- A fix that writes shell text into `run:` (`template-injection` and the three direct-reference rules) is not offered when the `run:` scalar has escapes. The new text would need YAML escapes of its own. The diagnostic is reported without a fix.
+
+Limits that remain are listed in parser spec §2.6 ("Still open"). One of them changes results today: the direct-reference rules read a single-quoted YAML `run:` scalar as a shell single-quoted string, so they compare an escaped spelling with a single-quoted spelling, not with the plain one.
+
 ---
 
 ## 5. Lint Configuration Contract

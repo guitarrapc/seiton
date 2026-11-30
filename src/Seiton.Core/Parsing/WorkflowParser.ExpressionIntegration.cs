@@ -22,16 +22,18 @@ public static partial class WorkflowParser
             ? reader.ComputePositionFromOffset(slice.Offset)
             : reader.CurrentStart;
         var hasExpression = ExpressionScanHelpers.ContainsExpressionMarker(valueUtf8);
-        var node = arena.AddString(slice, isQuoted, BuildScalarLocation(mark, valueUtf8.Length));
+        var node = AddStringValue(arena, slice, isQuoted, BuildScalarLocation(mark, valueUtf8.Length), valueUtf8);
 
         if (hasExpression)
         {
+            var firstDiagnostic = diagnostics.Count;
             ValidateExpressionText(
                 valueUtf8,
                 BuildScalarLocation(mark, valueUtf8.Length),
                 context,
                 ref diagnostics,
                 parseWholeValueIfNoEmbedded: false);
+            MoveExpressionDiagnosticsToSource(ref reader, arena, node, ref diagnostics, firstDiagnostic);
         }
 
         reader.Read();
@@ -71,6 +73,7 @@ public static partial class WorkflowParser
         var mark = valueUtf8.Length > 0
             ? reader.ComputePositionFromOffset(slice.Offset)
             : reader.CurrentStart;
+        var firstDiagnostic = diagnostics.Count;
         ValidateExpressionText(
             valueUtf8,
             BuildScalarLocation(mark, valueUtf8.Length),
@@ -79,7 +82,8 @@ public static partial class WorkflowParser
             parseWholeValueIfNoEmbedded: true,
             allowStatusCheckFunctions: true);
 
-        var node = arena.AddString(slice, isQuoted, BuildScalarLocation(mark, valueUtf8.Length));
+        var node = AddStringValue(arena, slice, isQuoted, BuildScalarLocation(mark, valueUtf8.Length), valueUtf8);
+        MoveExpressionDiagnosticsToSource(ref reader, arena, node, ref diagnostics, firstDiagnostic);
 
         reader.Read();
         return node;
@@ -114,11 +118,24 @@ public static partial class WorkflowParser
 
         var isQuoted = reader.IsScalarQuoted();
         var slice = reader.GetScalarSlice();
+        return AddStringAndValidateExpression(ref reader, arena, ref diagnostics, context, isQuoted, slice, parseWholeValueIfNoEmbedded);
+    }
+
+    /// <summary>
+    /// Adds the current scalar as a string node and validates its expressions.
+    /// <paramref name="isQuoted"/> and <paramref name="slice"/> are passed in because the caller
+    /// may have read them already: a second read of the same scalar searches the source from
+    /// behind the scalar, and does not find one whose source text is not its value.
+    /// </summary>
+    private static StringNodeId AddStringAndValidateExpression<TReader>(ref TReader reader, AstArena arena, ref PooledBuffer<Diagnostic> diagnostics, ExpressionValidationContext context, bool isQuoted, Utf8Slice slice, bool parseWholeValueIfNoEmbedded)
+        where TReader : IYamlStreamReader, allows ref struct
+    {
         var valueUtf8 = reader.GetScalarUtf8();
         var mark = valueUtf8.Length > 0
             ? reader.ComputePositionFromOffset(slice.Offset)
             : reader.CurrentStart;
         var range = BuildScalarLocation(mark, valueUtf8.Length);
+        var firstDiagnostic = diagnostics.Count;
         ValidateExpressionText(
             valueUtf8,
             range,
@@ -126,10 +143,45 @@ public static partial class WorkflowParser
             ref diagnostics,
             parseWholeValueIfNoEmbedded);
 
-        var node = arena.AddString(slice, isQuoted, range);
+        var node = AddStringValue(arena, slice, isQuoted, range, valueUtf8);
+        MoveExpressionDiagnosticsToSource(ref reader, arena, node, ref diagnostics, firstDiagnostic);
 
         reader.Read();
         return node;
+    }
+
+    /// <summary>
+    /// Expression diagnostics are computed on the YAML value. For a quoted scalar with escapes, an
+    /// offset in the value is not an offset in the document, so each diagnostic from
+    /// <paramref name="first"/> on is moved to where its text is written (parser spec §2.6).
+    /// </summary>
+    private static void MoveExpressionDiagnosticsToSource<TReader>(ref TReader reader, AstArena arena, StringNodeId node, ref PooledBuffer<Diagnostic> diagnostics, int first)
+        where TReader : IYamlStreamReader, allows ref struct
+    {
+        if (diagnostics.Count == first || !arena.HasStringUnescapedValue(node))
+        {
+            return;
+        }
+
+        var valueStart = arena.GetStringSlice(node).Offset;
+        for (var i = first; i < diagnostics.Count; i++)
+        {
+            var diagnostic = diagnostics.AsSpan()[i];
+            var index = diagnostic.Location.Start - valueStart;
+            if (index < 0)
+            {
+                continue;
+            }
+
+            var start = valueStart + arena.GetStringSourceIndex(node, index);
+            var end = valueStart + arena.GetStringSourceIndex(node, index + diagnostic.Location.Length);
+            var startMark = reader.ComputePositionFromOffset(start);
+            var endMark = end - 1 > start ? reader.ComputePositionFromOffset(end - 1) : startMark;
+            diagnostics.Replace(i, diagnostic with
+            {
+                Location = new TextRange(start, Math.Max(end - start, 1), startMark.Line, startMark.Col, endMark.Line, endMark.Col),
+            });
+        }
     }
 
     private static FloatNodeId ParseFloatOrExpression<TReader>(ref TReader reader, AstArena arena, ref PooledBuffer<Diagnostic> diagnostics, ExpressionValidationContext context, string errorMessage)
@@ -187,7 +239,7 @@ public static partial class WorkflowParser
             return floatNode;
         }
 
-        var expressionNode = ParseStringAndValidateExpression(ref reader, arena, ref diagnostics, context, out needsError, out errorMark, parseWholeValueIfNoEmbedded: false);
+        var expressionNode = AddStringAndValidateExpression(ref reader, arena, ref diagnostics, context, isQuoted, slice, parseWholeValueIfNoEmbedded: false);
         if (!expressionNode.HasValue)
         {
             return default;
@@ -249,7 +301,7 @@ public static partial class WorkflowParser
             return intNode;
         }
 
-        var expressionNode = ParseStringAndValidateExpression(ref reader, arena, ref diagnostics, context, out needsError, out errorMark, parseWholeValueIfNoEmbedded: false);
+        var expressionNode = AddStringAndValidateExpression(ref reader, arena, ref diagnostics, context, isQuoted, slice, parseWholeValueIfNoEmbedded: false);
         if (!expressionNode.HasValue)
         {
             return default;

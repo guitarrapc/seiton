@@ -279,7 +279,20 @@ WorkflowCallEventOutput: `Name`, `Description?`, `Value` (required)
 | Quoted scalar whose source text holds the decoded value: `"feature\\"` | `feature\` (that part of the source text) | `feature\` |
 | Block scalar | the lines with their indentation | the lines without it |
 
-Parse-time validation (expressions, numbers, closed value sets) reads the decoded value. Lint rules read `Value`.
+Parse-time validation (expressions, numbers, closed value sets) reads the decoded value. Lint rules read `Value`, except for expressions (see "The unescaped value" below).
+
+**The unescaped value.** A string node of a value also gives its decoded YAML value as `UnescapedValue`. For a quoted scalar with escapes, the AST keeps the decoded bytes beside the source slice. For every other scalar, `UnescapedValue` is `Value`. A block scalar is one of these: its `Value` already is what rules read, and it keeps that meaning. `SourceIndexOf` maps an index in `UnescapedValue` to the index in `Value` where that byte is written, so a position found in the decoded value is reported where the text is in the document. An index inside one escape maps to the start of the escape.
+
+| Read | Use it for |
+|---|---|
+| `Value` | Positions, fix edits, and content that is compared as written |
+| `UnescapedValue` + `SourceIndexOf` | An expression: the body of `if:`, and every `${{ }}` in a value |
+
+**Why `Value` stays the source text**: about 90 places in the parser and the rules compute a position or a fix edit as "start of the slice + index in `Value`". They are all correct only while an index in `Value` is an index in the document. If `Value` became the decoded value, each of these places would need a mapping, and one missed place would make a fix write to the wrong bytes of the document. With a second, explicit read, a place that is not changed keeps its old result.
+
+**Why expressions need the decoded value**: an expression uses single quotes for strings, and a single-quoted YAML scalar writes each of them twice. `if: 'github.ref == ''refs/heads/main'''` is a normal spelling of a valid condition. Read as source text, the expression holds `''` and does not parse. Before, `if-cond` reported a syntax error for this condition, and every rule that parses the expression skipped it without a report: `template-injection`, `expr-undefined-var`, `unsound-contains`, `bot-conditions`, `fake-ternary`, and the rules for `secrets`, `env` and `inputs` references.
+
+**What keeps the decoded value**: the string nodes of values (the scalar of a key such as `if:`, `run:`, `name:`, an `env` value, a `with` value). The decoded value is kept only when the scalar is quoted, its bytes differ from the decoded value, and the text between the quotes decodes to it. The last condition means that every kept value can be mapped back.
 
 **Why a quoted scalar with escapes needs its own search**: the YAML reader reports a scalar's decoded value and not its position. The position is found by searching the source for the decoded bytes. A quoted scalar with escapes does not hold those bytes. The search then landed on the token that follows, or on later text that happens to equal the decoded value, and the following scalars were searched from the wrong place. One escaped scalar gave unrelated text to itself and to its neighbours:
 
@@ -299,7 +312,17 @@ Such a scalar is now found by reading the quoted text in the source, decoding it
 - The escapes that the YAML reader accepts are not the YAML 1.2 list. VYaml rejects `\/` and `\<TAB>` with a parse failure, and it reads `\'` as `'`. The source match must follow the reader, not the YAML specification, so it knows `\'` too. A first version used the YAML 1.2 list only and did not locate `"it\'s"`.
 - The update from VYaml 1.4.0 to 1.6.1 did not change this. The escapes are the same, and there is still no API for the start position of a scalar, so the source match stays. The update added two behaviours: a nesting limit of 64 (§3.1), and anchors that end with their document.
 
-**Still open**: when the source text does not hold the decoded value, a rule that interprets the content reads the escapes. `if: 'github.ref == ''refs/heads/main'''` is a valid condition, and `if-cond` reports a syntax error for it because the expression text it reads holds `''`. Map keys and permission scope values are source slices too. A decoded value for these needs storage beside the source slice, and a way to map an offset in the decoded value back to the document, because rules compute diagnostic positions and fix edits from offsets in `Value`.
+- The last scalar of a document was still mislocated after the first fix. When the search for the decoded bytes finds nothing, it returns a guessed offset near the end of the source. That offset was read as a match, and the check for escapes stopped before the first escape. A guess is now reported as "not found".
+- A field that takes a number or a boolean or an expression (`timeout-minutes`, `continue-on-error`) read its scalar twice: once to try the literal, and once more as a string. The second read starts behind the scalar. A plain scalar is still found there, and an escaped one is not: `timeout-minutes: '${{ fromJSON(''10'') }}'` was reported as "must be number or expression" with text from the next line. The scalar is now read once and passed on.
+- Parse-time expression errors were positioned by an index in the decoded value. Behind an escape they pointed too far left, by one column for each escape before them. They are now mapped like the lint positions.
+- The comparison "escaped spelling against plain spelling of the same value, with every default rule" found all of the above. A test for one rule would not have shown that thirteen rules skipped the expression without a report.
+
+**Still open**:
+
+- **Closed value sets and names in rules**: `shell`, `runs-on` labels and similar values are compared as written, so `shell: "\x62ash"` is not recognised as `bash`. Parse-time validation reads the decoded value already. These spellings are possible and not usual.
+- **Keys and permission scope values**: they are source slices without a string node. Known keys are matched by their decoded bytes at parse time. A user-defined key (an `env` name, a job ID) shows its escapes.
+- **Alias of an escaped scalar**: a scalar replayed for `*alias` is not marked as quoted, so its decoded value is not kept, and rules read its source text.
+- **Shell context in `run:`**: the three rules for direct `env`, `inputs` and `secrets` references read the shell quoting around an expression from the document line. A single-quoted YAML scalar therefore looks like a shell single-quoted string to them, with or without escapes: `run: 'echo ${{ env.FOO }}'` is not reported by `run-env-context-direct-use`. This is not an escape problem. It needs the shell analysis to read the script and not the document.
 
 ### 2.7 Permissions
 

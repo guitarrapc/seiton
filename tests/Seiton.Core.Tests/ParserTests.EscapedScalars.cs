@@ -1,4 +1,5 @@
-﻿using Seiton.Core.Parsing.Ast;
+﻿using System.Text;
+using Seiton.Core.Parsing.Ast;
 
 namespace Seiton.Core.Tests;
 
@@ -242,6 +243,223 @@ public sealed partial class ParserTests
         await Assert.That(shapeErrors[0].Location.StartLine).IsEqualTo(5);
         await Assert.That(shapeErrors[0].Location.StartColumn).IsEqualTo(12);
         await Assert.That(result.Workflow.Jobs.Count).IsEqualTo(2);
+    }
+
+    // Nothing follows the last scalar of a document, so the search for the decoded bytes finds
+    // nothing and has no later text to land on.
+    [Test]
+    [Arguments("'echo ''hi'' x'", "\n")]
+    [Arguments("'echo ''hi'' x'", "")]
+    [Arguments("\"echo \\\"hi\\\" x\"", "\n")]
+    [Arguments("\"echo \\\"hi\\\" x\"", "")]
+    public async Task Parse_QuotedScalarWithEscapes_AsLastScalarOfDocument_IsLocatedAtItsSourceText(string scalar, string documentEnd)
+    {
+        var yaml = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: " + scalar + documentEnd;
+
+        using var result = ParseWorkflow(yaml);
+        result.Workflow.Jobs.TryGetValue("build"u8, out var job);
+
+        await Assert.That(result.Diagnostics).IsEmpty();
+        await AssertString(job.Steps[0].Exec.AsRun().Run, scalar[1..^1], 6, 15);
+    }
+
+    // `Value` stays the source text. `UnescapedValue` is the YAML value, for code that interprets
+    // the content (parser spec §2.6).
+    [Test]
+    [Arguments('\'', "echo ''hi'' x", "echo 'hi' x")]
+    [Arguments('"', "echo \\\"hi\\\" x", "echo \"hi\" x")]
+    [Arguments('"', "a\\u3042b", "aあb")]
+    [Arguments('"', "a\\x41\\tb", "aA\tb")]
+    public async Task Parse_QuotedScalarWithEscapes_UnescapedValueIsTheYamlValue(char quote, string sourceText, string yamlValue)
+    {
+        using var result = ParseWorkflow(EscapedRunWorkflow(quote, sourceText));
+        result.Workflow.Jobs.TryGetValue("build"u8, out var job);
+        var run = job.Steps[0].Exec.AsRun().Run;
+
+        await Assert.That(run.Decode()).IsEqualTo(sourceText);
+        await Assert.That(Encoding.UTF8.GetString(run.UnescapedValue)).IsEqualTo(yamlValue);
+    }
+
+    // The three parse paths for a value: a condition, a plain string, and a string checked for
+    // embedded expressions.
+    [Test]
+    public async Task Parse_QuotedScalarWithEscapes_UnescapedValueIsKeptForEachValueKind()
+    {
+        var yaml = """
+        on: push
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            if: 'github.ref == ''refs/heads/main'''
+            steps:
+              - name: 'it''s'
+                if: 'github.ref == ''a'''
+                uses: actions/checkout@v4
+                with:
+                  ref: '${{ format(''{0}'', github.ref) }}'
+        """;
+
+        using var result = ParseWorkflow(yaml);
+        result.Workflow.Jobs.TryGetValue("build"u8, out var job);
+        var step = job.Steps[0];
+        step.Exec.AsAction().Inputs.TryGetValue("ref"u8, out var input);
+
+        await Assert.That(result.Diagnostics).IsEmpty();
+        await Assert.That(Encoding.UTF8.GetString(job.If.UnescapedValue)).IsEqualTo("github.ref == 'refs/heads/main'");
+        await Assert.That(Encoding.UTF8.GetString(step.Name.UnescapedValue)).IsEqualTo("it's");
+        await Assert.That(Encoding.UTF8.GetString(step.If.UnescapedValue)).IsEqualTo("github.ref == 'a'");
+        await Assert.That(Encoding.UTF8.GetString(input.UnescapedValue)).IsEqualTo("${{ format('{0}', github.ref) }}");
+        await Assert.That(input.Decode()).IsEqualTo("${{ format(''{0}'', github.ref) }}");
+    }
+
+    // For every other scalar the two views are the same bytes: plain scalars, quoted scalars
+    // without escapes, quoted scalars whose slice is already the value, and block scalars.
+    [Test]
+    public async Task Parse_ScalarsWithoutEscapes_UnescapedValueIsValue()
+    {
+        var yaml = """
+        on: push
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            steps:
+              - name: plain
+                run: echo ok
+              - name: 'quoted'
+                run: "feature\\"
+              - name: third
+                run: |
+                  echo "a\"b"
+                  echo 'c''d'
+        """;
+
+        using var result = ParseWorkflow(yaml);
+        result.Workflow.Jobs.TryGetValue("build"u8, out var job);
+
+        for (var i = 0; i < job.Steps.Count; i++)
+        {
+            var name = job.Steps[i].Name;
+            var run = job.Steps[i].Exec.AsRun().Run;
+            await Assert.That(name.UnescapedValue.SequenceEqual(name.Value)).IsTrue();
+            await Assert.That(run.UnescapedValue.SequenceEqual(run.Value)).IsTrue();
+            await Assert.That(name.SourceIndexOf(2)).IsEqualTo(2);
+            await Assert.That(run.SourceIndexOf(3)).IsEqualTo(3);
+        }
+    }
+
+    // An index in the YAML value maps back to the index in the source text where that byte is
+    // written. An index inside the bytes of one escape maps to the start of the escape.
+    [Test]
+    //                      source text           value index -> source index
+    [Arguments('\'', "echo ''hi'' x", new[] { 0, 5, 6, 8, 9, 11 }, new[] { 0, 5, 7, 9, 11, 13 })]
+    [Arguments('"', "echo \\\"hi\\\" x", new[] { 0, 5, 6, 8, 9, 11 }, new[] { 0, 5, 7, 9, 11, 13 })]
+    [Arguments('"', "a\\u3042b", new[] { 0, 1, 2, 3, 4, 5 }, new[] { 0, 1, 1, 1, 7, 8 })]
+    public async Task Parse_QuotedScalarWithEscapes_SourceIndexOfMapsValueIndexToSourceText(char quote, string sourceText, int[] valueIndexes, int[] sourceIndexes)
+    {
+        using var result = ParseWorkflow(EscapedRunWorkflow(quote, sourceText));
+        result.Workflow.Jobs.TryGetValue("build"u8, out var job);
+        var run = job.Steps[0].Exec.AsRun().Run;
+
+        for (var i = 0; i < valueIndexes.Length; i++)
+        {
+            await Assert.That(run.SourceIndexOf(valueIndexes[i])).IsEqualTo(sourceIndexes[i]);
+        }
+    }
+
+    // A line break inside a quoted scalar folds to one space. The space maps to the white space
+    // that holds the break.
+    [Test]
+    public async Task Parse_MultiLineQuotedScalarWithEscapes_SourceIndexOfFollowsTheFold()
+    {
+        var sourceText = "echo ''a''\n          b";
+        using var result = ParseWorkflow(EscapedRunWorkflow('\'', sourceText));
+        result.Workflow.Jobs.TryGetValue("build"u8, out var job);
+        var run = job.Steps[0].Exec.AsRun().Run;
+
+        await Assert.That(Encoding.UTF8.GetString(run.UnescapedValue)).IsEqualTo("echo 'a' b");
+        await Assert.That(run.SourceIndexOf(8)).IsEqualTo(sourceText.IndexOf('\n'));
+        await Assert.That(run.SourceIndexOf(9)).IsEqualTo(sourceText.IndexOf('b'));
+    }
+
+    // An expression error inside an escaped scalar is reported where the text is written. The
+    // plain spelling of the same value gives the expected messages and, through the escapes that
+    // are written before each error, the expected columns.
+    [Test]
+    [Arguments("run", "echo ${{ format('{0}', ) }}", '\'', "echo ${{ format(''{0}'', ) }}")]
+    [Arguments("run", "echo \"hi\" ${{ 1 + }}", '"', "echo \\\"hi\\\" ${{ 1 + }}")]
+    [Arguments("run", "${{ foo( }} 'a'", '\'', "${{ foo( }} ''a''")]   // the escape is after the error
+    [Arguments("if", "github.ref == 'a' &&", '\'', "github.ref == ''a'' &&")]
+    [Arguments("timeout-minutes", "${{ format('{0}', ) }}", '\'', "${{ format(''{0}'', ) }}")]
+    public async Task Parse_QuotedScalarWithEscapes_ExpressionErrorIsReportedAtItsSourcePosition(string key, string plainValue, char quote, string sourceText)
+    {
+        static string Workflow(string key, string scalar) => $$"""
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-latest
+                steps:
+                  - name: first
+                    {{key}}: {{scalar}}
+                    {{(key == "run" ? "shell: bash" : "run: echo first")}}
+                  - name: second
+                    run: echo ok
+            """;
+
+        // Index in the plain value -> index in the escaped source text. `''` and `\"` are two bytes.
+        var sourceIndex = new int[plainValue.Length + 1];
+        var s = 0;
+        for (var p = 0; p < plainValue.Length; p++)
+        {
+            sourceIndex[p] = s;
+            s += sourceText[s] != plainValue[p] || (quote == '\'' && plainValue[p] == '\'') ? 2 : 1;
+        }
+
+        sourceIndex[^1] = s;
+
+        using var plain = ParseWorkflow(Workflow(key, plainValue));
+        using var escaped = ParseWorkflow(Workflow(key, quote + sourceText + quote));
+        var plainDiagnostics = plain.Diagnostics.ToArray();
+        var escapedDiagnostics = escaped.Diagnostics.ToArray();
+
+        // The value starts after `key: `, and one column later behind the opening quote.
+        var plainStart = 9 + key.Length + 2;
+        await Assert.That(plainDiagnostics.Length).IsGreaterThan(0);
+        await Assert.That(escapedDiagnostics.Length).IsEqualTo(plainDiagnostics.Length);
+        for (var i = 0; i < plainDiagnostics.Length; i++)
+        {
+            var expectedColumn = plainStart + 1 + sourceIndex[plainDiagnostics[i].Location.StartColumn - plainStart];
+            await Assert.That(escapedDiagnostics[i].Message).IsEqualTo(plainDiagnostics[i].Message);
+            await Assert.That(escapedDiagnostics[i].Location.StartLine).IsEqualTo(7);
+            await Assert.That(escapedDiagnostics[i].Location.StartColumn).IsEqualTo(expectedColumn);
+        }
+    }
+
+    // A field that takes a number or an expression reads its scalar twice. The second read must
+    // find the same text.
+    [Test]
+    [Arguments("timeout-minutes: '${{ fromJSON(''10'') }}'")]
+    [Arguments("continue-on-error: '${{ github.ref == ''refs/heads/main'' }}'")]
+    public async Task Parse_QuotedScalarWithEscapes_InNumberOrBoolField_IsAnExpression(string field)
+    {
+        var yaml = $$"""
+        on: push
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            steps:
+              - name: first
+                {{field}}
+                run: echo first
+              - name: second
+                run: echo ok
+        """;
+
+        using var result = ParseWorkflow(yaml);
+        result.Workflow.Jobs.TryGetValue("build"u8, out var job);
+
+        await Assert.That(result.Diagnostics).IsEmpty();
+        await AssertString(job.Steps[0].Exec.AsRun().Run, "echo first", 8, 14);
+        await AssertString(job.Steps[1].Name, "second", 9, 15);
     }
 
     // Quoted scalars without escapes, plain scalars, and block scalars are found as before.

@@ -137,7 +137,7 @@ public sealed class SecretsWholeContextAccessRule() : RuleBase(RuleId.SecretsWho
             return;
         }
 
-        var value = node.Value;
+        var value = node.UnescapedValue;
         if (value.Length == 0)
         {
             return;

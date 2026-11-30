@@ -238,6 +238,13 @@ Measured against the commit before the check, on one machine (2026-11-30):
 - Parse time for a 6.9 KB workflow, best of 25 rounds in each of 16 alternating process runs: 432 to 442 us before. After, 444 to 456 us in about two runs of three (+2% to +5%), and 496 to 510 us in the others (+14% to +17%).
 - The slower runs also occurred with the check switched off, and with the new methods marked `NoInlining`. With dynamic PGO disabled, the commit before the check shows two speeds as well. The cause was not found. It follows the shape of the compiled code, not the work the check does.
 
+**Unescaped value storage** (parser spec §2.6): `AstArena` holds two pooled `NodeTable`s, one row per kept value (string index, first byte, length) and one byte store. Both stay empty for a document without escaped quoted scalars, so such a document pays one count check per read. Rows are appended in string index order, and a read finds its row by binary search. `WorkflowParser.AddStringValue` is the single place that keeps a value. It compares the slice with the decoded bytes only for a quoted scalar. `QuotedScalarText.TryMatch` is the one walk over quoted source text. The reader uses it to locate a scalar, the arena uses it to accept a value, and `SourceIndexOf` uses it to map an index. The map is computed on demand and is not stored: only a scalar with escapes needs it, and such scalars are few.
+
+Measured against the commit before the storage, on one machine (2026-11-30), with a 10.6 KB workflow that has no escaped scalar:
+
+- `Allocated` is unchanged: 248 B, 848 B, and 2608 B for `WorkflowParser.Parse`, and 3.74 KB to 83.55 KB for the six `LintEngine.Check` cases.
+- Best of 25 rounds in each of 16 alternating process runs. Parse: 693 to 740 us before, 693 to 786 us after. Parse and lint: 814 to 878 us before, 814 to 904 us after. The fastest runs are equal. The medians differ by +1% (parse) and +4% (parse and lint). Single pairs of runs differ by -6% to +10%, and the runs before the change moved by 7% among themselves, so the difference is inside the noise of this method.
+
 **VYaml 1.6.1**: the update from 1.4.0 adds a nesting check to each `Read()`. Measured the same way on a 10.6 KB workflow in 16 alternating process runs (2026-11-30): 685 to 701 us with 1.4.0 (one run 752 us), 684 to 710 us with 1.6.1. `Allocated` is unchanged.
 
 #### 0.4.6 Rationale for the Adapter Layer
