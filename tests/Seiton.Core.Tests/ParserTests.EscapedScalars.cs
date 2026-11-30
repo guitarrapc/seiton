@@ -510,6 +510,54 @@ public sealed partial class ParserTests
         await AssertString(result.ActionMetadata.Description, "text", 3, 14);
     }
 
+    // The parser matches a known key by its value and does not read its slice. The key still moves
+    // the search position. Otherwise its value is searched from before the key, and a value whose
+    // text occurs in the key (`shell: sh`) or in an earlier key is found there.
+    [Test]
+    public async Task Parse_ValueWhoseTextOccursInAKey_IsLocatedAtTheValue()
+    {
+        var yaml = """
+        name: n
+        on: push
+        jobs:
+          j:
+            name: n
+            runs-on: o
+            steps:
+              - name: n
+                shell: sh
+                run: r
+              - uses: s
+                with:
+                  path: path
+        """;
+
+        using var result = ParseWorkflow(yaml);
+        result.Workflow.Jobs.TryGetValue("j"u8, out var job);
+        var step = job.Steps[0];
+        job.Steps[1].Exec.AsAction().Inputs.TryGetValue("path"u8, out var path);
+
+        await AssertString(result.Workflow.Name, "n", 1, 7);
+        await AssertString(job.Name, "n", 5, 11);
+        await AssertString(job.RunsOn.Labels[0], "o", 6, 14);
+        await AssertString(step.Name, "n", 8, 15);
+        await AssertString(step.Exec.AsRun().Shell, "sh", 9, 16);
+        await AssertString(step.Exec.AsRun().Run, "r", 10, 14);
+        await AssertString(job.Steps[1].Exec.AsAction().Uses, "s", 11, 15);
+        await AssertString(path, "path", 13, 17);
+    }
+
+    [Test]
+    public async Task Parse_ActionMetadataValueWhoseTextOccursInAKey_IsLocatedAtTheValue()
+    {
+        var yaml = "name: n\ndescription: d\nruns:\n  using: composite\n  steps:\n    - run: r\n      shell: sh\n";
+
+        using var result = ParseWorkflow(yaml, "action.yml");
+
+        await AssertString(result.ActionMetadata.Name, "n", 1, 7);
+        await AssertString(result.ActionMetadata.Description, "d", 2, 14);
+    }
+
     // The parser may ask for the quoting and the slice of one scalar in any order, and more than
     // once. Each answer is the same.
     [Test]

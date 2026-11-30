@@ -132,9 +132,31 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
     public TextPosition CurrentEnd => CurrentStart;
 
+    /// <summary>
+    /// Moves the search position behind the scalar of the current event before the reader leaves
+    /// it. The parser matches a known key by its value and does not read its slice. Without this
+    /// step, the value after the key is searched from before the key, and a value whose text
+    /// occurs in the key (<c>shell: sh</c>) is found there.
+    /// </summary>
+    private void LeaveCurrentScalar()
+    {
+        if (_sliceResolved)
+        {
+            _scalarSliceCursor = _resolvedCursorAfter;
+            _sliceResolved = false;
+            return;
+        }
+
+        if (!_isReplaying && _parser.CurrentEventType == ParseEventType.Scalar && !_parser.IsNullScalar())
+        {
+            _ = GetScalarSlice();
+            _sliceResolved = false;
+        }
+    }
+
     public bool Read()
     {
-        _sliceResolved = false;
+        LeaveCurrentScalar();
 
         // Case 1: Pending replay events from alias resolution ? serve the next one.
         if (_pendingReplays is { Count: > 0 })
@@ -284,14 +306,9 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
     public void SkipCurrentNode()
     {
-        if (!_isReplaying && _parser.CurrentEventType == ParseEventType.Scalar && !_parser.IsNullScalar())
-        {
-            // A skipped scalar still moves the search position. Otherwise the scalar after it is
-            // searched from before the skipped one, and may be found inside it.
-            _ = GetScalarSlice();
-        }
-
-        _sliceResolved = false;
+        // A skipped scalar still moves the search position. Otherwise the scalar after it is
+        // searched from before the skipped one, and may be found inside it.
+        LeaveCurrentScalar();
 
         if (_isReplaying)
         {
@@ -382,7 +399,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
     public void SkipAfter(YamlEventKind kind)
     {
-        _sliceResolved = false;
+        LeaveCurrentScalar();
         _parser.SkipAfter(MapEventKind(kind));
     }
 

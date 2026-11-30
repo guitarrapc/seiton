@@ -322,15 +322,14 @@ Such a scalar is now found by reading the quoted text in the source, decoding it
   - `#` inside a quoted scalar was read as the start of a comment, so an escaped scalar later on the same flow line was not a candidate.
   - `\` at the end of a line that is followed by an empty line: the YAML reader keeps one line feed for the escaped break and one for each empty line. YAML 1.2 keeps none for the escaped break. The source match follows the reader.
   - A decoded value that occurs inside its own source text (`"\\"` holds `\`) gave a start position inside the scalar and not its opening quote.
+- The skipped node was one case of a wider rule: every scalar must move the search position, and a known key did not. The parser matches a known key by its decoded bytes and does not read its slice. Its value was then searched from before the key, and a value whose text occurs in the key was found in the key. `shell: sh` was located at the `sh` of `shell`, `password: pass` at the key, and `default: a` at the `a` of `default`. This is independent of escapes and older than this work. Three expected outputs of the actionlint corpus had these key positions in them. With the fix they are equal to the positions that actionlint reports.
 - The range of an escaped string node had the length of the decoded value, so it stopped inside the scalar: `"\x77rite"` is 8 bytes, and the range had 5. The range of a quoted string node now has the length of its source text. The tests of the first fix checked only where a range starts.
 
 **Still open**:
 
 - **Closed value sets and names in rules**: `shell`, `runs-on` labels and similar values are compared as written, so `shell: "\x62ash"` is not recognised as `bash`. Parse-time validation reads the decoded value already. These spellings are possible and not usual.
 - **Keys and permission scope values**: they are source slices without a string node. Known keys are matched by their decoded bytes at parse time. A user-defined key (an `env` name, a job ID) shows its escapes.
-- **Alias of an escaped scalar**: a scalar replayed for `*alias` is not marked as quoted, so its decoded value is not kept, and rules read its source text.
-- **A value whose text occurs in its own key**: a key that the parser matches by its decoded bytes does not move the search position, so `shell: sh` is located at the `sh` of `shell`. This is independent of escapes and older than this work (C# spec §0.4.5).
-- **Shell text of a `run:` script outside expressions**: the shell quoting around an expression is read from the decoded value (linter spec §5.8.13). Other shell analysis still reads the source text: the heredoc check reads the document, and `unredacted-secrets` reads the script as written when it looks for a printed variable.
+- **Alias of an escaped scalar**: a scalar replayed for `*alias` is not marked as quoted, so its decoded value is not kept, and rules read its source text.- **Shell text of a `run:` script outside expressions**: the shell quoting around an expression is read from the decoded value (linter spec §5.8.13). Other shell analysis still reads the source text: the heredoc check reads the document, and `unredacted-secrets` reads the script as written when it looks for a printed variable.
 
 ### 2.7 Permissions
 

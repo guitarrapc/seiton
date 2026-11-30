@@ -245,12 +245,13 @@ The search paths, in the order they are tried:
 Rules that keep these paths consistent:
 
 - **One answer for one event**: the slice of the current scalar is kept until the reader moves. A second `GetScalarSlice` returns it, and `IsScalarQuoted` answers for the same scalar when it is asked after the slice. Without this, the second search starts behind the scalar. The retry from offset 0 hides that for a plain scalar, and an escaped scalar is not found.
-- **A skipped node moves the search position**: `SkipCurrentNode` reads the slice of each scalar that it skips. Otherwise the next scalar is searched from before the skipped node, and a value that also occurs in the skipped node is found there (`author: A` and then `name: A`).
+- **Every scalar moves the search position**: when the reader leaves a scalar whose slice was not read, it finds the scalar first. `SkipCurrentNode` does the same for each scalar that it skips. Two kinds of scalar are left unread: a known key, which the parser matches by its decoded bytes, and a skipped node. Without this step the next scalar is searched from before them, and a value whose text also occurs there is found there: `shell: sh` gave the `sh` of `shell`, and `author: A` followed by `name: A` gave the name the position of the author.
 - **Comments in the candidate search**: a quote inside a comment cannot open a scalar. The comment of a line is found once for the line, and the quotes on the line are followed, because `#` inside a quoted scalar is text.
 
-Measured against the commit before these three rules, in the same way as below (2026-11-30): `Allocated` is unchanged. The fastest of 8 runs is 669 us before and 665 us after for parse, and 774 us before and 775 us after for parse and lint. The other runs moved between 665 us and 1103 us on both sides in this session, so they show no difference.
+Measured in the same way as below, on a 10.6 KB workflow (2026-11-30):
 
-A scalar whose slice the parser never reads does not move the search position. This is the case for a key that is matched by its decoded bytes. The value after it is then searched from before the key, and a value whose text also occurs in the key is found in the key: `shell: sh` gives the `sh` of `shell`. This limit is older than the escape handling and is not fixed.
+- The first and third rule, and the skipped node, against the commit before them: the fastest of 8 runs is 669 us before and 665 us after for parse, and 774 us before and 775 us after for parse and lint. The other runs moved between 665 us and 1103 us on both sides in that session, so they show no difference.
+- The search for each unread key, against the commit before it, in 20 alternating runs. This rule adds one search for each known key. Parse: fastest run 673 us before and 681 us after (+1%), median 692 us before and 708 us after (+2%). Parse and lint: fastest run 771 us before and 780 us after (+1%), median 809 us before and 805 us after.
 
 Measured against the commit before the check, on one machine (2026-11-30):
 
