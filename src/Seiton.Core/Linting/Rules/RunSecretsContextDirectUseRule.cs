@@ -93,7 +93,7 @@ public sealed class RunSecretsContextDirectUseRule() : RuleBase(RuleId.RunSecret
                 continue;
             }
 
-            if (IsInsideShellSingleQuotes(Config.Utf8Yaml, absoluteOffset))
+            if (IsInsideShellSingleQuotes(runNode, bodyStart - 3))
             {
                 AddStepError(
                     step,
@@ -161,7 +161,7 @@ public sealed class RunSecretsContextDirectUseRule() : RuleBase(RuleId.RunSecret
             return false;
         }
 
-        if (IsInsideShellSingleQuotes(Config.Utf8Yaml, absoluteOffset))
+        if (IsInsideShellSingleQuotes(runNode, expressionBodyStart - 3))
         {
             return false;
         }

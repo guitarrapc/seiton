@@ -1609,6 +1609,7 @@ Detects unsafe direct interpolation of untrusted `github.event`-origin data into
 **When fixing:**
 
 - Auto-fix covers deterministic `run:` sink cases; some heredoc/quoting forms and `actions/github-script` remain manual.
+- No auto-fix is attached when the `run:` value is a quoted YAML scalar that already has escapes (`''` or `\"`): the new shell text would need YAML escapes of its own.
 - Prefer moving full expressions to `env:` and keeping shell scripts variable-only.
 - Verify sensitive values are not echoed after migration.
 
@@ -1740,6 +1741,8 @@ Auto-fix when a diagnostic is emitted:
 
 - Single quotes inside a double-quoted string do not suppress detection.
 - Shell single-quote detection is line-scoped (quotes are not tracked across newlines).
+- The shell context is read from the script, not from the YAML quoting. `run: 'echo ${{ ... }}'` is a single-quoted YAML scalar with an unquoted shell expression, so it is diagnosed.
+- No auto-fix is attached when the new shell text would need YAML escapes: the `run:` value is a quoted YAML scalar that already has escapes (`''` or `\"`), or the fix would write shell double quotes into a quoted YAML scalar.
 
 ---
 
@@ -1806,8 +1809,13 @@ Auto-fix when a diagnostic is emitted:
 | Shell single-quoted | No fix |
 | Single-quoted heredoc | n/a (suppressed) |
 
+- The shell context is read from the script, not from the YAML quoting. `run: 'echo ${{ secrets.TOKEN }}'` is a single-quoted YAML scalar with an unquoted shell expression, so it follows the expandable row.
+- No auto-fix is attached when the `run:` value is a quoted YAML scalar that already has escapes (`''` or `\"`): the new shell text would need YAML escapes of its own.
+
 - Single quotes inside a double-quoted string do not suppress detection.
 - Shell single-quote detection is line-scoped (quotes are not tracked across newlines).
+- The shell context is read from the script, not from the YAML quoting. `run: 'echo ${{ ... }}'` is a single-quoted YAML scalar with an unquoted shell expression, so it is diagnosed.
+- No auto-fix is attached when the new shell text would need YAML escapes: the `run:` value is a quoted YAML scalar that already has escapes (`''` or `\"`), or the fix would write shell double quotes into a quoted YAML scalar.
 
 ---
 
@@ -1888,6 +1896,8 @@ Auto-fix when a diagnostic is emitted:
 
 - Single quotes inside a double-quoted string do not suppress detection.
 - Shell single-quote detection is line-scoped (quotes are not tracked across newlines).
+- The shell context is read from the script, not from the YAML quoting. `run: 'echo ${{ ... }}'` is a single-quoted YAML scalar with an unquoted shell expression, so it is diagnosed.
+- No auto-fix is attached when the new shell text would need YAML escapes: the `run:` value is a quoted YAML scalar that already has escapes (`''` or `\"`), or the fix would write shell double quotes into a quoted YAML scalar.
 
 ---
 

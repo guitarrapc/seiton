@@ -11,6 +11,16 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     private readonly Memory<byte> _source;
     private int _scalarSliceCursor;
 
+    // The slice found for the scalar of the current event, and the search position before and
+    // after it. The parser may ask for the slice and the quoting of one scalar in any order and
+    // more than once, and a second search would start behind the scalar. Cleared when the reader
+    // moves to another event.
+    private bool _sliceResolved;
+    private Utf8Slice _resolvedSlice;
+    private int _resolvedCursorBefore;
+    private int _resolvedCursorAfter;
+    private bool _resolvedEscaped;
+
     // Anchor/alias resolution state (all null/false until first anchor is encountered)
     private Dictionary<int, List<AnchorEvent>>? _anchorStore;    // anchor id �� recorded events
     private List<AnchorEvent>? _currentRecording;                // non-null while inside an anchor
@@ -124,6 +134,8 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
     public bool Read()
     {
+        _sliceResolved = false;
+
         // Case 1: Pending replay events from alias resolution ? serve the next one.
         if (_pendingReplays is { Count: > 0 })
         {
@@ -264,10 +276,23 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         return true;
     }
 
-    public void SkipHeader() => _parser.SkipAfter(ParseEventType.DocumentStart);
+    public void SkipHeader()
+    {
+        _sliceResolved = false;
+        _parser.SkipAfter(ParseEventType.DocumentStart);
+    }
 
     public void SkipCurrentNode()
     {
+        if (!_isReplaying && _parser.CurrentEventType == ParseEventType.Scalar && !_parser.IsNullScalar())
+        {
+            // A skipped scalar still moves the search position. Otherwise the scalar after it is
+            // searched from before the skipped one, and may be found inside it.
+            _ = GetScalarSlice();
+        }
+
+        _sliceResolved = false;
+
         if (_isReplaying)
         {
             // Drain the composite virtual node's events from the replay queue.
@@ -319,10 +344,47 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             }
             return;
         }
+
+        // The scalars inside a skipped sequence or mapping move the search position too, so the
+        // node is walked here. The steps are those of YamlParser.SkipCurrentNode.
+        if (_parser.CurrentEventType is ParseEventType.SequenceStart or ParseEventType.MappingStart)
+        {
+            var depth = 1;
+            while (_parser.Read())
+            {
+                switch (_parser.CurrentEventType)
+                {
+                    case ParseEventType.SequenceStart:
+                    case ParseEventType.MappingStart:
+                        depth++;
+                        break;
+                    case ParseEventType.SequenceEnd:
+                    case ParseEventType.MappingEnd:
+                        if (--depth <= 0)
+                        {
+                            _parser.Read();
+                            return;
+                        }
+
+                        break;
+                    case ParseEventType.Scalar when !_parser.IsNullScalar():
+                        _ = GetScalarSlice();
+                        _sliceResolved = false;
+                        break;
+                }
+            }
+
+            return;
+        }
+
         _parser.SkipCurrentNode();
     }
 
-    public void SkipAfter(YamlEventKind kind) => _parser.SkipAfter(MapEventKind(kind));
+    public void SkipAfter(YamlEventKind kind)
+    {
+        _sliceResolved = false;
+        _parser.SkipAfter(MapEventKind(kind));
+    }
 
     public ReadOnlySpan<byte> GetScalarUtf8() =>
         _isReplaying
@@ -340,9 +402,16 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             return new Utf8Slice(emptyStart, 0);
         }
 
+        if (_sliceResolved)
+        {
+            _scalarSliceCursor = _resolvedCursorAfter;
+            return _resolvedSlice;
+        }
+
         var utf8 = _parser.GetScalarAsUtf8();
         var cursor = _scalarSliceCursor;
         var slice = ResolveScalarSliceByValue(utf8, out var found);
+        var escaped = false;
 
         // The search above looks for the decoded bytes. A quoted scalar written with escapes does
         // not hold them, so the search lands on later text or on the next token. Such a scalar
@@ -351,16 +420,22 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         if (utf8.Length > 0 && TryResolveEscapedQuotedScalar(utf8, cursor, found ? slice.Offset : -1, out var escapedStart, out var escapedLength))
         {
             _scalarSliceCursor = escapedStart + escapedLength;
+            escaped = true;
 
             // A slice can only show bytes that are in the source. When the scalar's own text
             // holds the decoded value ("feature\\" holds `feature\`), that part is the slice.
             // Otherwise the slice is the source text, escapes included.
             var valueInText = _source.Span.Slice(escapedStart, escapedLength).IndexOf(utf8);
-            return valueInText >= 0
+            slice = valueInText >= 0
                 ? new Utf8Slice(escapedStart + valueInText, utf8.Length)
                 : new Utf8Slice(escapedStart, escapedLength);
         }
 
+        _sliceResolved = true;
+        _resolvedSlice = slice;
+        _resolvedCursorBefore = cursor;
+        _resolvedCursorAfter = _scalarSliceCursor;
+        _resolvedEscaped = escaped;
         return slice;
     }
 
@@ -821,6 +896,26 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         if (_parser.CurrentEventType != ParseEventType.Scalar || _parser.IsNullScalar())
             return false;
 
+        if (!_sliceResolved)
+        {
+            return ResolveScalarQuoted();
+        }
+
+        // Asked after the slice: answer for the same scalar, from where its search started.
+        if (_resolvedEscaped)
+        {
+            return true;
+        }
+
+        var cursorAfter = _scalarSliceCursor;
+        _scalarSliceCursor = _resolvedCursorBefore;
+        var quoted = ResolveScalarQuoted();
+        _scalarSliceCursor = cursorAfter;
+        return quoted;
+    }
+
+    private bool ResolveScalarQuoted()
+    {
         var utf8 = _parser.GetScalarAsUtf8();
         if (utf8.Length == 0)
             return false;
@@ -895,6 +990,9 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         start = 0;
         length = 0;
 
+        // The comment of a line is found once for the line, not once for each candidate on it.
+        var lineEnd = -1;
+        var commentStart = int.MaxValue;
         var pos = from;
         while (pos < to)
         {
@@ -905,7 +1003,16 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             }
 
             pos += next;
-            if (CanOpenQuotedScalar(source, pos) && QuotedScalarText.TryMatch(source, pos, decoded, out var closingQuote))
+            if (pos > lineEnd)
+            {
+                var lineStart = source[..pos].LastIndexOf((byte)'\n') + 1;
+                var lineLength = source[lineStart..].IndexOf((byte)'\n');
+                lineEnd = lineLength < 0 ? source.Length : lineStart + lineLength;
+                var comment = FindLineComment(source[lineStart..lineEnd]);
+                commentStart = comment < 0 ? int.MaxValue : lineStart + comment;
+            }
+
+            if (pos < commentStart && CanOpenQuotedScalar(source, pos) && QuotedScalarText.TryMatch(source, pos, decoded, out var closingQuote))
             {
                 start = pos + 1;
                 length = closingQuote - start;
@@ -919,15 +1026,60 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     }
 
     // A quoted scalar starts a token: it follows white space or a flow or mapping indicator.
-    private static bool CanOpenQuotedScalar(ReadOnlySpan<byte> source, int quote)
+    private static bool CanOpenQuotedScalar(ReadOnlySpan<byte> source, int quote) =>
+        quote == 0
+        || source[quote - 1] is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r' or (byte)'[' or (byte)'{' or (byte)',' or (byte)':';
+
+    /// <summary>
+    /// Finds the <c>#</c> that starts the comment of one line, or returns -1. A <c>#</c> inside a
+    /// quoted scalar is text, so the quotes on the line are followed. A quoted scalar that began
+    /// on an earlier line is not known here, and the line is then read as if it began outside one.
+    /// </summary>
+    private static int FindLineComment(ReadOnlySpan<byte> line)
     {
-        if (quote == 0)
+        var quote = (byte)0;
+        for (var i = 0; i < line.Length; i++)
         {
-            return true;
+            var b = line[i];
+            if (quote == (byte)'\'')
+            {
+                if (b == (byte)'\'')
+                {
+                    if (i + 1 < line.Length && line[i + 1] == (byte)'\'')
+                    {
+                        i++;
+                    }
+                    else
+                    {
+                        quote = 0;
+                    }
+                }
+            }
+            else if (quote == (byte)'"')
+            {
+                if (b == (byte)'\\')
+                {
+                    i++;
+                }
+                else if (b == (byte)'"')
+                {
+                    quote = 0;
+                }
+            }
+            else if (b == (byte)'#')
+            {
+                if (i == 0 || line[i - 1] is (byte)' ' or (byte)'\t')
+                {
+                    return i;
+                }
+            }
+            else if (b is (byte)'\'' or (byte)'"' && CanOpenQuotedScalar(line, i))
+            {
+                quote = b;
+            }
         }
 
-        return source[quote - 1] is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r' or (byte)'[' or (byte)'{' or (byte)',' or (byte)':'
-            && !IsInsideYamlComment(source, quote);
+        return -1;
     }
 
     // Anchor / alias resolution helpers
@@ -1165,6 +1317,18 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             }
 
             return new TextPosition(markPosition, _parser.CurrentMark.Line, _parser.CurrentMark.Col);
+        }
+
+        // The decoded bytes can occur inside the source text of the scalar itself: `"\\"` holds
+        // `\`. The match is then not the start of the scalar, and its opening quote is reported.
+        // When the search above ran over the whole source, only the line of the match is read.
+        var ownFrom = _scalarSliceCursor > maxStart
+            ? source[..bestStart].LastIndexOf((byte)'\n') + 1
+            : searchFrom;
+        if (TryResolveEscapedQuotedScalar(utf8, ownFrom, bestStart, out var ownStart, out var ownLength)
+            && bestStart <= ownStart + ownLength)
+        {
+            return ComputeTextPositionFromOffset(source, ownStart - 1);
         }
 
         // Check for a leading quote character

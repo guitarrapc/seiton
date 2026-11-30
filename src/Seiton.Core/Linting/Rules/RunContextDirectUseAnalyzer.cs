@@ -1107,26 +1107,37 @@ internal static class RunContextDirectUseAnalyzer
     /// <summary>
     /// Returns true when a direct-use diagnostic should be suppressed for no-expand contexts.
     /// Always suppresses inside no-expand heredoc, and suppresses shell single-quoted contexts
-    /// unless strict mode is enabled.
+    /// unless strict mode is enabled. <paramref name="targetOffset"/> is the document offset of
+    /// the expression, and <paramref name="scriptIndex"/> is its index in the script of
+    /// <paramref name="runNode"/>.
     /// </summary>
-    internal static bool ShouldSuppressNoExpandDirectUseDiagnostic(byte[] source, int targetOffset, bool strict)
+    internal static bool ShouldSuppressNoExpandDirectUseDiagnostic(byte[] source, int targetOffset, StringRef runNode, int scriptIndex, bool strict)
     {
         if (IsInsideNoExpandHereDoc(source, targetOffset))
         {
             return true;
         }
 
-        return !strict && IsInsideShellSingleQuotes(source, targetOffset);
+        return !strict && IsInsideShellSingleQuotes(runNode, scriptIndex);
     }
 
     // Single-Quote Detection
+
+    /// <summary>
+    /// Returns true when <paramref name="scriptIndex"/> falls inside a shell single-quoted string
+    /// of the run script. The script is the YAML value of <paramref name="runNode"/>, not the
+    /// document line: the quotes of a quoted YAML scalar are not shell quotes, and a shell quote
+    /// inside one may be written with a YAML escape.
+    /// </summary>
+    internal static bool IsInsideShellSingleQuotes(StringRef runNode, int scriptIndex)
+        => IsInsideShellSingleQuotes(runNode.UnescapedValue, scriptIndex);
 
     /// <summary>
     /// Returns true when <paramref name="targetOffset"/> falls inside a shell single-quoted
     /// string on the same line. Shell single quotes suppress all variable expansion, so
     /// replacing ${{ }} with ${VAR} would be ineffective.
     /// </summary>
-    internal static bool IsInsideShellSingleQuotes(ReadOnlySpan<byte> source, int targetOffset)
+    private static bool IsInsideShellSingleQuotes(ReadOnlySpan<byte> source, int targetOffset)
     {
         if (source.Length == 0 || (uint)targetOffset >= (uint)source.Length)
         {

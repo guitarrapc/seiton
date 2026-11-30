@@ -95,7 +95,7 @@ public sealed class RunInputsContextDirectUseRule() : RuleBase(RuleId.RunInputsC
 
             // Skip detection inside no-expand heredoc (<<'EOF') where shell variables don't expand
             var absoluteOffset = runNode.Slice.Offset + runNode.SourceIndexOf(bodyStart - 3);
-            if (ShouldSuppressNoExpandDirectUseDiagnostic(Config.Utf8Yaml, absoluteOffset, _strict))
+            if (ShouldSuppressNoExpandDirectUseDiagnostic(Config.Utf8Yaml, absoluteOffset, runNode, bodyStart - 3, _strict))
             {
                 continue;
             }
@@ -157,7 +157,7 @@ public sealed class RunInputsContextDirectUseRule() : RuleBase(RuleId.RunInputsC
             return false;
         }
 
-        if (IsInsideShellSingleQuotes(Config.Utf8Yaml, absoluteOffset))
+        if (IsInsideShellSingleQuotes(runNode, expressionBodyStart - 3))
         {
             return false;
         }
@@ -238,7 +238,7 @@ public sealed class RunInputsContextDirectUseRule() : RuleBase(RuleId.RunInputsC
         var absoluteOffset = runNode.Slice.Offset + expressionBodyStart - 3;
 
         if (IsInsideNoExpandHereDoc(Config.Utf8Yaml, absoluteOffset)
-            || IsInsideShellSingleQuotes(Config.Utf8Yaml, absoluteOffset))
+            || IsInsideShellSingleQuotes(runNode, expressionBodyStart - 3))
         {
             return false;
         }

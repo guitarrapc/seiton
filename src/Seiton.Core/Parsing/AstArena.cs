@@ -704,6 +704,7 @@ internal sealed class AstArena : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public StringNodeId AddString(Utf8Slice value, bool quoted, TextRange range)
     {
+        if (quoted && range.Length != value.Length) range = CoverSourceText(value, range);
         if (_stringCount == _strings.Length) Grow(ref _strings);
         _strings[_stringCount] = new StringNodeData(value, quoted, default, range);
         return StringNodeId.FromIndex(_stringCount++);
@@ -712,9 +713,18 @@ internal sealed class AstArena : IDisposable
     /// <summary>Allocates a string node with an embedded expression (e.g. <c>${{ ... }}</c>).</summary>
     public StringNodeId AddString(Utf8Slice value, bool quoted, StringNodeId expression, TextRange range)
     {
+        if (quoted && range.Length != value.Length) range = CoverSourceText(value, range);
         if (_stringCount == _strings.Length) Grow(ref _strings);
         _strings[_stringCount] = new StringNodeData(value, quoted, expression, range);
         return StringNodeId.FromIndex(_stringCount++);
+    }
+
+    // The parser builds a range from the length of the decoded value. The source text of a quoted
+    // scalar with escapes has another length, and its range must cover that text (parser spec §2.6).
+    private static TextRange CoverSourceText(Utf8Slice value, TextRange range)
+    {
+        var length = Math.Max(value.Length, 1);
+        return range with { Length = length, EndColumn = range.StartColumn + length - 1 };
     }
 
     // Bool allocation

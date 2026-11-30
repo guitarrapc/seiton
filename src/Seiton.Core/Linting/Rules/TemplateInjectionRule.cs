@@ -416,7 +416,7 @@ public sealed class TemplateInjectionRule() : RuleBase(RuleId.TemplateInjection)
         }
 
         // Skip fix when expression is inside shell single quotes where ${VAR} won't expand
-        if (IsInsideShellSingleQuotes(Config.Utf8Yaml, exprAbsoluteOffset))
+        if (IsInsideShellSingleQuotes(_sinkNode, exprAbsoluteOffset - _sinkNode.Slice.Offset))
         {
             return false;
         }

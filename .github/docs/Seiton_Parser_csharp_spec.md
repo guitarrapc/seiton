@@ -230,13 +230,33 @@ internal sealed ref struct VYamlStreamAdapter : IYamlStreamReader
 
 **Important**: VYaml-specific types (`ParseEventType`, `Marker`, `YamlParser`, etc.) appear only in this file. The parser core and tests never reference them.
 
-**Scalar location**: VYaml reports a scalar's decoded bytes and a mark that is already past the scalar. `GetScalarSlice`, `IsScalarQuoted`, and `CurrentStart` find the scalar by searching the source forward from the end of the previous scalar. Three cases need more than a byte search, and each is checked only when the plain search cannot be right: block scalars (indentation), folded lines, and quoted scalars with escapes (parser spec §2.6). The escape check runs for every scalar, so it reads only the bytes between the previous scalar and the first two bytes of the match. The full comparison runs only when those bytes hold a backslash or a doubled single quote.
+**Scalar location**: VYaml reports a scalar's decoded bytes and a mark that is already past the scalar. `GetScalarSlice`, `IsScalarQuoted`, and `CurrentStart` find the scalar by searching the source for the decoded bytes. The search position is the end of the last scalar whose slice was read. Three cases need more than a byte search: block scalars (indentation), folded lines, and quoted scalars with escapes (parser spec §2.6).
+
+The search paths, in the order they are tried:
+
+| Path | Range that is read |
+|---|---|
+| Byte search for the decoded value (`GetScalarSlice`, `IsScalarQuoted`) | From the search position to the first match. When there is no match behind the search position, the search runs again from offset 0 |
+| Block scalar and folded line resolution | From the search position, when the byte search finds nothing or the value has a line break |
+| Guess | The tokenizer mark, moved back so that the value fits in the source. It is reported as "not found" |
+| Check for a quoted scalar with escapes | From the search position to two bytes past the match. With no match, to the tokenizer mark. The full comparison runs only when these bytes hold a backslash or a doubled single quote |
+| `CurrentStart` | The last match between the search position and the tokenizer mark. When the search position is already past the scalar, the whole source up to the mark |
+
+Rules that keep these paths consistent:
+
+- **One answer for one event**: the slice of the current scalar is kept until the reader moves. A second `GetScalarSlice` returns it, and `IsScalarQuoted` answers for the same scalar when it is asked after the slice. Without this, the second search starts behind the scalar. The retry from offset 0 hides that for a plain scalar, and an escaped scalar is not found.
+- **A skipped node moves the search position**: `SkipCurrentNode` reads the slice of each scalar that it skips. Otherwise the next scalar is searched from before the skipped node, and a value that also occurs in the skipped node is found there (`author: A` and then `name: A`).
+- **Comments in the candidate search**: a quote inside a comment cannot open a scalar. The comment of a line is found once for the line, and the quotes on the line are followed, because `#` inside a quoted scalar is text.
+
+Measured against the commit before these three rules, in the same way as below (2026-11-30): `Allocated` is unchanged. The fastest of 8 runs is 669 us before and 665 us after for parse, and 774 us before and 775 us after for parse and lint. The other runs moved between 665 us and 1103 us on both sides in this session, so they show no difference.
+
+A scalar whose slice the parser never reads does not move the search position. This is the case for a key that is matched by its decoded bytes. The value after it is then searched from before the key, and a value whose text also occurs in the key is found in the key: `shell: sh` gives the `sh` of `shell`. This limit is older than the escape handling and is not fixed.
 
 Measured against the commit before the check, on one machine (2026-11-30):
 
 - `Allocated` is unchanged: 248 B, 848 B, and 2608 B for `WorkflowParser.Parse`.
 - Parse time for a 6.9 KB workflow, best of 25 rounds in each of 16 alternating process runs: 432 to 442 us before. After, 444 to 456 us in about two runs of three (+2% to +5%), and 496 to 510 us in the others (+14% to +17%).
-- The slower runs also occurred with the check switched off, and with the new methods marked `NoInlining`. With dynamic PGO disabled, the commit before the check shows two speeds as well. The cause was not found. It follows the shape of the compiled code, not the work the check does.
+- The slower runs also occurred with the check switched off, and with the new methods marked `NoInlining`. With dynamic PGO disabled, the commit before the check shows two speeds as well. The cause was not found. These measurements do not separate the work of the check from other effects, such as the layout of the compiled code.
 
 **Unescaped value storage** (parser spec §2.6): `AstArena` holds two pooled `NodeTable`s, one row per kept value (string index, first byte, length) and one byte store. Both stay empty for a document without escaped quoted scalars, so such a document pays one count check per read. Rows are appended in string index order, and a read finds its row by binary search. `WorkflowParser.AddStringValue` is the single place that keeps a value. It compares the slice with the decoded bytes only for a quoted scalar. `QuotedScalarText.TryMatch` is the one walk over quoted source text. The reader uses it to locate a scalar, the arena uses it to accept a value, and `SourceIndexOf` uses it to map an index. The map is computed on demand and is not stored: only a scalar with escapes needs it, and such scalars are few.
 

@@ -165,6 +165,20 @@ public sealed partial class RuleInterfaceTests
     [Arguments("run-injection-after-string", EscapedRunStep, "echo ${{ 'a' }} ${{ github.event.issue.title }}")]
     [Arguments("run-injection-index", EscapedRunStep, "echo ${{ github.event['issue'].title }}")]
     [Arguments("run-secrets-whole", EscapedRunStep, "echo ${{ format('{0}', toJSON(secrets)) }}")]
+    // Direct context references in a script. These rules also read the shell quoting around the
+    // expression. The quotes of the YAML scalar are not shell quotes.
+    [Arguments("run-env-context", EscapedRunStep, "echo ${{ env.FOO }}")]
+    [Arguments("run-env-context-in-function", EscapedRunStep, "echo ${{ format('{0}', env.FOO) }}")]
+    [Arguments("run-env-context-in-shell-single-quotes", EscapedRunStep, "echo '${{ env.FOO }}'")]
+    [Arguments("run-env-context-in-shell-double-quotes", EscapedRunStep, "echo \"${{ env.FOO }}\"")]
+    [Arguments("run-env-context-after-shell-single-quotes", EscapedRunStep, "echo 'a' ${{ env.FOO }}")]
+    [Arguments("run-inputs-context", EscapedRunStep, "echo ${{ inputs.name }}")]
+    [Arguments("run-inputs-context-in-function", EscapedRunStep, "echo ${{ format('{0}', inputs.name) }}")]
+    [Arguments("run-inputs-context-in-shell-single-quotes", EscapedRunStep, "echo '${{ inputs.name }}'")]
+    [Arguments("run-secrets-context", EscapedRunStep, "echo ${{ secrets.TOKEN }}")]
+    [Arguments("run-secrets-context-in-function", EscapedRunStep, "echo ${{ format('{0}', secrets.TOKEN) }}")]
+    [Arguments("run-secrets-context-in-shell-single-quotes", EscapedRunStep, "echo '${{ secrets.TOKEN }}'")]
+    [Arguments("run-secrets-unredacted", EscapedRunStep, "echo ${{ fromJSON(secrets.TOKEN)['key'] }}")]
     // Other values that hold expressions.
     [Arguments("name-valid", EscapedNameStep, "Deploy ${{ format('{0}', github.ref) }}")]
     [Arguments("name-undefined-context", EscapedNameStep, "Deploy ${{ format('{0}', foo.bar) }}")]
@@ -238,42 +252,64 @@ public sealed partial class RuleInterfaceTests
         }
     }
 
-    // These three rules also read the shell quoting around the expression, and they read it from
-    // the document. A single-quoted YAML scalar therefore looks like a shell single-quoted string
-    // to them, with or without escapes. So the escaped spelling is compared with a single-quoted
-    // spelling that has no escape: the string 'x' is replaced by the number 1.
+    // A fix for an expression in `run:` writes shell text into the scalar. For each spelling of
+    // the script (plain, single-quoted, double-quoted), the rule reports, and an offered fix leaves
+    // a document that parses and that the rule accepts. No fix is offered when the new text would
+    // need YAML escapes: the scalar has escapes already, or the fix writes a double quote into a
+    // double-quoted scalar.
     [Test]
-    [Arguments("run-env-context-direct-use", "env.FOO")]
-    [Arguments("run-inputs-context-direct-use", "inputs.name")]
-    [Arguments("run-secrets-context-direct-use", "secrets.TOKEN")]
-    public async Task EscapedSpelling_RunContextRule_ReportsLikeQuotedSpellingWithoutEscapes(string ruleId, string reference)
+    //                                                                              fix offered: plain, single-quoted, double-quoted
+    [Arguments("run-env-context-direct-use", "echo ${{ env.FOO }}", true, true, true)]
+    [Arguments("run-env-context-direct-use", "echo '${{ env.FOO }}'", true, false, false)]
+    [Arguments("run-inputs-context-direct-use", "echo ${{ inputs.name }}", true, true, true)]
+    [Arguments("run-secrets-context-direct-use", "echo ${{ secrets.TOKEN }}", true, true, true)]
+    [Arguments("template-injection", "echo ${{ github.event.issue.title }}", true, true, true)]
+    [Arguments("template-injection", "echo \"${{ github.event.issue.title }}\"", true, true, false)]
+    public async Task QuotedRunScript_OfferedFix_LeavesAValidDocument(string ruleId, string script, bool plainFix, bool singleQuotedFix, bool doubleQuotedFix)
     {
         // Strict mode reports env and inputs references inside shell single quotes too.
         var config = new LintConfig
         {
+            Fix = new FixConfig { Enabled = true },
             Rules = new Dictionary<string, RuleConfig>(StringComparer.OrdinalIgnoreCase)
             {
                 ["run-env-context-direct-use"] = new RuleConfig { Strict = true },
                 ["run-inputs-context-direct-use"] = new RuleConfig { Strict = true },
             },
         };
-        var unescapedExpression = "${{ " + reference + " || 1 }}";
-        var escapedExpression = "${{ " + reference + " || ''x'' }}";
-        var unescapedScalar = "'echo " + unescapedExpression + "'";
-        var escapedScalar = "'echo " + escapedExpression + "'";
+        var spellings = new (string Scalar, bool ExpectFix)[]
+        {
+            (script, plainFix),
+            ("'" + script.Replace("'", "''") + "'", singleQuotedFix),
+            ("\"" + script.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"", doubleQuotedFix),
+        };
 
-        var unescaped = Lint(EscapedRunStep, unescapedScalar, out var unescapedStart, config).Where(d => d.RuleId == ruleId).ToArray();
-        var escaped = Lint(EscapedRunStep, escapedScalar, out var escapedStart, config).Where(d => d.RuleId == ruleId).ToArray();
+        var engine = new LintEngine();
+        foreach (var (scalar, expectFix) in spellings)
+        {
+            var sourceBytes = Encoding.UTF8.GetBytes(EscapedRunStep.Replace("{0}", scalar));
+            using var result = engine.Check(sourceBytes, ".github/workflows/quoted-run.yaml", config);
+            var diagnostics = result.Diagnostics.Where(d => d.RuleId == ruleId).ToArray();
 
-        await Assert.That(unescaped.Length).IsEqualTo(1);
-        await Assert.That(escaped.Length).IsEqualTo(1);
-        await Assert.That(escaped[0].Message).IsEqualTo(unescaped[0].Message);
-        await Assert.That(unescaped[0].Location.Start).IsEqualTo(unescapedStart + unescapedScalar.IndexOf(unescapedExpression, StringComparison.Ordinal));
-        await Assert.That(escaped[0].Location.Start).IsEqualTo(escapedStart + escapedScalar.IndexOf(escapedExpression, StringComparison.Ordinal));
-        await Assert.That(escaped[0].Location.Length).IsEqualTo(escapedExpression.Length);
+            await Assert.That(diagnostics.Length).IsEqualTo(1);
+            if ((diagnostics[0].Fix is not null) != expectFix)
+            {
+                Assert.Fail($"fix offered = {diagnostics[0].Fix is not null}, expected {expectFix}, for: {scalar}");
+            }
 
-        // A fix would write shell text into a scalar that needs YAML escapes, so none is offered.
-        await Assert.That(escaped[0].Fix is null).IsTrue();
+            if (diagnostics[0].Fix is not { } fix)
+            {
+                continue;
+            }
+
+            var fixedBytes = FixEngine.Apply(sourceBytes, fix.Edits);
+            using var relinted = engine.Check(fixedBytes, ".github/workflows/quoted-run.yaml", config);
+            var remaining = relinted.Diagnostics.Where(d => d.RuleId == ruleId || d.RuleId is null).Select(d => d.Message).ToArray();
+            if (remaining.Length > 0)
+            {
+                Assert.Fail($"after the fix for: {scalar}\n{Encoding.UTF8.GetString(fixedBytes)}\n{string.Join("\n", remaining)}");
+            }
+        }
     }
 
     // The if-expr-wrapper fix replaces the quoted scalar with a plain `${{ }}` scalar, so it must

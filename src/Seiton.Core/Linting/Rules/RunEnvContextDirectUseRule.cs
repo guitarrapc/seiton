@@ -96,7 +96,7 @@ public sealed class RunEnvContextDirectUseRule() : RuleBase(RuleId.RunEnvContext
 
             // Skip detection inside no-expand heredoc (<<'EOF') where shell variables don't expand
             var absoluteOffset = runNode.Slice.Offset + runNode.SourceIndexOf(bodyStart - 3);
-            if (ShouldSuppressNoExpandDirectUseDiagnostic(Config.Utf8Yaml, absoluteOffset, _strict))
+            if (ShouldSuppressNoExpandDirectUseDiagnostic(Config.Utf8Yaml, absoluteOffset, runNode, bodyStart - 3, _strict))
             {
                 continue;
             }
@@ -163,8 +163,15 @@ public sealed class RunEnvContextDirectUseRule() : RuleBase(RuleId.RunEnvContext
             return false;
         }
 
-        if (IsInsideShellSingleQuotes(Config.Utf8Yaml, absoluteOffset))
+        if (IsInsideShellSingleQuotes(runNode, expressionBodyStart - 3))
         {
+            // This edit writes shell double quotes. In a quoted YAML scalar they would need a
+            // YAML escape or would end the scalar, so no fix is offered there.
+            if (runNode.Quoted)
+            {
+                return false;
+            }
+
             if (!TryBuildSingleQuotedSimpleEdit(Config.Utf8Yaml, absoluteOffset, expressionLength, expression, isPowerShell.Value, out var singleQuotedEdit))
             {
                 return false;

@@ -73,11 +73,53 @@ internal static class QuotedScalarText
 
                 if (source[i + 1] is (byte)'\n' or (byte)'\r')
                 {
-                    // An escaped line break joins the lines: the break and the next line's indent vanish.
+                    // An escaped line break joins the lines: the break and the next line's indent
+                    // vanish. When empty lines follow, the YAML parser keeps a line feed for each
+                    // of them and one more for the escaped break (YAML 1.2 keeps none for the
+                    // escaped break, and the match follows the parser).
+                    var escapedBreak = i;
+                    var emptyLines = 0;
                     i = SkipLineBreak(source, i + 1);
-                    while (i < source.Length && source[i] is (byte)' ' or (byte)'\t')
+                    while (true)
                     {
-                        i++;
+                        while (i < source.Length && source[i] is (byte)' ' or (byte)'\t')
+                        {
+                            i++;
+                        }
+
+                        if (i >= source.Length || source[i] is not ((byte)'\n' or (byte)'\r'))
+                        {
+                            break;
+                        }
+
+                        if (j >= decoded.Length || decoded[j] != (byte)'\n')
+                        {
+                            return false;
+                        }
+
+                        if (j == decodedIndex)
+                        {
+                            sourceOffset = i;
+                        }
+
+                        j++;
+                        emptyLines++;
+                        i = SkipLineBreak(source, i);
+                    }
+
+                    if (emptyLines > 0)
+                    {
+                        if (j >= decoded.Length || decoded[j] != (byte)'\n')
+                        {
+                            return false;
+                        }
+
+                        if (j == decodedIndex)
+                        {
+                            sourceOffset = escapedBreak;
+                        }
+
+                        j++;
                     }
 
                     continue;

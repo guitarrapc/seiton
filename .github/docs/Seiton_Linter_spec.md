@@ -275,7 +275,7 @@ Auto-fix:
 - `if-expr-wrapper` replaces the quoted scalar with a plain `${{ }}` scalar, so the fix writes the decoded value. The source text would put the YAML escapes inside the expression.
 - A fix that writes shell text into `run:` (`template-injection` and the three direct-reference rules) is not offered when the `run:` scalar has escapes. The new text would need YAML escapes of its own. The diagnostic is reported without a fix.
 
-Limits that remain are listed in parser spec §2.6 ("Still open"). One of them changes results today: the direct-reference rules read a single-quoted YAML `run:` scalar as a shell single-quoted string, so they compare an escaped spelling with a single-quoted spelling, not with the plain one.
+Limits that remain are listed in parser spec §2.6 ("Still open"). The shell context that the direct-reference rules read is also taken from the decoded value (§5.8.13).
 
 ---
 
@@ -704,6 +704,13 @@ Notes:
 - Single quotes nested inside a double-quoted string do not enter shell single-quote state; expressions there follow the expandable row.
 - Complex single-quoted tokens (for example `'pre-${{ env.VERSION }}-post'`) are diagnosed under `strict: true` for env/inputs but remain no-fix.
 - Shell single-quote detection is line-scoped (quotes are not tracked across newlines).
+- The shell context is read from the script, which is the YAML value of `run:`. The quotes of a quoted YAML scalar are not shell quotes: `run: 'echo ${{ env.FOO }}'` is the script `echo ${{ env.FOO }}` and follows the expandable row. A shell quote written with a YAML escape counts: `run: 'echo ''${{ env.FOO }}'''` is the script `echo '${{ env.FOO }}'` and follows the single-quoted row. `template-injection` uses the same reading to decide whether a fix is offered.
+- No fix is offered when the new shell text would need YAML escapes: the `run:` scalar has escapes already (§4.5.3), or the fix writes shell double quotes into a quoted YAML scalar (the `run-env` rewrite of a simple single-quoted token).
+
+**Lesson learned**: the shell context was first read from the document line, from the start of the line to the expression. For a block scalar and for a plain scalar this is the script. For a quoted YAML scalar it is not, and the YAML quote was read as a shell quote. The results were wrong in both directions:
+
+- `run: 'echo ${{ env.FOO }}'` was not reported by `run-env` and `run-inputs`, and `run-secrets` reported it as a no-expand context.
+- `run: "echo '${{ env.FOO }}'"` is a no-expand context, and it was reported as expandable. The offered fix put a shell variable inside the single quotes, where the shell does not expand it, so the fix changed what the script prints.
 
 ### 5.9 Minimal and Advanced Example Configuration File
 

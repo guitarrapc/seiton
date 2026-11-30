@@ -493,6 +493,146 @@ public sealed partial class ParserTests
         await AssertString(job.Steps[2].Exec.AsRun().Run, "echo ok", 13, 14);
     }
 
+    // A node that the parser skips still moves the search position. Otherwise the scalar after it
+    // is searched from before the skipped node, and may be found inside it.
+    [Test]
+    [Arguments("author: \"\\x41\"", "name: A")]      // the skipped value decodes to the next value
+    [Arguments("author: 'A''s'", "name: A's")]
+    [Arguments("author: A", "name: A")]               // the same without escapes
+    [Arguments("author: [x, \"\\x41\"]", "name: A")]  // a skipped sequence
+    public async Task Parse_ScalarAfterSkippedNode_IsNotLocatedInsideTheSkippedNode(string skippedLine, string nameLine)
+    {
+        var yaml = skippedLine + "\n" + nameLine + "\ndescription: text\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n";
+
+        using var result = ParseWorkflow(yaml, "action.yml");
+
+        await AssertString(result.ActionMetadata.Name, nameLine["name: ".Length..], 2, 7);
+        await AssertString(result.ActionMetadata.Description, "text", 3, 14);
+    }
+
+    // The parser may ask for the quoting and the slice of one scalar in any order, and more than
+    // once. Each answer is the same.
+    [Test]
+    public async Task Parse_QuotedScalarWithEscapes_ReadTwice_KeepsItsTextAndQuoting()
+    {
+        var yaml = """
+        on: push
+        jobs:
+          "\x62uild":
+            runs-on: ubuntu-latest
+            steps:
+              - name: first
+                continue-on-error: "${{ \x66alse }}"
+                run: echo first
+              - name: second
+                run: echo ok
+        """;
+
+        using var result = ParseWorkflow(yaml);
+        result.Workflow.Jobs.TryGetValue("\\x62uild"u8, out var job);
+
+        await Assert.That(result.Diagnostics.Where(d => d.Message.Contains("must be bool"))).IsEmpty();
+        await Assert.That(job.HasValue).IsTrue();
+        await Assert.That(job.Id.Quoted).IsTrue();
+        await AssertString(job.Steps[0].Exec.AsRun().Run, "echo first", 8, 14);
+        await AssertString(job.Steps[1].Name, "second", 9, 15);
+    }
+
+    // `#` inside a quoted scalar is not a comment, so a quote that follows it on the same line
+    // can still open a scalar.
+    [Test]
+    public async Task Parse_QuotedScalarWithEscapes_AfterHashInQuotedScalarOnTheSameLine_IsLocated()
+    {
+        var yaml = """
+        on: push
+        jobs:
+          build: { name: "a # b", runs-on: "\x75buntu-latest", steps: [{ run: echo ok }] }
+          other: { name: 'c # d', runs-on: 'it''s', steps: [{ run: echo ok }] }
+        """;
+
+        using var result = ParseWorkflow(yaml);
+        result.Workflow.Jobs.TryGetValue("build"u8, out var build);
+        result.Workflow.Jobs.TryGetValue("other"u8, out var other);
+
+        await AssertString(build.RunsOn.Labels[0], "\\x75buntu-latest", 3, 37);
+        await AssertString(build.Steps[0].Exec.AsRun().Run, "echo ok", 3, 71);
+        await AssertString(other.RunsOn.Labels[0], "it''s", 4, 37);
+        await AssertString(other.Steps[0].Exec.AsRun().Run, "echo ok", 4, 60);
+    }
+
+    // After `\` at the end of a line, each empty line is one line feed in the value.
+    [Test]
+    [Arguments("\"echo a\\\n\n          b\"")]
+    [Arguments("\"echo a\\\n\n\n          b\"")]
+    [Arguments("\"echo \\\"a\\\"\\\n\n          b\"")]
+    public async Task Parse_MultiLineQuotedScalar_EmptyLineAfterEscapedLineBreak_KeepsFollowingScalarsInPlace(string scalar)
+    {
+        var yaml = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - name: first\n        run: " + scalar + "\n      - name: second\n        run: echo ok\n";
+
+        using var result = ParseWorkflow(yaml);
+        result.Workflow.Jobs.TryGetValue("build"u8, out var job);
+        var run = job.Steps[0].Exec.AsRun().Run;
+        var lines = scalar.Count(c => c == '\n');
+
+        await Assert.That(result.Diagnostics).IsEmpty();
+        await Assert.That(run.Decode()).IsEqualTo(scalar[1..^1]);
+        await Assert.That(run.Range.StartLine).IsEqualTo(7);
+        await Assert.That(run.Range.StartColumn).IsEqualTo(15);
+        await AssertString(job.Steps[1].Name, "second", 8 + lines, 15);
+        await AssertString(job.Steps[1].Exec.AsRun().Run, "echo ok", 9 + lines, 14);
+    }
+
+    // The range of a string node covers its source text. The decoded value of an escaped scalar
+    // is shorter, and a range of that length would stop inside the scalar.
+    [Test]
+    public async Task Parse_QuotedScalarWithEscapes_RangeCoversTheSourceText()
+    {
+        var yaml = """
+        on: push
+        cache-mode: "\x77rite"
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            steps:
+              - name: 'it''s'
+                run: "echo \"hi\""
+        """;
+
+        using var result = ParseWorkflow(yaml);
+        result.Workflow.Jobs.TryGetValue("build"u8, out var job);
+        var cacheMode = result.Workflow.CacheMode;
+        var name = job.Steps[0].Name;
+        var run = job.Steps[0].Exec.AsRun().Run;
+
+        // `\x77rite` is columns 14 to 21.
+        await Assert.That(cacheMode.Range.StartColumn).IsEqualTo(14);
+        await Assert.That(cacheMode.Range.Length).IsEqualTo(8);
+        await Assert.That(cacheMode.Range.EndColumn).IsEqualTo(21);
+        await Assert.That(name.Range.Length).IsEqualTo("it''s".Length);
+        await Assert.That(name.Range.EndColumn).IsEqualTo(name.Range.StartColumn + "it''s".Length - 1);
+        await Assert.That(run.Range.Length).IsEqualTo("echo \\\"hi\\\"".Length);
+        await Assert.That(run.Range.EndColumn).IsEqualTo(run.Range.StartColumn + "echo \\\"hi\\\"".Length - 1);
+    }
+
+    // The decoded value `\` is found inside its own source text `\\`. The position of the scalar
+    // is still its opening quote, as for every other quoted scalar.
+    [Test]
+    [Arguments("\"\\\\\"")]        // "\\"
+    [Arguments("\"a\\\\\"")]       // "a\\"
+    [Arguments("''''")]            // '''' is the value '
+    [Arguments("\"abc\"")]         // no escape
+    public async Task Parse_QuotedScalar_ShapeErrorIsReportedAtTheOpeningQuote(string scalar)
+    {
+        var yaml = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps: " + scalar + "\n  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n";
+
+        using var result = ParseWorkflow(yaml);
+        var shapeErrors = result.Diagnostics.Where(d => d.Message.Contains("must be sequence node")).ToArray();
+
+        await Assert.That(shapeErrors.Length).IsEqualTo(1);
+        await Assert.That(shapeErrors[0].Location.StartLine).IsEqualTo(5);
+        await Assert.That(shapeErrors[0].Location.StartColumn).IsEqualTo(12);
+    }
+
     private static async Task AssertString(StringRef actual, string expectedText, int expectedLine, int expectedColumn)
     {
         await Assert.That(actual.Decode()).IsEqualTo(expectedText);

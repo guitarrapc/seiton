@@ -316,13 +316,21 @@ Such a scalar is now found by reading the quoted text in the source, decoding it
 - A field that takes a number or a boolean or an expression (`timeout-minutes`, `continue-on-error`) read its scalar twice: once to try the literal, and once more as a string. The second read starts behind the scalar. A plain scalar is still found there, and an escaped one is not: `timeout-minutes: '${{ fromJSON(''10'') }}'` was reported as "must be number or expression" with text from the next line. The scalar is now read once and passed on.
 - Parse-time expression errors were positioned by an index in the decoded value. Behind an escape they pointed too far left, by one column for each escape before them. They are now mapped like the lint positions.
 - The comparison "escaped spelling against plain spelling of the same value, with every default rule" found all of the above. A test for one rule would not have shown that thirteen rules skipped the expression without a report.
+- A review of the reader found five more cases. Each one is a way for the search to start or stop at the wrong place (C# spec §0.4.5):
+  - A skipped node did not move the search position. `author: "\x41"` and then `name: A` gave the name the text and position of the author. The same happened without escapes (`author: A`, `name: A`).
+  - The slice and the quoting of one scalar were asked in two orders. Asked after the slice, the quoting was searched from behind the scalar, and an escaped job ID was reported as not quoted.
+  - `#` inside a quoted scalar was read as the start of a comment, so an escaped scalar later on the same flow line was not a candidate.
+  - `\` at the end of a line that is followed by an empty line: the YAML reader keeps one line feed for the escaped break and one for each empty line. YAML 1.2 keeps none for the escaped break. The source match follows the reader.
+  - A decoded value that occurs inside its own source text (`"\\"` holds `\`) gave a start position inside the scalar and not its opening quote.
+- The range of an escaped string node had the length of the decoded value, so it stopped inside the scalar: `"\x77rite"` is 8 bytes, and the range had 5. The range of a quoted string node now has the length of its source text. The tests of the first fix checked only where a range starts.
 
 **Still open**:
 
 - **Closed value sets and names in rules**: `shell`, `runs-on` labels and similar values are compared as written, so `shell: "\x62ash"` is not recognised as `bash`. Parse-time validation reads the decoded value already. These spellings are possible and not usual.
 - **Keys and permission scope values**: they are source slices without a string node. Known keys are matched by their decoded bytes at parse time. A user-defined key (an `env` name, a job ID) shows its escapes.
 - **Alias of an escaped scalar**: a scalar replayed for `*alias` is not marked as quoted, so its decoded value is not kept, and rules read its source text.
-- **Shell context in `run:`**: the three rules for direct `env`, `inputs` and `secrets` references read the shell quoting around an expression from the document line. A single-quoted YAML scalar therefore looks like a shell single-quoted string to them, with or without escapes: `run: 'echo ${{ env.FOO }}'` is not reported by `run-env-context-direct-use`. This is not an escape problem. It needs the shell analysis to read the script and not the document.
+- **A value whose text occurs in its own key**: a key that the parser matches by its decoded bytes does not move the search position, so `shell: sh` is located at the `sh` of `shell`. This is independent of escapes and older than this work (C# spec §0.4.5).
+- **Shell text of a `run:` script outside expressions**: the shell quoting around an expression is read from the decoded value (linter spec §5.8.13). Other shell analysis still reads the source text: the heredoc check reads the document, and `unredacted-secrets` reads the script as written when it looks for a printed variable.
 
 ### 2.7 Permissions
 
