@@ -1,0 +1,317 @@
+# Plan: Follow the GitHub Actions spec (gap audit 2026-12-01)
+
+## Goal
+
+Close the gaps between Seiton and the current GitHub Actions behavior that the data pipeline does not cover. The previous plan (`.github/docs/plans/plan_follow_github_actions_spec_2026_11.md`) refreshed the generated data. This plan covers what that refresh could not see: hand-written rules, curated data files, the weekly update workflow, and user-facing examples.
+
+## Status
+
+Not started. No code, data, or documentation other than this file has changed.
+
+| Item | Value |
+|---|---|
+| Audit date | 2026-12-01 |
+| Base commit | `24f5984` (`main`) |
+| Latest release | 1.8.0 |
+| Findings | 14 (6 high, 5 medium, 3 low) |
+| Decisions open | 10 (§5). D1, D2, and D5 need the owner's decision before their step starts. |
+
+## 1. How the gaps were found
+
+- **Generated data is current.** `dotnet run --project src/Seiton.Update -- update` ran end to end in a separate clone on 2026-11-30 (UTC). No `.g.cs` file changed, and `verify` passed. The gaps below are therefore outside the pipeline.
+- **Upstream sources read:** the GitHub Changelog `actions` feed (2026-02 to 2026-11), `actions/runner-images` announcements, `github/docs` at `63ea6df`, the workflow schema in `actions/languageservices`, the action manifest schema and `HandlerFactory.cs` in `actions/runner`, schemastore, `github/gh-actions-lock` at `51e2254`, and `action.yml` files per major version.
+- **Reproduction:** each finding marked *reproduced* was run with a CLI built from `24f5984`.
+- **Not done:** nothing was executed on GitHub. Statements about GitHub's runtime behavior come from the documents and source code above.
+
+Findings keep the numbers F1 to F14 that were reported in the audit. F8 was reported as medium and is now high, because a later check found that it produces false-positive errors (§3.8).
+
+## 2. Findings
+
+| ID | Priority | Upstream fact | Seiton today | Effect | Evidence |
+|---|---|---|---|---|---|
+| F1 | High | Workflow dependency lockfiles are generally available (2026-10-28) | `actions.lock` is ignored | False positive, and `--fix` makes the workflow disagree with its lockfile | Reproduced (dry run), upstream guide |
+| F2 | High | Node 20 removed (2026-09-23) | Only node12 and node16 are known as deprecated | Missed finding | Reproduced |
+| F3 | High | `ubuntu-22.04*` deprecated (2026-09-17), VS2026 labels deprecated (2026-12-01) | `deprecated-labels.json` is empty and no rule reads it | Missed finding | Reproduced |
+| F4 | High | Only seven triggers may write the default-branch cache | Three low-trust triggers are built in | Missed finding | Reproduced |
+| F5 | High | `stacked` activity type (stacked pull requests GA 2026-10-06) | `unsupported activity type: stacked` | False-positive error | Reproduced |
+| F8 | High | New majors of five popular actions | Catalog holds the previous majors | False-positive errors and warnings | Reproduced |
+| F6 | Medium | `xcode-27*` labels run macOS 27 | OS family is not recognized | Missed finding | Reproduced |
+| F7 | Medium | — | The weekly workflow never fetches upstream | Drift is not detected | Source, run history |
+| F9 | Medium | `ubuntu-latest` is 26.04, `macos-latest` is 26 | `fix-mapping` examples use 24.04 and 15 | Copying the example downgrades the image | Source |
+| F10 | Medium | A called workflow may not request more cache access than its caller allows | Not checked | Missed finding | Reproduced |
+| F11 | Medium | `pull_request_target` is blocked by default in public repositories from 2026-12-02 | `dangerous-triggers` documentation does not say so | Outdated guidance | Documentation |
+| F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced |
+| F13 | Low | Documented limits: 500 KB per workflow file, 21,000 characters per `run`, step `timeout-minutes` integer up to 360 | Not checked | Missed finding | Reproduced |
+| F14 | Low | Archived actions, removed events, deprecated inputs | Short lists and old examples | Missed findings, outdated examples | Partly reproduced |
+
+## 3. Work items
+
+### 3.1 F1: Workflow dependency lockfile
+
+**Upstream.** `.github/workflows/actions.lock` records the commit for each action an onboarded workflow uses. GitHub runs the recorded commit and states that SHA pinning in the workflow file is no longer necessary for such workflows. GitHub code search returned about 4,780 files on 2026-12-01, among them `python/cpython` and `home-assistant/core`.
+
+**Seiton today.** With a lockfile that covers `actions/checkout@v7.0.1`, `unpinned-uses` still warns, and `--fix --enable-pin-network --dry-run` rewrites the reference to a SHA. The `gh actions-lock` troubleshooting guide says that a SHA-pinned `uses:` needs an entry keyed by that SHA and that an entry for the matching tag does not cover it. Applying the fix therefore makes the workflow disagree with its lockfile.
+
+**Lockfile contract** (read from `gh-actions-lock` and five public lockfiles, all `version: 'v0.0.3'`):
+
+| Part | Rule |
+|---|---|
+| `workflows` | Key is the repository-relative path (`.github/workflows/ci.yml`). A workflow is onboarded only when it is listed. |
+| `workflows.<path>[]` | `owner/repo@ref`. The sub-action path is dropped: `github/codeql-action/init@v4.39.4` is recorded as `github/codeql-action@v4.39.4`. |
+| `dependencies` | Same key form. Each entry has `ref`, `commit` (`sha1-<40 hex>`), `owner_id`, `repo_id`, and optionally `uses` for transitive entries. |
+| Matching | `owner/repo` is case-insensitive. The ref is case-sensitive, except that a full SHA is case-insensitive. |
+| Not covered | Reusable workflow calls, `action.yml` on its own, container images, local `./` actions |
+
+**Change.**
+
+1. Read the lockfile once per repository root at the boundary that already does file access, and pass it to rules as immutable data. Rules do no file access for it. Playground and stdin input have no lockfile and keep today's behavior.
+2. `unpinned-uses` does not report a step when the workflow is onboarded, the workflow lists the key, and `dependencies` has that key with a full commit. In verbose mode it emits the same kind of info diagnostic as `ignore-actions`.
+3. In an onboarded workflow, a step that is not covered is still reported, but without pin metadata, so `--fix` does not rewrite it. The help text names `gh actions-lock`.
+4. Reusable workflow calls, `action.yml`, and container images keep today's behavior.
+5. A lockfile that is malformed, oversized, reached through a reparse point, or of a newer version grants no relaxation. The CLI prints one notice per lockfile.
+
+**Second part, separate pull request.** `known-vulnerable-actions`, `impostor-commit`, `ref-confusion`, and `stale-action-refs` should evaluate the locked commit instead of the symbolic ref. zizmor 1.33 did this for `impostor-commit` and `ref-confusion`.
+
+**Tests.** Equivalence classes for the step check, one case each at minimum:
+
+- Not reported: tag key, branch key, SHA key, sub-action path, owner or repo in another case, transitive-only entries present beside the key.
+- Reported: no lockfile, workflow not listed, key missing from the workflow list, key missing from `dependencies`, commit missing or not a full SHA, ref differing only by case, reusable workflow call, `action.yml` step, malformed file, newer version, file over the size limit.
+- Fix: covered step produces no edit, uncovered step in an onboarded workflow produces no edit, step in a workflow that is not onboarded produces today's edit.
+
+### 3.2 F2: Node 20 removal
+
+**Upstream.** Node 20 is no longer available on runners, and the opt-out variable no longer works. `HandlerFactory.cs` in `actions/runner` now keeps accepting legacy manifests but runs every JavaScript action on Node 24.
+
+**Seiton today.** `OutdatedActionRunnerRule.DeprecatedRunners` holds node12 and node16. `maxDeprecatedMajorVersion` in `targets.json` still marks the last node16 major. `actions/checkout@v4`, `actions/cache@v4`, `actions/setup-node@v4`, and `actions/upload-artifact@v4` are silent. `local-action-inputs` accepts `node20` and recommends it. The message "too old to run on GitHub Actions" is also no longer accurate for node12 and node16, because the runner runs them on Node 24.
+
+Measured `runs.using` per major:
+
+| Action | Last node16 | Last node20 | First node24 | `targets.json` now |
+|---|---:|---:|---:|---:|
+| `actions/cache` | 3 | 4 | 5 | 3 |
+| `actions/checkout` | 3 | 4 | 5 | 3 |
+| `actions/download-artifact` | 3 | 6 | 7 | 3 |
+| `actions/setup-dotnet` | 3 | 4 | 5 | 3 |
+| `actions/setup-go` | 4 | 5 | 6 | 3 |
+| `actions/setup-node` | 3 | 4 | 5 | 3 |
+| `actions/stale` | 8 | 9 | 10 | 8 |
+| `actions/upload-artifact` | 3 | 5 | 6 | 3 |
+| `docker/login-action` | 2 | 3 | 4 | 2 |
+| `octokit/request-action` | inside 2 | inside 2 | 3 | 0 |
+
+`actions/setup-go` is wrong today: `v4` is node16 and is not reported. `rhysd/action-setup-vim` changed runtime inside major 1 (`v1.0.0` node12, `v1.5.0` node24), and `octokit/request-action` inside major 2 (`v2.0.0` node12, `v2.4.0` node20). A major-version threshold cannot express the first. For the second, major 2 as a whole can be treated as the node20 generation.
+
+**Change.** Keep one threshold per runtime generation in `targets.json`: the existing one for node12 and node16, and a new one for node20. Reword the message so that it names the runtime and says GitHub runs the action on Node 24. In `local-action-inputs`, report `node20` and recommend only `node24`, `composite`, or `docker`. Severity follows D2 and D3.
+
+**Known limits, not changed here.** A SHA-pinned reference with a version comment is not evaluated (`actions/checkout@<sha> # v3.6.0` is silent today), and `runs.using` in an `action.yml` that is linted directly is not checked (a `node16` manifest gives 0 issues). Both existed before. Record them in the rule documentation.
+
+**Fallout.** 499 references of the node20 generation in 78 tracked test files, 11 of them `.out` snapshots.
+
+### 3.3 F3: Deprecated runner labels
+
+**Upstream.**
+
+| Label | Deprecated from | Ends | Replacement |
+|---|---|---|---|
+| `ubuntu-22.04` | 2026-09-17 | 2027-04-17 | `ubuntu-24.04`, `ubuntu-26.04` |
+| `ubuntu-22.04-arm` | 2026-09-17 | 2027-04-17 | `ubuntu-24.04-arm`, `ubuntu-26.04-arm` |
+| `windows-2025-vs2026` | 2026-12-01 | not announced | `windows-2025` |
+| `windows-11-vs2026-arm` | 2026-12-01 | not announced | `windows-11-arm` |
+
+**Seiton today.** The scaffolding exists: `deprecated-labels.json`, the merge, and `RunnerLabels.IsDeprecatedHostedLabel`. `Seiton_Update_spec.md` §3.1.3 says it can drive deprecation lint. The list is empty and no rule calls the method, so adding data alone changes nothing.
+
+**Change.** Fill the list, with the replacement and reference URL for each label. `runner-label` reports a warning for a deprecated label at every position where it reports unknown labels, including labels expanded from a matrix. The check compares labels only. It does not read the clock, so results stay deterministic. `known-hosted-labels` does not silence it, which matches `Seiton_Linter_spec.md` §5.8.2.
+
+**Fallout.** 14 tracked test files name these labels, 7 of them `.out` snapshots. `RunnerLabelsGeneratedTests.IsDeprecatedHostedLabel_CurrentSnapshot_DoesNotFlagKnownLabels` asserts the opposite for `ubuntu-22.04` and must be replaced. The `known-hosted-labels` example in `docs/configuration.md` lists `windows-2025-vs2026` and needs another label.
+
+### 3.4 F4: Low-trust triggers
+
+**Upstream.** The dependency caching reference says only `push`, `workflow_dispatch`, `repository_dispatch`, `delete`, `registry_package`, `page_build`, and `schedule` can write caches in the default branch's scope. Any other event that resolves to the default branch gets read-only access. `pull_request_target`, `issue_comment`, and `workflow_run` are given as examples.
+
+**Seiton today.** Only those three examples are built in. A workflow on `issues`, `discussion`, `fork`, `gollum`, and `watch` with `cache-mode: write` and `actions/cache` gives 0 issues.
+
+**Change.** Extend the built-in set to the events whose `GITHUB_REF` is the default branch in the events reference, minus the seven:
+
+`branch_protection_rule`, `check_run`, `check_suite`, `discussion`, `discussion_comment`, `fork`, `gollum`, `image_version`, `issue_comment`, `issues`, `label`, `milestone`, `public`, `status`, `watch`, `workflow_run`, plus `pull_request_target` (base branch).
+
+Not included: `pull_request`, `pull_request_review`, `pull_request_review_comment` (merge ref), `create`, `deployment`, `deployment_status`, `merge_group`, `release` (own ref), and `workflow_call` (the caller's ref). `self-hosted-runner-trigger` has its own set and does not change.
+
+**Tests.** One reported case per added event, and one not-reported case for each of the seven and each excluded event. Negative cases must not be fewer than positive cases.
+
+### 3.5 F5: `stacked` activity type
+
+**Upstream.** `actions/languageservices` added `stacked` to `pull_request` and `pull_request_target` on 2026-08-04. The stacked pull requests GA post (2026-10-06) says the `pull_request` webhook includes a `stacked` action. The events reference does not list it.
+
+**Seiton today.** `on.pull_request.types contains unsupported activity type: stacked`, an error. The `webhooks` dataset reads only the events reference and schemastore, and neither lists it.
+
+**Change (D5).** Add a hand-written supplemental file to the `webhooks` dataset, following the supplemental merge pattern in `Seiton_Update_spec.md` §3.1.3, with `stacked` for both events. Add a drift report that compares the canonical snapshot with the `actions/languageservices` schema, so the next addition shows up in the weekly pull request.
+
+**Why not merge the languageservices schema directly.** It is not a clean superset. It also has `image_version` types (`created`, `ready`, `deleted`) while the events reference says activity types do not apply, and it carries the `drives` permission, which is hidden until general availability. A report shows such differences without accepting them.
+
+### 3.6 F6: `xcode-27` OS family
+
+**Upstream.** `xcode-27` and `xcode-27-xlarge` run macOS 27 on arm64.
+
+**Seiton today.** `[xcode-27, ubuntu-24.04]` gives no conflict, and `shell: cmd` on `xcode-27` gives no warning. With `macos-26` in place of `xcode-27`, both are reported. `RunnerLabelRule.GetOsFamily` and `ShellNameRule.GetOsFamilyFromLabel` know only `ubuntu-`, `windows-`, and `macos-`.
+
+**Change.** Treat the `xcode-` prefix as macOS in both methods.
+
+### 3.7 F7: The weekly workflow does not fetch
+
+**Seiton today.** `.github/workflows/generated-data-update.yaml` runs `sync` and `verify`. `sync` regenerates `.g.cs` from the committed snapshots and never contacts upstream, so the job succeeded every week while the data stayed at 2026-08-07 until 2026-11-28. `validate-popular-actions-targets` passes on a catalog whose majors are old. `validate-popular-actions-versions`, which reports all of F8, is not called.
+
+**Change.** Run `update` in place of `sync` and `verify`, and run `validate-popular-actions-versions` as a step whose result is written to the pull request body and does not block it.
+
+**Change detection must change with it.** A rerun of `update` with no upstream change still modified five files: `manifest.json` (timestamps), the webhook diff report (timestamp), the webhook HTML page, and the hash of that page in two JSON files. `git diff --quiet` would open a pull request every week. Decide "has changes" from `src/Seiton.Core/Generated` and the drift report of §3.5.
+
+### 3.8 F8: Popular actions catalog
+
+**Upstream.** `actions/cache` v6, `actions/setup-dotnet` v6, `actions/setup-go` v7, `actions/setup-node` v7, `actions/stale` v11.
+
+**Seiton today.** The catalog holds the previous majors.
+
+| Reference | Result |
+|---|---|
+| `steps.<id>.outputs.cache-primary-key` from `actions/setup-node@v7` | Error `expr-undefined-var` (false positive) |
+| `steps.<id>.outputs.go-bin-path` from `actions/setup-go@v7` | Error `expr-undefined-var` (false positive) |
+| `check-latest`, `skip-lts-prepass` on `actions/setup-dotnet@v6` | Warning `popular-action-inputs` (false positive) |
+
+Differences from the snapshot: `setup-node` adds outputs `cache-primary-key` and `cache-matched-key`; `setup-go` adds outputs `GOARCH`, `GOBIN`, `GOCACHE`, `GOMODCACHE`, `GOOS`, `GOPATH`, `GOROOT`, `GOTOOLDIR`, and `go-bin-path`; `setup-dotnet` adds the two inputs. `cache` and `stale` have no difference in inputs or outputs.
+
+**Change.** Move the five targets to the new majors and refetch. The catalog is per action, not per version, so an output that exists only in the new major is then accepted for older majors too. That is the direction the catalog already takes.
+
+### 3.9 F9: `fix-mapping` examples
+
+**Upstream.** `actions/runner-images` maps `ubuntu-latest` to Ubuntu 26.04 and `macos-latest` to macOS 26. `windows-latest` stays on Windows Server 2025.
+
+**Change.** Update `ubuntu-latest: "ubuntu-24.04"` to `ubuntu-26.04` and `macos-latest: "macos-15"` to `macos-26` in the mapping examples:
+
+- `src/Seiton.Core/Linting/LintConfigLibrary.cs` (the `init` template)
+- `docs/configuration.md` (two places)
+- `src/Seiton/Skills/references/configuration.md` (two places)
+- `src/Seiton.Playground/wwwroot/main.js` (two places)
+
+Other examples keep `ubuntu-24.04`, which is supported and is the convention in `docs_authoring_guidelines.md` §2.3.
+
+### 3.10 F10: `cache-mode` across reusable workflows
+
+**Upstream.** An explicit `cache-mode` on the calling job, or inherited from the caller workflow, limits what the called workflow may request. A request beyond it is a validation error and the run does not start.
+
+| Caller allows | Called workflow may declare |
+|---|---|
+| no explicit value | any |
+| `write` | any |
+| `read` | `read`, `none` |
+| `write-only` | `write-only`, `none` |
+| `none` | `none` |
+
+**Change.** `reusable-workflow` reports an error at the caller's `uses` when a local called workflow (`./` or `$/`) declares a workflow-level or job-level value outside the allowed set. The documents do not say whether a workflow-level value that every job overrides still counts as a request. Report only values that take effect, in the same way as `cache-poisoning-trigger`.
+
+**Tests.** The full 5 × 5 table (caller value including absent × called value including absent), workflow-level inheritance on the caller side, job override on the called side, and a called workflow that cannot be resolved (not reported).
+
+### 3.11 F11: `pull_request_target` default policy
+
+**Change.** In `docs/rules.md`, `dangerous-triggers` states that GitHub blocks `pull_request_target` by default in public repositories from 2026-12-02 unless an Actions event policy allows it, that private and internal repositories and GitHub Enterprise Server are not affected, and links the announcement. The diagnostic does not change, because Seiton cannot see repository visibility or policy.
+
+### 3.12 F12: `timeout-minutes` in composite steps
+
+**Upstream.** The action manifest schema in `actions/runner` and schemastore's `github-action.json` both omit it. The metadata syntax reference does not list it.
+
+**Change.** Remove it from the composite key set (`StepParseContext.cs`), so it is reported as an unexpected key like `background` and `parallel`. No tracked composite fixture uses it. Verify once on GitHub before merging (D10).
+
+### 3.13 F13: Documented limits
+
+| Limit | Source | Plan |
+|---|---|---|
+| Workflow file 500 KB | Actions limits | Report above 512,000 bytes. A 526,634-byte file gives 0 issues today. The exact byte value is not documented, so use the larger reading. |
+| `run` 21,000 characters | Workflow syntax | Verify first. It is not clear from the text whether it applies to scripts without expressions. |
+| Step `timeout-minutes` integer, at most 360 | Workflow syntax | Verify first. Seiton accepts `1.5` and `400`. |
+
+### 3.14 F14: Short lists and old examples
+
+| Part | Change |
+|---|---|
+| a. `archived-uses` | The built-in list has four `actions-rs/*` entries. Add repositories verified as archived: `actions/create-release`, `actions/upload-release-asset`, `actions/setup-ruby`, `actions/setup-elixir`, `actions/setup-haskell`, `azure/container-scan`, `azure/webapps-container-deploy`, `google-github-actions/release-please-action`, `8398a7/action-slack`, `technote-space/get-diff-action`, `repo-sync/pull-request`. |
+| b. Examples | Replace node20-generation references in `docs/rules.md` (`actions/cache@v4` and others), except where the version is the subject. |
+| c. `create-github-app-token` | `app-id` is deprecated in favor of `client-id`. Update the `github-app-token-inputs` example. The repository's own `generated-data-update.yaml` also uses `app-id`; changing it needs a new secret, so it is left to the owner. |
+| d. Projects (classic) | The docs list neither the `project`, `project_card`, `project_column` events nor the `repository-projects` scope. Both are accepted silently. See D9. |
+
+## 4. Order
+
+Each row is one pull request. Every step is independent of the others except where noted.
+
+| Step | Content | Why here |
+|---|---|---|
+| 0 | Baselines (§6) | Needed before any code change |
+| 1 | F8 | Data only, removes false-positive errors |
+| 2 | F5, F7 | Removes a false-positive error and makes later drift visible |
+| 3 | F1, offline rules | Stops the fix from breaking locked workflows |
+| 4 | F2 | After step 1, which changes the same `targets.json` entries |
+| 5 | F3, F6, F9 | All runner labels |
+| 6 | F4, F10 | All cache access |
+| 7 | F11, F12, F13, F14 | Documentation and low priority. F13 parts marked "verify first" may be dropped. |
+| 8 | F1, online rules | Needs step 3 |
+
+## 5. Decisions
+
+| ID | Question | Recommendation | Owner decision needed |
+|---|---|---|---|
+| D1 | May `unpinned-uses` accept a step covered by the lockfile? This relaxes a rule. | Yes, only for steps of onboarded workflows, under the conditions in §3.1. Isolate it in its own commit. | Yes |
+| D2 | Severity for node20 actions? | Warning. GitHub runs them on Node 24, so an error would overstate it and would newly fail every workflow on `checkout@v4`. Keep node12 and node16 as errors with a corrected message. | Yes |
+| D3 | Severity for a local action with `runs.using: node20`? | Warning, the same as D2. | With D2 |
+| D4 | Follow the docs in full for low-trust triggers, or only events an outsider can trigger? | In full. The 2026-06-26 announcement limits it to events that outsiders can trigger, but the current reference does not. A save on any of these events is refused, so the step warning is correct for all of them. | No |
+| D5 | How to accept `stacked`: curated supplemental entry plus drift report, or merge the languageservices schema? | Curated entry plus drift report (§3.5). This replaces the audit's first proposal to add the schema as a third merged source. | Yes |
+| D6 | Does the deprecated-label record carry dates? | Carry the replacement and URL for the message. Keep dates as data for maintainers, not for logic. | No |
+| D7 | Should a stale popular-actions major fail the weekly job? | No. Report it in the pull request body. | No |
+| D8 | Byte threshold for the file size check? | 512,000 (§3.13). | No |
+| D9 | Report Projects (classic) events and `repository-projects`? | Report the scope through `deprecated-permissions`. Leave the events, because the languageservices schema still accepts them and GitHub Enterprise Server was not checked. | No |
+| D10 | Reject `timeout-minutes` in composite steps? | Yes, after one run on GitHub confirms the error. | No |
+
+## 6. Verification
+
+**Step 0 baseline.** Record on `24f5984` before the first change:
+
+- `dotnet test` result: `Seiton.Core.Tests` 2307, `Seiton.Tests` 443, `Seiton.Update.Tests` 236, all passed (Debug, `--no-build`, in a separate clone). `Seiton.Playground.Tests` did not finish during the audit, so its baseline is not recorded.
+- `CoreParsingBenchmark` and `CoreLintBenchmark`: allocated bytes and mean. Not recorded yet.
+
+**Per step.** Follow `.claude/skills/test-first-development/SKILL.md`: failing test, implementation, full `dotnet test`, `verify --dataset all` when data changed.
+
+**Performance gate.** Allocated bytes are the criterion: no increase on the clean path. Mean must stay within +10%. The local `ShortRun` varied by up to 40% between identical runs in earlier work, so compare mean only between two worktrees, back to back, with the default job. The paths touched are `unpinned-uses` (only references that are not SHA pins), `runner-label` (one more lookup per label), `cache-poisoning-trigger` (per event), and `reusable-workflow` (per local call).
+
+**Security rules.** For F1, F4, and F10, negative cases must not be fewer than positive cases.
+
+**Documents to update with each step:**
+
+| Step | Documents |
+|---|---|
+| F1 | `Seiton_Linter_spec.md` §4.4, §4.5, §5.8.8, §8.4; `Seiton_Linter_csharp_spec.md`; `docs/rules.md`; `docs/usage.md`; `feature_matrix.md` |
+| F2 | `Seiton_Linter_spec.md` §4.4 and the severity table; `Seiton_Update_spec.md` §4.3.4, §4.3.5; `docs/rules.md` |
+| F3 | `Seiton_Linter_spec.md` §4.4, §5.8.2; `Seiton_Update_spec.md` §3.1.3; `docs/rules.md`; `docs/configuration.md` |
+| F4 | `Seiton_Linter_spec.md` §4.4, §5.8.4; `Seiton_Configuration_spec.md`; `docs/rules.md`; `docs/configuration.md` |
+| F5, F7 | `Seiton_Update_spec.md` §3.1.3, §4.3.1 |
+| F10 | `Seiton_Linter_spec.md` §4.4; `docs/rules.md` |
+| F12, F13 | `Seiton_Parser_spec.md` §3.12 |
+| F6, F8, F9, F11, F14 | The files named in §3 |
+
+Update `Seiton_Linter_go_spec.md` and `Seiton_Parser_go_spec.md` where the shared contract changes.
+
+## 7. Not planned
+
+| Item | Reason |
+|---|---|
+| `permissions: drives` | In the languageservices schema but hidden until general availability, and not in the docs |
+| `jobs.<job_id>.cancel-timeout-minutes`, top-level `description` | In the languageservices schema but not documented |
+| A rule that recommends `$/` over `./` | GitHub recommends `$/`, but this is a new rule, not a gap |
+| Red Hat Enterprise Linux images | Larger-runner labels are chosen by the organization, so there is no fixed label to add |
+| ARM32 retirement (2026-12-08) | The self-hosted preset label `arm` is not an indication of a hosted runner |
+| `github.event.pull_request.stack` | Accepted today, because payload properties below `pull_request` are not typed |
+
+## 8. Sources
+
+- Lockfiles: <https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available>, <https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles>, <https://github.com/github/gh-actions-lock/blob/main/docs/troubleshooting.md>
+- Node 20: <https://github.blog/changelog/2026-09-23-node-20-is-no-longer-available-in-github-actions>
+- Runner labels: <https://github.com/actions/runner-images/issues/14254>, <https://github.com/actions/runner-images/issues/15373>, <https://github.com/actions/runner-images/issues/14748>, <https://github.blog/changelog/2026-09-17-ubuntu-26-generally-available-and-latest-migration>
+- Cache: <https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching>, <https://github.blog/changelog/2026-06-26-read-only-actions-cache-for-untrusted-triggers>, <https://github.blog/changelog/2026-09-10-control-github-actions-cache-access-with-cache-mode>
+- Stacked pull requests: <https://github.blog/changelog/2026-10-06-stacked-pull-requests-generally-available>, <https://github.com/actions/languageservices/pull/384>
+- `pull_request_target`: <https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2>
+- Limits: <https://docs.github.com/en/actions/reference/limits>
