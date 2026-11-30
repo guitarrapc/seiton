@@ -1,0 +1,211 @@
+name: Native build
+
+# Builds the release archives and the dotnet tool packages. build.yaml calls it on every pull request and release.yaml
+# calls it for the tag, so a release ships what CI verified.
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Git ref to build. Defaults to the ref of the caller."
+        required: false
+        default: ""
+        type: string
+
+permissions: {}
+
+jobs:
+  # Multi-platform AOT binaries and their dotnet tool packages
+  publish:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            rid: linux-x64
+            artifact: seiton-linux-amd64
+          - os: ubuntu-24.04-arm
+            rid: linux-arm64
+            artifact: seiton-linux-arm64
+          - os: ubuntu-24.04
+            rid: linux-musl-x64
+            artifact: seiton-linux-musl-amd64
+          - os: ubuntu-24.04-arm
+            rid: linux-musl-arm64
+            artifact: seiton-linux-musl-arm64
+          - os: windows-2025
+            rid: win-x64
+            artifact: seiton-win-amd64
+          - os: windows-11-arm
+            rid: win-arm64
+            artifact: seiton-win-arm64
+          - os: macos-26
+            rid: osx-arm64
+            artifact: seiton-osx-arm64
+          - os: macos-26-intel
+            rid: osx-x64
+            artifact: seiton-osx-amd64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      RID: ${{ matrix.rid }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+
+      # The runner's glibc cannot start a musl binary, so the musl legs build and verify only in their container.
+      - uses: guitarrapc/actions/.github/actions/setup-dotnet@c2e938426ab4b9ff4c08cedb0ad240181211f25a # v1.3.3
+        if: ${{ !startsWith(matrix.rid, 'linux-musl-') }}
+        with:
+          dotnet-version: 10.0
+
+      # Linked in a container at the C library floor (glibc 2.28, musl 1.2.3), which also checks the floor and verifies
+      # the binary and the package there.
+      - name: Publish (AOT, Linux)
+        if: ${{ runner.os == 'Linux' }}
+        run: bash scripts/publish-linux.sh "$RID" publish nupkg
+
+      - name: Publish (AOT, Windows/macOS)
+        if: ${{ runner.os != 'Linux' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet publish src/Seiton/Seiton.csproj -c Release -r "$RID" -o publish/ -p:CopyOutputSymbolsToPublishDirectory=false -p:DebugType=none
+          dotnet pack src/Seiton/Seiton.csproj -c Release -r "$RID" -o nupkg/ -p:CopyOutputSymbolsToPublishDirectory=false -p:DebugType=none
+
+      - name: Check platform floor (macOS)
+        if: ${{ runner.os == 'macOS' }}
+        run: bash scripts/check-binary-floor.sh "$RID" publish/seiton
+
+      # On Linux this runs the binary linked at the glibc floor on the runner's newer glibc.
+      - name: Verify binary
+        if: ${{ !startsWith(matrix.rid, 'linux-musl-') }}
+        shell: bash
+        run: bash scripts/smoke-binary.sh "publish/seiton${EXT}"
+        env:
+          EXT: ${{ runner.os == 'Windows' && '.exe' || '' }}
+
+      - name: Verify dotnet tool package
+        if: ${{ !startsWith(matrix.rid, 'linux-musl-') }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p publish-feed
+          cp nupkg/*.nupkg publish-feed/
+          dotnet pack src/Seiton/Seiton.csproj -c Release -o publish-feed/
+          bash scripts/test-dotnet-tool-package.sh publish-feed "$RID"
+
+      - name: Prepare release bundle
+        shell: bash
+        run: |
+          cp README.md LICENSE.md publish/
+          cp -r docs publish/
+
+      - name: Create archive (Linux/macOS)
+        if: ${{ runner.os != 'Windows' }}
+        run: tar czf ../${{ matrix.artifact }}.tar.gz *
+        working-directory: publish
+
+      - name: Create archive (Windows)
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        run: Compress-Archive -Path publish/* -DestinationPath ${{ matrix.artifact }}.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}.tar.gz
+            ${{ matrix.artifact }}.zip
+          if-no-files-found: error
+
+      - name: Upload dotnet tool package
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: nupkg-${{ matrix.rid }}
+          path: nupkg/*.nupkg
+          if-no-files-found: error
+
+  # The binaries declare macOS 12.0, which check-binary-floor.sh checks. Hosted runners go back only to macOS 15, so the
+  # binaries built on macOS 26 run there too.
+  macos-oldest:
+    needs: publish
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            artifact: seiton-osx-arm64
+          - os: macos-15-intel
+            artifact: seiton-osx-amd64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+
+      - name: Download artifact
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: ${{ matrix.artifact }}
+
+      - name: Verify binary
+        run: |
+          set -euo pipefail
+          mkdir publish
+          tar xzf ${{ matrix.artifact }}.tar.gz -C publish
+          bash scripts/smoke-binary.sh publish/seiton
+
+  # The complete set of dotnet tool packages: seiton (refers to the others), one per RID, and the fallback seiton.any
+  dotnet-tool:
+    needs: publish
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+
+      - uses: guitarrapc/actions/.github/actions/setup-dotnet@c2e938426ab4b9ff4c08cedb0ad240181211f25a # v1.3.3
+        with:
+          dotnet-version: 10.0
+
+      - name: Pack (seiton, seiton.any)
+        run: |
+          set -euo pipefail
+          dotnet pack src/Seiton/Seiton.csproj -c Release -o nupkg/
+          dotnet pack src/Seiton/Seiton.csproj -c Release -r any -o nupkg/
+
+      - name: Download RID packages
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: nupkg-*
+          path: nupkg/
+          merge-multiple: true
+
+      - name: Verify dotnet tool packages
+        run: |
+          set -euo pipefail
+          bash scripts/check-dotnet-tool-packages.sh nupkg
+          bash scripts/test-dotnet-tool-package.sh nupkg linux-x64
+
+      - name: Upload dotnet tool packages
+        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        with:
+          name: dotnet-tool
+          path: nupkg/*.nupkg
+          if-no-files-found: error
