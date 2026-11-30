@@ -296,7 +296,8 @@ Such a scalar is now found by reading the quoted text in the source, decoding it
 - The decoded value can occur inside its own source text: `''a` holds `'a`, and `\\` begins with `\`. A match for the decoded bytes is therefore not proof that the scalar is unescaped. The check for an escaped scalar must cover the bytes before the match and the first two bytes of the match. A scalar that only begins with its decoded value needs no check, because the match is then the value.
 - The check runs for every scalar. A first version scanned the whole length of each scalar and cost about 7% of parse time. Limiting it to the bytes before the match removed most of that (C# spec §0.4.5).
 - Using the source text for every escaped scalar looked simpler and failed an existing `glob-pattern` test. A rule that interprets the content needs the decoded value.
-- VYaml 1.4.0 rejects the YAML 1.2 escape `\/` with a parse failure. This is independent of the search.
+- The escapes that the YAML reader accepts are not the YAML 1.2 list. VYaml rejects `\/` and `\<TAB>` with a parse failure, and it reads `\'` as `'`. The source match must follow the reader, not the YAML specification, so it knows `\'` too. A first version used the YAML 1.2 list only and did not locate `"it\'s"`.
+- The update from VYaml 1.4.0 to 1.6.1 did not change this. The escapes are the same, and there is still no API for the start position of a scalar, so the source match stays. The update added two behaviours: a nesting limit of 64 (§3.1), and anchors that end with their document.
 
 **Still open**: when the source text does not hold the decoded value, a rule that interprets the content reads the escapes. `if: 'github.ref == ''refs/heads/main'''` is a valid condition, and `if-cond` reports a syntax error for it because the expression text it reads holds `''`. Map keys and permission scope values are source slices too. A decoded value for these needs storage beside the source slice, and a way to map an offset in the decoded value back to the document, because rules compute diagnostic positions and fix edits from offsets in `Value`.
 
@@ -403,6 +404,7 @@ Required-key validation: When parsing in action-metadata mode, the parser checks
 - **Hand-written recursive descent** over YAML event stream
 - Parser depends only on the YAML adapter's read contract
 - Errors are accumulated; **parsing does not abort** (multi-error recovery)
+- **Nesting limit**: a document with more than 64 levels of mappings and sequences is a fatal `yaml parse failure`. The limit is the default of the YAML reader (VYaml 1.6.0 and later, `MaxDepth`). Seiton keeps the default: it bounds the recursion of the parser on untrusted input, and GitHub rejects a workflow long before this depth. Before VYaml 1.6.0 there was no limit.
 
 ### 3.1.1 YAML Anchor and Alias Support
 

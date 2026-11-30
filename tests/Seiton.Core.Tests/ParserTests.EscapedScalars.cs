@@ -34,6 +34,7 @@ public sealed partial class ParserTests
     [Arguments('"', "echo \\U0001F600")]      // \UHHHHHHHH
     [Arguments('"', "\\uD83D\\uDE00")]        // one character as a surrogate pair
     [Arguments('"', "a\\ b\\0c\\ed\\Ne\\_f")] // \<space> \0 \e \N \_
+    [Arguments('"', "echo it\\'s")]           // \' is not in YAML 1.2, but VYaml reads it as '
     [Arguments('\'', "echo ''hi''")]          // '' doubled quote
     [Arguments('\'', "it''s")]
     public async Task Parse_QuotedScalarWithEscapes_IsLocatedAtItsSourceText(char quote, string sourceText)

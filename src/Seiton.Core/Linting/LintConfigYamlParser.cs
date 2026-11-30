@@ -134,6 +134,10 @@ internal static class LintConfigYamlParser
         try
         {
             parser = YamlParser.FromBytes(parserMemory);
+
+            // VYaml has its own nesting limit with the same default. One level more lets the
+            // limiter below report the first level over the limit with the lint config message.
+            parser.MaxDepth = LintConfigResourceLimits.MaxYamlNestDepth + 1;
         }
         catch
         {

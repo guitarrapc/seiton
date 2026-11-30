@@ -1057,7 +1057,8 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
     /// <summary>
     /// Decodes the double-quoted escape whose character after the backslash is at
-    /// <paramref name="index"/> (YAML 1.2 §5.7) into UTF-8.
+    /// <paramref name="index"/> (YAML 1.2 §5.7) into UTF-8. <c>\'</c> is not in YAML 1.2,
+    /// but VYaml reads it as <c>'</c>, so it is here too.
     /// </summary>
     private static bool TryDecodeEscape(ReadOnlySpan<byte> source, int index, Span<byte> destination, out int consumed, out int written)
     {
@@ -1076,6 +1077,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             (byte)'e' => 0x1B,
             (byte)' ' => 0x20,
             (byte)'"' => 0x22,
+            (byte)'\'' => 0x27,
             (byte)'/' => 0x2F,
             (byte)'\\' => 0x5C,
             (byte)'N' => 0x85,

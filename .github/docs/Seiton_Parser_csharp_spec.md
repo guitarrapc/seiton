@@ -238,6 +238,8 @@ Measured against the commit before the check, on one machine (2026-11-30):
 - Parse time for a 6.9 KB workflow, best of 25 rounds in each of 16 alternating process runs: 432 to 442 us before. After, 444 to 456 us in about two runs of three (+2% to +5%), and 496 to 510 us in the others (+14% to +17%).
 - The slower runs also occurred with the check switched off, and with the new methods marked `NoInlining`. With dynamic PGO disabled, the commit before the check shows two speeds as well. The cause was not found. It follows the shape of the compiled code, not the work the check does.
 
+**VYaml 1.6.1**: the update from 1.4.0 adds a nesting check to each `Read()`. Measured the same way on a 10.6 KB workflow in 16 alternating process runs (2026-11-30): 685 to 701 us with 1.4.0 (one run 752 us), 684 to 710 us with 1.6.1. `Allocated` is unchanged.
+
 #### 0.4.6 Rationale for the Adapter Layer
 
 | Problem | Solved by adapter |
