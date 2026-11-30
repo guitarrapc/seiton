@@ -5,10 +5,32 @@
     <AssemblyName>seiton</AssemblyName>
     <RootNamespace>Seiton</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <PublishAot>true</PublishAot>
+    <!-- The dotnet tool package is framework-dependent. PublishAot would make it require the latest runtime patch known to the SDK that packed it. -->
+    <PublishAot Condition="'$(_IsPacking)' != 'true'">true</PublishAot>
     <StripSymbols>true</StripSymbols>
     <OptimizationPreference>Size</OptimizationPreference>
   </PropertyGroup>
+
+  <!-- dotnet tool (NuGet) -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackAsTool>true</PackAsTool>
+    <PackageId>seiton</PackageId>
+    <ToolCommandName>seiton</ToolCommandName>
+    <!-- Run on a newer major when .NET 10 is not installed. -->
+    <RollForward>Major</RollForward>
+    <Authors>guitarrapc</Authors>
+    <Description>Lint and fix GitHub Actions workflow files and action metadata files.</Description>
+    <PackageTags>github-actions;workflow;lint;linter;dotnet-tool</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/guitarrapc/seiton</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/guitarrapc/seiton.git</RepositoryUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\..\README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="ConsoleAppFramework" />

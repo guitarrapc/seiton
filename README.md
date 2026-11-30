@@ -212,6 +212,12 @@ brew install seiton
 # Windows (Scoop)
 scoop bucket add guitarrapc https://github.com/guitarrapc/scoop-bucket
 scoop install seiton
+
+# .NET SDK 10.0+ (run without installing)
+dnx seiton
+
+# .NET SDK 10.0+ (global tool)
+dotnet tool install -g seiton
 ```
 
 Then run it:
@@ -287,7 +293,7 @@ dotnet ./sandbox/scripts/bump_version.cs major   # e.g. 0.1.0 → 1.0.0
 
 2. (manual) Commit the version bump with a message like `chore: Bump version to 0.1.1` and push to the main branch.
 3. (manual) Create new tag with the new version (e.g. `git tag v0.1.1`) and push the tag (`git push origin v0.1.1`).
-4. (auto) GitHub Actions will trigger on the new tag, build the release artifacts, publish new Playground, and create a draft release with the new version. The release notes will be auto-generated based on merged PRs since the last release.
+4. (auto) GitHub Actions will trigger on the new tag, build the release artifacts, publish new Playground, and create a draft release with the new version. The release notes will be auto-generated based on merged PRs since the last release. The NuGet package is pushed right after the draft release is created, without waiting for it to be published.
 5. (manual) Check draft release created by GitHub Actions in the [Releases page](https://github.com/guitarrapc/seiton/releases). If the release notes look good, publish the release.
 6. (auto) New homebrew rb will be automatically created by GitHub Actions.
 

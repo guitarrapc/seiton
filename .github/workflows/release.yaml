@@ -281,3 +281,44 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.validate.outputs.tag }}
           VERSION: ${{ needs.validate.outputs.version }}
+
+  # NuGet: framework-dependent dotnet tool package
+  nuget-publish:
+    needs: [validate, release]
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+          ref: ${{ needs.validate.outputs.tag }}
+
+      - uses: guitarrapc/actions/.github/actions/setup-dotnet@c2e938426ab4b9ff4c08cedb0ad240181211f25a # v1.3.3
+        with:
+          dotnet-version: 10.0
+
+      - name: Pack (dotnet tool)
+        run: dotnet pack src/Seiton/Seiton.csproj -c Release -o nupkg/
+
+      - name: Verify dotnet tool package
+        run: bash scripts/test-dotnet-tool-package.sh nupkg
+
+      - name: NuGet login (OIDC)
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ secrets.SYNCED_NUGET_USER }}
+
+      - name: Push to NuGet.org
+        run: |
+          set -euo pipefail
+          dotnet nuget push "nupkg/*.nupkg" --api-key "${NUGET_API_KEY}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          echo "### NuGet published" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Package:** \`seiton ${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+          VERSION: ${{ needs.validate.outputs.version }}

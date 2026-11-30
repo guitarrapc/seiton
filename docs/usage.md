@@ -687,6 +687,20 @@ Pin a specific version:
     seiton-version: 1.6.1
 ```
 
+### .NET tool (dnx)
+
+Use this when the .NET SDK 10.0 or later is available and you do not want to add another action. `--yes` accepts the confirmation prompt.
+
+```yaml
+- uses: actions/checkout@v6
+- uses: actions/setup-dotnet@v5
+  with:
+    dotnet-version: 10.0.x
+- run: dnx --yes seiton@1.8.0 -- --include-actions
+```
+
+On Windows runners, use `dotnet tool exec --yes seiton@1.8.0` instead of `dnx`. See [.NET Tool](installation.md#net-tool) for the reason.
+
 ### Docker
 
 Docker on a hosted runner also picks up `GITHUB_ACTIONS` when the job sets it (default for `runs-on: ubuntu-latest`). Pass `-e GITHUB_STEP_SUMMARY` to write the job summary.
