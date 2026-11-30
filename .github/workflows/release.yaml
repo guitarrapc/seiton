@@ -221,8 +221,8 @@ jobs:
           TAG: ${{ needs.validate.outputs.tag }}
           VERSION: ${{ needs.validate.outputs.version }}
 
-  # NuGet: NativeAOT dotnet tool packages
-  nuget-publish:
+  # NuGet: stage the NativeAOT dotnet tool packages. A maintainer promotes them on nuget.org.
+  nuget-stage:
     needs: [validate, release]
     permissions:
       contents: read
@@ -230,9 +230,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      # `dotnet package stage` requires .NET SDK 11.
       - uses: guitarrapc/actions/.github/actions/setup-dotnet@c2e938426ab4b9ff4c08cedb0ad240181211f25a # v1.3.3
         with:
-          dotnet-version: 10.0
+          dotnet-version: 11.0
 
       - name: Download dotnet tool packages
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
@@ -246,12 +247,15 @@ jobs:
         with:
           user: ${{ secrets.SYNCED_NUGET_USER }}
 
-      - name: Push to NuGet.org
+      # `dotnet package stage push` takes one package, and reads the API key from NUGET_API_KEY.
+      - name: Stage on NuGet.org
         run: |
           set -euo pipefail
-          dotnet nuget push nupkg/seiton*.nupkg --api-key "${NUGET_API_KEY}" --source https://api.nuget.org/v3/index.json --skip-duplicate
-          echo "### NuGet published" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Package:** \`seiton ${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
+          for package in nupkg/seiton*.nupkg; do
+            dotnet package stage push "$package" --source https://api.nuget.org/v3/index.json --group "seiton-${VERSION}"
+          done
+          echo "### NuGet staged" >> "$GITHUB_STEP_SUMMARY"
+          echo "Promote the staging group \`seiton-${VERSION}\` at <https://www.nuget.org/account/Packages> to publish." >> "$GITHUB_STEP_SUMMARY"
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
           VERSION: ${{ needs.validate.outputs.version }}
