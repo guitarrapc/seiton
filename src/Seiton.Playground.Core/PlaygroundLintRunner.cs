@@ -47,6 +47,7 @@ public static class PlaygroundLintRunner
         Network = new NetworkConfig(),
         Output = new OutputConfig(),
         SkipSuppressionSummary = true,
+        ReadWorkflowLockfile = false,
     };
 
     /// <summary>Reusable buffer for JSON serialization. Guarded by <see cref="EngineGate"/>.</summary>
@@ -198,6 +199,7 @@ public static class PlaygroundLintRunner
                         Network = parsed.Network,
                         Output = parsed.Output,
                         SkipSuppressionSummary = true,
+                        ReadWorkflowLockfile = false,
                     };
                     _cachedConfig = playgroundConfig;
                     _configHash = hash;

@@ -116,6 +116,7 @@ internal static class CheckCommand
         List<string>? excludedFiles = verboseLogger.IsEnabled ? [] : null;
 
         var hasStdin = files.Contains("-");
+        var stdinLintConfig = hasStdin ? CreateCheckLintConfig(lintConfig, resolvedFormat, readWorkflowLockfile: false) : null;
         var workflowRuleSummaryLogged = false;
         var actionRuleSummaryLogged = false;
         var totalStart = verboseLogger.GetTimestamp();
@@ -129,7 +130,8 @@ internal static class CheckCommand
                 var filePath = resolvedFiles[i];
                 byte[] utf8Yaml;
 
-                if (filePath == "-")
+                var isStdin = filePath == "-";
+                if (isStdin)
                 {
                     using var ms = new MemoryStream();
                     using var stdin = Console.OpenStandardInput();
@@ -154,7 +156,7 @@ internal static class CheckCommand
                 }
 
                 var fileStart = verboseLogger.GetTimestamp();
-                using var result = engine.Check(utf8Yaml, filePath, lintRunConfig);
+                using var result = engine.Check(utf8Yaml, filePath, isStdin ? stdinLintConfig : lintRunConfig);
                 AddDiagnosticsWithStaticPinSkipHelp(allDiagnostics, result.Diagnostics.AsSpan(), pinningConfig, imagesConfig);
                 sourceMap?.TryAdd(filePath, utf8Yaml);
                 if (verboseLogger.IsEnabled)
@@ -372,9 +374,9 @@ internal static class CheckCommand
         return ExitCode.Success;
     }
 
-    internal static LintConfig? CreateCheckLintConfig(LintConfig? lintConfig, OutputFormat format)
+    internal static LintConfig? CreateCheckLintConfig(LintConfig? lintConfig, OutputFormat format, bool readWorkflowLockfile = true)
     {
-        if (format != OutputFormat.Json)
+        if (readWorkflowLockfile && (format != OutputFormat.Json || lintConfig?.Fix.Enabled == true))
         {
             return lintConfig;
         }
@@ -383,28 +385,25 @@ internal static class CheckCommand
         {
             return new LintConfig
             {
-                Fix = new FixConfig { Enabled = true },
+                Fix = new FixConfig { Enabled = format == OutputFormat.Json },
                 Network = new NetworkConfig(),
                 Output = new OutputConfig(),
+                ReadWorkflowLockfile = readWorkflowLockfile,
             };
-        }
-
-        if (lintConfig.Fix.Enabled)
-        {
-            return lintConfig;
         }
 
         return new LintConfig
         {
             Rules = lintConfig.Rules,
             Exclusions = lintConfig.Exclusions,
-            Fix = lintConfig.Fix with { Enabled = true },
+            Fix = format == OutputFormat.Json ? lintConfig.Fix with { Enabled = true } : lintConfig.Fix,
             Network = lintConfig.Network,
             Output = lintConfig.Output,
             Discovery = lintConfig.Discovery,
             SkipSuppressionSummary = lintConfig.SkipSuppressionSummary,
             Verbose = lintConfig.Verbose,
             ConfigFilePath = lintConfig.ConfigFilePath,
+            ReadWorkflowLockfile = readWorkflowLockfile && lintConfig.ReadWorkflowLockfile,
         };
     }
 
@@ -817,17 +816,16 @@ internal static class CheckCommand
     }
 
     /// <summary>
-    /// Names the command that locks the remaining actions. Seiton does not write the lockfile: it is generated
-    /// by <c>gh actions-lock</c> only. When pinning was chosen, only steps that pinning cannot fix are named.
+    /// Names the lockfile command for each repository with remaining action refs. With SHA pinning enabled,
+    /// the hint only includes refs that require a lockfile entry.
     /// </summary>
     internal static void WriteLockfileHint(TextWriter writer, List<Diagnostic> diagnostics, bool enablePinNetwork)
     {
-        List<string>? targets = null;
-        var hasPinAlternative = false;
+        Dictionary<string, (List<string> Targets, bool HasPinAlternative)>? repositories = null;
         for (var i = 0; i < diagnostics.Count; i++)
         {
             var diagnostic = diagnostics[i];
-            if (!PinDiagnosticMetadata.TryGetLockfileWorkflow(diagnostic, out var target))
+            if (diagnostic.FilePath is null || !PinDiagnosticMetadata.TryGetLockfileWorkflow(diagnostic, out var target))
             {
                 continue;
             }
@@ -838,18 +836,31 @@ internal static class CheckCommand
                 continue;
             }
 
-            hasPinAlternative |= canPin;
-            targets ??= [];
-            if (!targets.Contains(target))
+            // Lockfile diagnostics come from files directly under the repository's .github/workflows directory.
+            var root = Path.GetFullPath(Path.Combine(diagnostic.FilePath, "..", "..", ".."));
+            repositories ??= new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            if (!repositories.TryGetValue(root, out var repository))
             {
-                targets.Add(target);
+                repository = ([], false);
             }
+
+            if (!repository.Targets.Contains(target))
+            {
+                repository.Targets.Add(target);
+            }
+
+            repositories[root] = (repository.Targets, repository.HasPinAlternative || canPin);
         }
 
-        if (targets is not null)
+        if (repositories is null)
         {
-            var lead = hasPinAlternative ? "or run" : "run";
-            writer.WriteLine($"hint: {lead} '{LockfileCommand.Build(targets)}' to lock actions in .github/workflows/actions.lock (install: gh extension install github/gh-actions-lock)");
+            return;
+        }
+
+        foreach (var (root, repository) in repositories)
+        {
+            var lead = repository.HasPinAlternative ? "or run" : "run";
+            writer.WriteLine($"hint: {lead} '{LockfileCommand.Build(repository.Targets)}' from the repository root '{root}' to lock actions in .github/workflows/actions.lock (install: gh extension install github/gh-actions-lock)");
         }
     }
 

@@ -291,7 +291,7 @@ A step is **covered** when all of these hold:
 
 - The file is directly in `.github/workflows/` of its repository, and the lockfile is at `.github/workflows/actions.lock` of the same repository. Repository root discovery is that of §4.5.2.
 - The lockfile lists the workflow under its repository-relative path (case-sensitive). Such a workflow is **onboarded**.
-- The workflow lists `owner/repo@ref` of the step, and `dependencies` has an entry for that key. The sub-action path is not part of the key: `github/codeql-action/init@v4` is looked up as `github/codeql-action@v4`. Owner and repository ignore case. The ref is compared as written, except that a full commit SHA ignores case.
+- The workflow's entry lists `owner/repo@ref` for the step, and `dependencies` has an entry for that key. The lookup uses the decoded YAML value. For example, `github/codeql-action/init@v4` is looked up as `github/codeql-action@v4`. Owner, repository, and full commit SHAs ignore case. Other refs are case-sensitive.
 
 Not covered: reusable workflow calls, composite action metadata, local actions, and container images. GitHub does not lock them.
 
@@ -301,11 +301,13 @@ Not covered: reusable workflow calls, composite action metadata, local actions, 
 | Onboarded, step not covered | Reported, and the message names the missing entry | Not offered |
 | Lockfile cannot be used | Reported, and the help gives the reason | Not offered |
 | Not onboarded, or no lockfile | Reported; the help also names the command that locks the workflow | Offered |
-| GitHub Enterprise Server, or a file that is not on disk | Reported | Offered |
+| GitHub Enterprise Server, stdin, Playground, or other input without repository context | Reported | Offered |
 
-Pin remediation is withheld because GitHub looks an action up in the lockfile by the ref as written. A commit SHA needs an entry keyed by that SHA, so replacing a locked tag with its SHA makes the run fail. When the lockfile cannot be used, it is unknown whether the workflow is onboarded, so the workflow is left unchanged as well.
+The .NET API can associate in-memory YAML with a repository using a fully qualified workflow path. Set `LintConfig.ReadWorkflowLockfile` to `false` to use the path for diagnostics without reading the lockfile.
 
-**Accepted lockfiles.** The shape follows the authoritative definition in `github/actions-lockfile`, schema v0.0.2 and v0.0.3. Any deviation makes the whole lockfile unusable: unknown or duplicate keys, a missing required field, an invalid commit digest or ID, a `ref` that disagrees with its key, a `commit` that disagrees with a full-SHA key, an unsafe workflow path, more than 1 MiB, or a path through a symbolic link or another reparse point. A partial result is never used, because an entry that GitHub would reject must not relax a rule. v0.0.1 (a preview format) and newer versions are unusable and name their version. A dependency with a `hostname` other than `github.com` does not cover a step.
+Pin remediation for step action refs is withheld because GitHub looks an action up by its ref. Replacing a locked tag with its SHA requires an entry keyed by that SHA. An unusable lockfile leaves onboarding status unknown, so Seiton withholds pin remediation for step action refs in that case as well.
+
+**Accepted lockfiles.** Seiton checks the lockfile structure against the v0.0.2 and v0.0.3 schemas in `github/actions-lockfile`. Unknown or duplicate keys, a missing required field, an invalid commit digest or ID, an unsafe workflow path, a size above 1 MiB, or a path through a symbolic link or another reparse point makes the whole lockfile unusable. For symbolic keys, `ref` must match the key's ref. For full-SHA keys, `ref` must be nonempty and `commit` must match the SHA. The diagnostic names unsupported versions, including the v0.0.1 preview. A dependency with a `hostname` other than `github.com` does not cover a step.
 
 Not verified: that the commit exists, that it is reachable from its ref, the recorded owner and repository IDs, and that the dependency graph has no cycle. `gh actions-lock --verify` and GitHub check these.
 
@@ -1533,7 +1535,7 @@ Glob patterns for images and tags to skip during digest resolution.
 
 #### 12.5.1 Actions SHA Fix Format
 
-An `unpinned-uses` diagnostic fix replaces the `@ref` portion of the `uses:` value. No fix is produced for a workflow that the lockfile manages (§4.5.4):
+An `unpinned-uses` diagnostic fix replaces the `@ref` portion of the `uses:` value. For an onboarded workflow, SHA pin remediation is withheld for step action references (§4.5.4). Reusable workflow calls remain eligible.
 
 - Before: `uses: actions/checkout@v6`
 - After: `uses: actions/checkout@<sha40> # v6.0.2`

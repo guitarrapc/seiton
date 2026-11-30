@@ -18,6 +18,8 @@ public sealed partial class RuleInterfaceTests
         var cases = new (string Name, string Uses, string[] Pins)[]
         {
             ("tag", "actions/checkout@v7.0.1", ["actions/checkout@v7.0.1"]),
+            ("escaped tag", "\"actions/checkout@v\\x37.0.1\"", ["actions/checkout@v7.0.1"]),
+            ("escaped separator", "\"actions/checkout\\x40v7.0.1\"", ["actions/checkout@v7.0.1"]),
             ("partial version", "actions/checkout@v7", ["actions/checkout@v7"]),
             ("branch", "actions/checkout@main", ["actions/checkout@main"]),
             ("branch with slash", "github/gh-actions-lock@verify/v0.5.1", ["github/gh-actions-lock@verify/v0.5.1"]),
@@ -308,15 +310,55 @@ public sealed partial class RuleInterfaceTests
                   - uses: actions/checkout@v7.0.1
                   - uses: docker/login-action@v4
                   - uses: actions/cache@v6.1.0
+                  - uses: actions/cache@v6.1.0
             """;
 
         foreach (var file in new[] { "a.yml", "b.yml" })
         {
             var diagnostics = repository.Lint(".github/workflows/" + file, Yaml, engine: engine);
 
-            await Assert.That(diagnostics.Length).IsEqualTo(3);
+            await Assert.That(diagnostics.Length).IsEqualTo(4);
             await Assert.That(diagnostics.Count(static d => d.Help?.Contains("gh actions-lock") == true)).IsEqualTo(1);
             await Assert.That(diagnostics.Count(static d => d.Help?.Contains("to ignore this owner") == true)).IsEqualTo(2);
+            await Assert.That(diagnostics[2].Metadata).IsNotNull();
+            await Assert.That(ReferenceEquals(diagnostics[2].Metadata, diagnostics[3].Metadata)).IsTrue();
+        }
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task UnpinnedUsesRule_Lockfile_FirstWarningSuppressed_SurvivingWarningExplainsRemediation(bool malformed)
+    {
+        using var repository = new LockfileRepository();
+        if (malformed)
+        {
+            repository.WriteLockfileText("version: 'v0.0.3'\nunknown: []\n");
+        }
+
+        const string Yaml = """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  # seiton: disable-next-line unpinned-uses
+                  - uses: actions/checkout@v7.0.1
+                  - uses: actions/cache@v6.1.0
+            """;
+
+        var diagnostics = repository.Lint(".github/workflows/ci.yml", Yaml);
+
+        await Assert.That(diagnostics.Length).IsEqualTo(1);
+        await Assert.That(diagnostics[0].Message).Contains("actions/cache");
+        if (malformed)
+        {
+            await Assert.That(diagnostics[0].Help ?? "").Contains("unknown field 'unknown'");
+            await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostics[0], out _)).IsFalse();
+        }
+        else
+        {
+            await Assert.That(PinDiagnosticMetadata.TryGetLockfileWorkflow(diagnostics[0], out _)).IsTrue();
         }
     }
 

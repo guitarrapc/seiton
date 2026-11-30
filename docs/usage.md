@@ -134,7 +134,7 @@ Use `--enable-pin-network` to allow network requests for resolving action SHA pi
 seiton --fix --enable-pin-network --enable-image-network
 ```
 
-Workflows that are listed in `.github/workflows/actions.lock` are not SHA-pinned. `--fix` names the `gh actions-lock` command to run instead. See [rules.md#unpinned-uses](rules.md#unpinned-uses).
+For step action refs in workflows listed in `.github/workflows/actions.lock`, `--fix` suggests `gh actions-lock` when the lockfile needs an entry. Reusable workflow calls remain eligible for SHA pinning. See [rules.md#unpinned-uses](rules.md#unpinned-uses).
 
 After fixes are applied, a summary is printed to stderr showing per-file fix counts and remaining issues:
 

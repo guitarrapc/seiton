@@ -42,7 +42,7 @@ public static class PinDiagnosticMetadata
         {
             [UsesRefKey] = usesRef,
             [LockfileWorkflowKey] = workflowPath,
-        };
+        }.AsReadOnly();
 
     /// <summary>Extracts the <c>lockfile-workflow</c> value from a diagnostic's metadata. The value may be empty.</summary>
     public static bool TryGetLockfileWorkflow(in Diagnostic diagnostic, out string workflowPath)

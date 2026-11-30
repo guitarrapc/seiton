@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using System.Diagnostics;
 using Seiton.Cli;
 using Seiton.Commands;
 using Seiton.Output;
@@ -7,6 +8,51 @@ namespace Seiton.Tests;
 
 public sealed class CheckCommandTests
 {
+    [Test]
+    public async Task Check_AbsoluteStdinFilename_DoesNotUseRepositoryLockfile()
+    {
+        const string Yaml = """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v7.0.1
+            """;
+        var root = Path.Combine(Path.GetTempPath(), "seiton-stdin-" + Guid.NewGuid().ToString("N"));
+        var workflows = Directory.CreateDirectory(Path.Combine(root, ".github", "workflows"));
+        try
+        {
+            var path = Path.Combine(workflows.FullName, "ci.yml");
+            File.WriteAllText(path, Yaml);
+            File.WriteAllText(Path.Combine(workflows.FullName, "actions.lock"), "version: 'v0.0.3'\nworkflows:\n  .github/workflows/ci.yml: []\n");
+            var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+            {
+                WorkingDirectory = root,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                ArgumentList = { typeof(CheckCommand).Assembly.Location, "check", "--stdin-filename", path, "--format", "json", "-" },
+            };
+            using var process = Process.Start(startInfo)!;
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            await process.StandardInput.WriteAsync(Yaml);
+            process.StandardInput.Close();
+            await process.WaitForExitAsync();
+
+            await Assert.That(process.ExitCode).IsEqualTo(ExitCode.LintIssuesFound).Because(await stderr);
+            var output = await stdout;
+            await Assert.That(output).Contains("unpinned-uses");
+            await Assert.That(output).DoesNotContain("actions.lock");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Test]
     [NotInParallel("Console")]
     public async Task Check_GitHubActionsOneline_EmitsGroupedOutputAndDoesNotReturnInvalidOptions()

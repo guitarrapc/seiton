@@ -5,9 +5,8 @@ using VYaml.Parser;
 namespace Seiton.Core.Linting.Lockfile;
 
 /// <summary>
-/// Parses the workflow dependency lockfile. The accepted shape follows the authoritative definition in
-/// <c>github/actions-lockfile</c> (schema v0.0.2 and v0.0.3): a lockfile that GitHub would reject must not
-/// relax any rule, so every deviation is an error and no partial result is returned.
+/// Parses the v0.0.2 and v0.0.3 lockfile fields used by linting. A structural validation error
+/// rejects the whole file so linting never uses a partial result.
 /// </summary>
 internal static class ActionsLockfileParser
 {

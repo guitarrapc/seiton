@@ -650,7 +650,28 @@ public sealed class WriteSummaryTests
     }
 
     private static Diagnostic LockfileDiagnostic(IReadOnlyDictionary<string, string> metadata)
-        => new(DiagnosticSeverity.Warning, "msg", new TextRange(0, 1, 1, 1, 1, 2), RuleId: "unpinned-uses", Metadata: metadata);
+        => new(DiagnosticSeverity.Warning, "msg", new TextRange(0, 1, 1, 1, 1, 2), RuleId: "unpinned-uses", FilePath: Path.GetFullPath(".github/workflows/ci.yml"), Metadata: metadata);
+
+    [Test]
+    public async Task WriteLockfileHint_WorkflowsInDifferentRepositories_KeepsTargetsSeparate()
+    {
+        var first = Path.GetFullPath("first-checkout");
+        var second = Path.GetFullPath("second-checkout");
+        const string Workflow = ".github/workflows/ci.yml";
+        var diagnostics = new List<Diagnostic>
+        {
+            LockfileDiagnostic(PinDiagnosticMetadata.ForUsesRefAndLockfile("actions/checkout@v7", "")) with { FilePath = Path.Combine(first, Workflow) },
+            LockfileDiagnostic(PinDiagnosticMetadata.ForLockfile(Workflow)) with { FilePath = Path.Combine(second, Workflow) },
+        };
+
+        using var writer = new StringWriter();
+        CheckCommand.WriteLockfileHint(writer, diagnostics, enablePinNetwork: false);
+        var hints = writer.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+
+        await Assert.That(hints.Length).IsEqualTo(2);
+        await Assert.That(hints[0]).Contains("'gh actions-lock'").And.Contains(first);
+        await Assert.That(hints[1]).Contains($"'gh actions-lock {Workflow}'").And.Contains(second);
+    }
 
     [Test]
     public async Task WriteNetworkFixHint_UnpinnedImageWithoutNetwork_ShowsHint()

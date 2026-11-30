@@ -54,9 +54,9 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 
 **Implemented** (`Seiton_Linter_spec.md` §4.5.4). What differs from the plan below:
 
-- The authoritative format is `github/actions-lockfile` (JSON Schema and Go parser), not `gh-actions-lock`. Its validation rules are followed, so a lockfile that GitHub would reject relaxes nothing. Of 150 lockfiles found by code search, 149 are accepted. The other one is v0.0.1, the preview format.
+- The format comes from the JSON schemas in `github/actions-lockfile`. Seiton validates the lockfile fields locally. See the linter spec §4.5.4 for checks delegated to `gh actions-lock --verify` and GitHub. Of 150 lockfiles found by code search, 149 are accepted. The other one is v0.0.1, the preview format.
 - Pin remediation is also withheld when the lockfile cannot be used, because it is then unknown whether the workflow is onboarded.
-- The reason for an unusable lockfile is in the help of the first report, not in a CLI notice.
+- Each affected step warning gives the reason for an unusable lockfile so it stays visible after suppression. The first warning also suggests `gh actions-lock --verify`.
 - Owner's decisions: migration is suggested as a hint only (no new rule), and `--fix` names the `gh actions-lock` command and does not run it.
 - With a lockfile present, the suggested command names the workflow. The command without arguments onboards every workflow, which is wrong for a repository that adopts lockfiles gradually.
 

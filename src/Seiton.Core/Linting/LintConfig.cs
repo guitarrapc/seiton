@@ -23,6 +23,9 @@ public sealed class LintConfig
     /// <summary>Gets the file path of the document being linted.</summary>
     public string? FilePath { get; set; }
 
+    /// <summary>Whether to read the repository's workflow lockfile. Disable for in-memory input with a diagnostic path.</summary>
+    public bool ReadWorkflowLockfile { get; set; } = true;
+
     /// <summary>Gets the path to the seiton configuration file when loaded from disk.</summary>
     public string? ConfigFilePath { get; init; }
 
@@ -230,9 +233,9 @@ public sealed class LintConfig
         {
             _workflowLockResolved = true;
 
-            // A path that is not on disk (stdin, Playground) has no lockfile, and
             // GitHub Enterprise Server does not support lockfiles.
-            if (FilePath is not null
+            if (ReadWorkflowLockfile
+                && FilePath is not null
                 && Path.IsPathFullyQualified(FilePath)
                 && string.IsNullOrEmpty(Network.GitHub.GhesApiUrl)
                 && GetRepositoryRoot() is { } repositoryRoot)

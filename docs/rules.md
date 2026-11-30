@@ -2911,7 +2911,7 @@ The lockfile does not cover reusable workflow calls (`jobs.<job_id>.uses`), comp
 - When the same unpinned action appears in multiple steps or jobs, `--fix --enable-pin-network` pins each occurrence independently.
 - If fix edits from different rules overlap, Seiton applies non-conflicting fixes first and retries remaining fixes on the updated file. If a fix still cannot be applied, the command reports conflicting `rule-id` values and stops on that file.
 - Verify resolved SHAs match the intended release line and policy before merge.
-- A workflow in the lockfile is never SHA-pinned by Seiton: a SHA needs a lockfile entry of its own, so the run would fail.
+- In an onboarded workflow, Seiton leaves step action refs as written because replacing a ref with a SHA would require a new lockfile entry. Reusable workflow calls remain eligible for SHA pinning.
 - Keep exceptions explicit via `ignore-actions` so mutable-ref usage remains auditable.
 
 **Configuration:**
