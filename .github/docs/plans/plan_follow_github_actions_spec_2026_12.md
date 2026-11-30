@@ -6,7 +6,7 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-Not started. No code, data, or documentation other than this file has changed.
+F1 (offline rules) is implemented on branch `lock`. The other findings are not started.
 
 | Item | Value |
 |---|---|
@@ -14,7 +14,7 @@ Not started. No code, data, or documentation other than this file has changed.
 | Base commit | `24f5984` (`main`) |
 | Latest release | 1.8.0 |
 | Findings | 14 (6 high, 5 medium, 3 low) |
-| Decisions open | 10 (§5). D1, D2, and D5 need the owner's decision before their step starts. |
+| Decisions open | 9 (§5). D2 and D5 need the owner's decision before their step starts. D1 is decided. |
 
 ## 1. How the gaps were found
 
@@ -51,6 +51,16 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 **Upstream.** `.github/workflows/actions.lock` records the commit for each action an onboarded workflow uses. GitHub runs the recorded commit and states that SHA pinning in the workflow file is no longer necessary for such workflows. GitHub code search returned about 4,780 files on 2026-12-01, among them `python/cpython` and `home-assistant/core`.
 
 **Seiton today.** With a lockfile that covers `actions/checkout@v7.0.1`, `unpinned-uses` still warns, and `--fix --enable-pin-network --dry-run` rewrites the reference to a SHA. The `gh actions-lock` troubleshooting guide says that a SHA-pinned `uses:` needs an entry keyed by that SHA and that an entry for the matching tag does not cover it. Applying the fix therefore makes the workflow disagree with its lockfile.
+
+**Implemented** (`Seiton_Linter_spec.md` §4.5.4). What differs from the plan below:
+
+- The authoritative format is `github/actions-lockfile` (JSON Schema and Go parser), not `gh-actions-lock`. Its validation rules are followed, so a lockfile that GitHub would reject relaxes nothing. Of 150 lockfiles found by code search, 149 are accepted. The other one is v0.0.1, the preview format.
+- Pin remediation is also withheld when the lockfile cannot be used, because it is then unknown whether the workflow is onboarded.
+- The reason for an unusable lockfile is in the help of the first report, not in a CLI notice.
+- Owner's decisions: migration is suggested as a hint only (no new rule), and `--fix` names the `gh actions-lock` command and does not run it.
+- With a lockfile present, the suggested command names the workflow. The command without arguments onboards every workflow, which is wrong for a repository that adopts lockfiles gradually.
+
+`unpinned-uses` reports before and after on repositories with a lockfile: `python/cpython` 72 → 0, `home-assistant/core` 136 → 0, `icsharpcode/ILSpy` 48 → 0, `coollabsio/coolify` 34 → 0, `nats-io/nats-server` 65 → 1, `github/gh-actions-lock` 11 → 0, `github/actions-lockfile` 5 → 0. The remaining one is a reusable workflow call, which the lockfile does not cover.
 
 **Lockfile contract** (read from `gh-actions-lock` and five public lockfiles, all `version: 'v0.0.3'`):
 
@@ -256,7 +266,7 @@ Each row is one pull request. Every step is independent of the others except whe
 
 | ID | Question | Recommendation | Owner decision needed |
 |---|---|---|---|
-| D1 | May `unpinned-uses` accept a step covered by the lockfile? This relaxes a rule. | Yes, only for steps of onboarded workflows, under the conditions in §3.1. Isolate it in its own commit. | Yes |
+| D1 | May `unpinned-uses` accept a step covered by the lockfile? This relaxes a rule. | Yes, only for steps of onboarded workflows, under the conditions in §3.1. | **Decided 2026-12-01: yes** |
 | D2 | Severity for node20 actions? | Warning. GitHub runs them on Node 24, so an error would overstate it and would newly fail every workflow on `checkout@v4`. Keep node12 and node16 as errors with a corrected message. | Yes |
 | D3 | Severity for a local action with `runs.using: node20`? | Warning, the same as D2. | With D2 |
 | D4 | Follow the docs in full for low-trust triggers, or only events an outsider can trigger? | In full. The 2026-06-26 announcement limits it to events that outsiders can trigger, but the current reference does not. A save on any of these events is refused, so the step warning is correct for all of them. | No |

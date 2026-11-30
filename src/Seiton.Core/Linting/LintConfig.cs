@@ -1,4 +1,5 @@
-﻿using Seiton.Core.Linting.PinRemediation;
+﻿using Seiton.Core.Linting.Lockfile;
+using Seiton.Core.Linting.PinRemediation;
 using Seiton.Core.Parsing;
 using System.Runtime.CompilerServices;
 
@@ -38,6 +39,9 @@ public sealed class LintConfig
     private int[]? _lineStarts;
     private string? _repositoryRoot;
     private bool _repositoryRootResolved;
+    private ActionsLockfileStore? _lockfileStore;
+    private WorkflowLock _workflowLock;
+    private bool _workflowLockResolved;
     private long _sourceContentHash;
 
     /// <summary>
@@ -188,6 +192,8 @@ public sealed class LintConfig
         FilePath = filePath;
         _repositoryRoot = null;
         _repositoryRootResolved = false;
+        _workflowLock = default;
+        _workflowLockResolved = false;
         ExpressionArtifacts = expressionArtifacts;
         _rules = rules;
         _fix = fix ?? DefaultFix;
@@ -212,6 +218,30 @@ public sealed class LintConfig
         }
 
         return _repositoryRoot;
+    }
+
+    /// <summary>
+    /// Gets what the workflow dependency lockfile says about the linted workflow.
+    /// Resolved on first use, because most runs have no reference that needs it.
+    /// </summary>
+    internal WorkflowLock GetWorkflowLock()
+    {
+        if (!_workflowLockResolved)
+        {
+            _workflowLockResolved = true;
+
+            // A path that is not on disk (stdin, Playground) has no lockfile, and
+            // GitHub Enterprise Server does not support lockfiles.
+            if (FilePath is not null
+                && Path.IsPathFullyQualified(FilePath)
+                && string.IsNullOrEmpty(Network.GitHub.GhesApiUrl)
+                && GetRepositoryRoot() is { } repositoryRoot)
+            {
+                _workflowLock = WorkflowLock.Resolve(FilePath, repositoryRoot, _lockfileStore ??= new ActionsLockfileStore());
+            }
+        }
+
+        return _workflowLock;
     }
 
     /// <summary>Looks up the rule configuration for the specified <paramref name="ruleId"/>.</summary>

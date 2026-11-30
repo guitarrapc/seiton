@@ -1,5 +1,6 @@
 ﻿using Seiton.Commands;
 using Seiton.Config;
+using Seiton.Core.Linting.PinRemediation;
 using Seiton.Core.Parsing;
 using Seiton.Output;
 
@@ -582,7 +583,7 @@ public sealed class WriteSummaryTests
     {
         var diagnostics = new List<Diagnostic>
         {
-            new(DiagnosticSeverity.Warning, "msg", new TextRange(0, 1, 1, 1, 1, 2), RuleId: "unpinned-uses"),
+            new(DiagnosticSeverity.Warning, "msg", new TextRange(0, 1, 1, 1, 1, 2), RuleId: "unpinned-uses", Metadata: PinDiagnosticMetadata.ForUsesRef("actions/checkout@v7")),
         };
 
         using var sw = new StringWriter();
@@ -591,6 +592,65 @@ public sealed class WriteSummaryTests
 
         await Assert.That(output).Contains("--enable-pin-network");
     }
+
+    [Test]
+    public async Task WriteNetworkFixHint_UnpinnedUsesThatPinningCannotFix_NoHint()
+    {
+        // A step of a workflow that is onboarded to actions.lock carries no pin metadata.
+        var diagnostics = new List<Diagnostic>
+        {
+            new(DiagnosticSeverity.Warning, "msg", new TextRange(0, 1, 1, 1, 1, 2), RuleId: "unpinned-uses"),
+        };
+
+        using var sw = new StringWriter();
+        CheckCommand.WriteNetworkFixHint(sw, diagnostics, enablePinNetwork: false, enableImageNetwork: false);
+        var output = sw.ToString();
+
+        await Assert.That(output).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task WriteLockfileHint_NamesCommandForWorkflows()
+    {
+        const string Install = "gh extension install github/gh-actions-lock";
+        static Diagnostic WithUses(string workflow) => LockfileDiagnostic(PinDiagnosticMetadata.ForUsesRefAndLockfile("actions/checkout@v7", workflow));
+        static Diagnostic WithoutUses(string workflow) => LockfileDiagnostic(PinDiagnosticMetadata.ForLockfile(workflow));
+
+        var cases = new (string Name, Diagnostic[] Diagnostics, bool PinNetwork, string? Command)[]
+        {
+            ("no diagnostics", [], false, null),
+            ("no lockfile metadata", [LockfileDiagnostic(PinDiagnosticMetadata.ForUsesRef("actions/checkout@v7"))], false, null),
+            ("no lockfile yet", [WithUses("")], false, "'gh actions-lock'"),
+            ("not onboarded", [WithUses(".github/workflows/a.yml")], false, "'gh actions-lock .github/workflows/a.yml'"),
+            ("onboarded, step not covered", [WithoutUses(".github/workflows/a.yml")], false, "'gh actions-lock .github/workflows/a.yml'"),
+            ("several workflows", [WithUses(".github/workflows/b.yml"), WithoutUses(".github/workflows/a.yml"), WithUses(".github/workflows/b.yml")], false, "'gh actions-lock .github/workflows/b.yml .github/workflows/a.yml'"),
+            ("pinning was chosen, no lockfile yet", [WithUses("")], true, null),
+            ("pinning was chosen, not onboarded", [WithUses(".github/workflows/a.yml")], true, null),
+            ("pinning was chosen, onboarded", [WithUses(".github/workflows/b.yml"), WithoutUses(".github/workflows/a.yml")], true, "'gh actions-lock .github/workflows/a.yml'"),
+        };
+
+        foreach (var (name, diagnostics, pinNetwork, command) in cases)
+        {
+            using var sw = new StringWriter();
+            CheckCommand.WriteLockfileHint(sw, [.. diagnostics], pinNetwork);
+            var output = sw.ToString();
+
+            if (command is null)
+            {
+                await Assert.That(output).IsEqualTo("").Because(name);
+                continue;
+            }
+
+            // "or" only next to the pinning hint, which is the alternative.
+            var canPin = diagnostics.Any(static d => PinDiagnosticMetadata.TryGetUsesRef(d, out _));
+            await Assert.That(output).StartsWith(canPin && !pinNetwork ? "hint: or run " : "hint: run ").Because(name);
+            await Assert.That(output).Contains(command).Because(name);
+            await Assert.That(output).Contains(Install).Because(name);
+        }
+    }
+
+    private static Diagnostic LockfileDiagnostic(IReadOnlyDictionary<string, string> metadata)
+        => new(DiagnosticSeverity.Warning, "msg", new TextRange(0, 1, 1, 1, 1, 2), RuleId: "unpinned-uses", Metadata: metadata);
 
     [Test]
     public async Task WriteNetworkFixHint_UnpinnedImageWithoutNetwork_ShowsHint()

@@ -10,6 +10,8 @@ public static class PinDiagnosticMetadata
 
     public const string ImageRefKey = "image-ref";
 
+    public const string LockfileWorkflowKey = "lockfile-workflow";
+
     /// <summary>
     /// Dedupes metadata objects for repeated identical refs (common in workflows). Thread-safe; unbounded per process.
     /// </summary>
@@ -26,6 +28,34 @@ public static class PinDiagnosticMetadata
     /// <summary>Creates or retrieves a cached metadata dictionary for the given image reference string.</summary>
     public static IReadOnlyDictionary<string, string> ForImageRef(string imageRef) =>
         ImageRefCache.GetOrAdd(imageRef, static ir => new SingleEntryReadOnlyDictionary(ImageRefKey, ir));
+
+    /// <summary>
+    /// Creates metadata for a reference that only the workflow dependency lockfile can fix.
+    /// <paramref name="workflowPath"/> is the workflow to lock, or empty when the repository has no lockfile.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string> ForLockfile(string workflowPath) =>
+        new SingleEntryReadOnlyDictionary(LockfileWorkflowKey, workflowPath);
+
+    /// <summary>Creates metadata for a reference that either pinning or the workflow dependency lockfile can fix.</summary>
+    public static IReadOnlyDictionary<string, string> ForUsesRefAndLockfile(string usesRef, string workflowPath) =>
+        new Dictionary<string, string>(2, StringComparer.Ordinal)
+        {
+            [UsesRefKey] = usesRef,
+            [LockfileWorkflowKey] = workflowPath,
+        };
+
+    /// <summary>Extracts the <c>lockfile-workflow</c> value from a diagnostic's metadata. The value may be empty.</summary>
+    public static bool TryGetLockfileWorkflow(in Diagnostic diagnostic, out string workflowPath)
+    {
+        if (diagnostic.Metadata is not null && diagnostic.Metadata.TryGetValue(LockfileWorkflowKey, out var value))
+        {
+            workflowPath = value;
+            return true;
+        }
+
+        workflowPath = string.Empty;
+        return false;
+    }
 
     /// <summary>Extracts the <c>uses-ref</c> value from a diagnostic's metadata.</summary>
     public static bool TryGetUsesRef(in Diagnostic diagnostic, out string usesRef) =>

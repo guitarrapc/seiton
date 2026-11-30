@@ -288,7 +288,7 @@ The current default rule scope in C# is:
 | `deprecated-permissions` | Retired-scope notes come from `PermissionScopes.GetDeprecationNote` (generated from `data/sources/permissions/github/permissions.json`); lookup is UTF-8 span based so active scopes materialize no strings. |
 | `popular-action-inputs` | Catalog-driven via `PopularActions` generated code. Edit-distance uses `EditDistance` helper. |
 | `outdated-action-runner` | Reads `GetRunsUsing()` from `PopularActions` generated catalog. |
-| `unpinned-uses` | Local action existence checks use `ActionRefHelpers.ResolveLocalReferenceBaseDirectory` / `NormalizeFullPath`; on GitHub.com valid `$/` resolves from the repository root and is excluded from remote pinning checks. Invalid containment and configured-GHES cases receive explicit diagnostics. |
+| `unpinned-uses` | Local action existence checks use `ActionRefHelpers.ResolveLocalReferenceBaseDirectory` / `NormalizeFullPath`; on GitHub.com valid `$/` resolves from the repository root and is excluded from remote pinning checks. Invalid containment and configured-GHES cases receive explicit diagnostics. Lockfile state comes from `LintConfig.GetWorkflowLock()`, resolved only when a step is not SHA-pinned. `ActionsLockfileStore` is the only file access; each `LintEngine` keeps one parsed lockfile per repository root and reads it again when its size or last write time changes. A covered step allocates nothing. |
 | `unpinned-image` | — |
 | `dangerous-triggers` | — |
 | `job-permissions-required` | Auto-fix uses `supplemental-required-permissions.json`. |

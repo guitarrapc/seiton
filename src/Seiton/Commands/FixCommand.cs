@@ -491,7 +491,10 @@ internal static class FixCommand
 
             // Hint about network flags when unfixed pin diagnostics remain
             if (allDiagnostics.Count > 0)
+            {
                 CheckCommand.WriteNetworkFixHint(errorWriter, allDiagnostics, effectivePinNetwork, effectiveImageNetwork);
+                CheckCommand.WriteLockfileHint(errorWriter, allDiagnostics, effectivePinNetwork);
+            }
 
             if (check && fixableRemainingCount > 0)
                 return ExitCode.LintIssuesFound;
@@ -1148,11 +1151,17 @@ internal static class FixCommand
     {
         for (var i = 0; i < diagnostics.Count; i++)
         {
-            var ruleId = diagnostics[i].RuleId;
-            if (ruleId is "unpinned-uses" or "unpinned-image")
+            var diagnostic = diagnostics[i];
+            if (diagnostic.Fix is not null)
             {
-                if (diagnostics[i].Fix is null)
-                    return true;
+                continue;
+            }
+
+            // Without a uses-ref there is nothing to resolve (for example an onboarded workflow).
+            if (diagnostic.RuleId == "unpinned-image"
+                || (diagnostic.RuleId == "unpinned-uses" && PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)))
+            {
+                return true;
             }
         }
 

@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using Seiton.Cli;
 using Seiton.Config;
 using Seiton.Core.Linting;
+using Seiton.Core.Linting.Lockfile;
 using Seiton.Core.Linting.PinRemediation;
 using Seiton.Core.Parsing;
 using Seiton.Output;
@@ -801,7 +802,7 @@ internal static class CheckCommand
             var diagnostic = diagnostics[i];
             var ruleId = diagnostic.RuleId;
             if (ruleId is null) continue;
-            if (!enablePinNetwork && ruleId == "unpinned-uses") needsPin = true;
+            if (!enablePinNetwork && ruleId == "unpinned-uses" && PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)) needsPin = true;
             if (!enableImageNetwork && ruleId == "unpinned-image") needsImage = true;
 
             if (needsPin && needsImage) break;
@@ -813,6 +814,43 @@ internal static class CheckCommand
             writer.WriteLine("hint: re-run with --enable-pin-network to auto-fix action pinning");
         else if (needsImage)
             writer.WriteLine("hint: re-run with --enable-image-network to auto-fix image pinning");
+    }
+
+    /// <summary>
+    /// Names the command that locks the remaining actions. Seiton does not write the lockfile: it is generated
+    /// by <c>gh actions-lock</c> only. When pinning was chosen, only steps that pinning cannot fix are named.
+    /// </summary>
+    internal static void WriteLockfileHint(TextWriter writer, List<Diagnostic> diagnostics, bool enablePinNetwork)
+    {
+        List<string>? targets = null;
+        var hasPinAlternative = false;
+        for (var i = 0; i < diagnostics.Count; i++)
+        {
+            var diagnostic = diagnostics[i];
+            if (!PinDiagnosticMetadata.TryGetLockfileWorkflow(diagnostic, out var target))
+            {
+                continue;
+            }
+
+            var canPin = PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _);
+            if (enablePinNetwork && canPin)
+            {
+                continue;
+            }
+
+            hasPinAlternative |= canPin;
+            targets ??= [];
+            if (!targets.Contains(target))
+            {
+                targets.Add(target);
+            }
+        }
+
+        if (targets is not null)
+        {
+            var lead = hasPinAlternative ? "or run" : "run";
+            writer.WriteLine($"hint: {lead} '{LockfileCommand.Build(targets)}' to lock actions in .github/workflows/actions.lock (install: gh extension install github/gh-actions-lock)");
+        }
     }
 
     internal static bool HasActionableDiagnostics(List<Diagnostic> diagnostics)

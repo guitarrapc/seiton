@@ -173,7 +173,7 @@ Column definitions:
 | `deprecated-permissions` | ✓ | — | Warn when `permissions` declares a scope GitHub has retired. Retired scopes stay valid for `permissions` because GitHub Actions still accepts them; this rule prompts their removal. |
 | `popular-action-inputs` | ✓ | — | Validate known action input names against popular-action metadata. Suggest near-matches via edit distance. |
 | `outdated-action-runner` | ✓ | — | Error when a popular action's `runs.using` runtime is deprecated (catalog-driven, checks against maintained deprecated-runtime set). |
-| `unpinned-uses` | ✓ | — | Warn when remote `uses:` is not pinned to a full commit SHA; on GitHub.com accept `$/` self-repository references as implicitly bound to the running commit and validate local action resolvability. Reject `$/` for GHES targets and diagnose invalid repository-escaping paths. |
+| `unpinned-uses` | ✓ | — | Warn when remote `uses:` is not pinned to a full commit SHA; on GitHub.com accept `$/` self-repository references as implicitly bound to the running commit and validate local action resolvability. Reject `$/` for GHES targets and diagnose invalid repository-escaping paths. Accept a step that the workflow dependency lockfile covers (§4.5.4). |
 | `unpinned-image` | ✓ | — | Warn when docker image references are not pinned by digest (`@sha256:<64-hex>`). |
 | `dangerous-triggers` | ✓ | — | Warn when dangerous trigger events are used (built-in set plus additive config). |
 | `job-permissions-required` | ✓ | — | Warn when a job omits explicit `permissions`. Auto-fix infers minimum scopes from known popular actions. Deliberately applies to reusable-workflow call jobs too: the caller-side `permissions` caps the callee's token, so callers declare scopes matched to the callee (strict `{}` default when unknown). |
@@ -282,6 +282,36 @@ Auto-fix:
 Limits that remain are listed in parser spec §2.6 ("Still open"). The shell context that the direct-reference rules read is also taken from the decoded value (§5.8.13).
 
 ---
+
+#### 4.5.4 Workflow Dependency Lockfile
+
+**Design decision**: `unpinned-uses` accepts a step that GitHub runs at a commit recorded in `.github/workflows/actions.lock`. GitHub states that SHA pinning in the workflow file is no longer necessary for such workflows, and the lockfile also covers transitive actions, which a SHA in the workflow does not.
+
+A step is **covered** when all of these hold:
+
+- The file is directly in `.github/workflows/` of its repository, and the lockfile is at `.github/workflows/actions.lock` of the same repository. Repository root discovery is that of §4.5.2.
+- The lockfile lists the workflow under its repository-relative path (case-sensitive). Such a workflow is **onboarded**.
+- The workflow lists `owner/repo@ref` of the step, and `dependencies` has an entry for that key. The sub-action path is not part of the key: `github/codeql-action/init@v4` is looked up as `github/codeql-action@v4`. Owner and repository ignore case. The ref is compared as written, except that a full commit SHA ignores case.
+
+Not covered: reusable workflow calls, composite action metadata, local actions, and container images. GitHub does not lock them.
+
+| State of the workflow | `unpinned-uses` for a step that is not SHA-pinned | SHA pin remediation (§12) |
+|---|---|---|
+| Onboarded, step covered | Not reported (info in verbose mode) | — |
+| Onboarded, step not covered | Reported, and the message names the missing entry | Not offered |
+| Lockfile cannot be used | Reported, and the help gives the reason | Not offered |
+| Not onboarded, or no lockfile | Reported; the help also names the command that locks the workflow | Offered |
+| GitHub Enterprise Server, or a file that is not on disk | Reported | Offered |
+
+Pin remediation is withheld because GitHub looks an action up in the lockfile by the ref as written. A commit SHA needs an entry keyed by that SHA, so replacing a locked tag with its SHA makes the run fail. When the lockfile cannot be used, it is unknown whether the workflow is onboarded, so the workflow is left unchanged as well.
+
+**Accepted lockfiles.** The shape follows the authoritative definition in `github/actions-lockfile`, schema v0.0.2 and v0.0.3. Any deviation makes the whole lockfile unusable: unknown or duplicate keys, a missing required field, an invalid commit digest or ID, a `ref` that disagrees with its key, a `commit` that disagrees with a full-SHA key, an unsafe workflow path, more than 1 MiB, or a path through a symbolic link or another reparse point. A partial result is never used, because an entry that GitHub would reject must not relax a rule. v0.0.1 (a preview format) and newer versions are unusable and name their version. A dependency with a `hostname` other than `github.com` does not cover a step.
+
+Not verified: that the commit exists, that it is reachable from its ref, the recorded owner and repository IDs, and that the dependency graph has no cycle. `gh actions-lock --verify` and GitHub check these.
+
+**Suggested command.** Seiton never writes the lockfile and never runs `gh actions-lock`. The lockfile is defined as generated by that tool only, and the format is still before v1.0.0. The suggestion is emitted once per workflow. It is `gh actions-lock` when the repository has no lockfile. Otherwise it names the workflow, because the command without arguments onboards every workflow and a repository may adopt lockfiles gradually. A workflow path with characters that a shell could interpret is replaced by `<workflow-path>`, because the command is meant to be copied.
+
+**Known limits.** Any configured `network.github.ghes-api-url` is treated as GitHub Enterprise Server, so GitHub Enterprise Cloud with data residency gets no relaxation. The online rules (`online` in §4.4) still evaluate the ref as written, not the locked commit.
 
 ## 5. Lint Configuration Contract
 
@@ -433,7 +463,7 @@ The following table defines the normative default severity for each rule. Implem
 | `deprecated-permissions` | warning | |
 | `popular-action-inputs` | warning | |
 | `outdated-action-runner` | error | |
-| `unpinned-uses` | mixed | error (invalid Docker ref format), warning (unpinned SHA), info (ignored-action verbose) |
+| `unpinned-uses` | mixed | error (invalid Docker ref format), warning (unpinned SHA), info (ignored-action and locked-action verbose) |
 | `unpinned-image` | warning | |
 | `dangerous-triggers` | warning | |
 | `job-permissions-required` | warning | |
@@ -1503,7 +1533,7 @@ Glob patterns for images and tags to skip during digest resolution.
 
 #### 12.5.1 Actions SHA Fix Format
 
-An `unpinned-uses` diagnostic fix replaces the `@ref` portion of the `uses:` value:
+An `unpinned-uses` diagnostic fix replaces the `@ref` portion of the `uses:` value. No fix is produced for a workflow that the lockfile manages (§4.5.4):
 
 - Before: `uses: actions/checkout@v6`
 - After: `uses: actions/checkout@<sha40> # v6.0.2`

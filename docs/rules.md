@@ -2869,6 +2869,8 @@ Warns when `uses:` references are not pinned to a full 40-character commit SHA. 
 
 On GitHub.com, valid self-repository references beginning with `$/` are bound by GitHub to the running workflow or action commit, so they do not require an `@ref` and are not reported as unpinned. They are unavailable on GitHub Enterprise Server. Repository-escaping or link-traversing local paths are diagnosed as invalid.
 
+A step that the [workflow dependency lockfile](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles) (`.github/workflows/actions.lock`) covers is not reported: GitHub runs the commit that the lockfile records.
+
 **Why:** Mutable refs weaken supply-chain integrity because the referenced code can change without any workflow diff.
 
 **Example trigger:**
@@ -2886,12 +2888,30 @@ On GitHub.com, valid self-repository references beginning with `$/` are bound by
 
 Use `seiton --fix --enable-pin-network` to automatically resolve and apply SHA pins.
 
+Or keep readable refs and lock them. The lockfile also covers the actions that your actions use. Seiton does not write the lockfile; generate it with the GitHub CLI extension:
+
+```shell
+gh extension install github/gh-actions-lock
+gh actions-lock                            # all workflows
+gh actions-lock .github/workflows/ci.yml   # one workflow
+```
+
+| Workflow | Step that is not SHA-pinned | `--fix --enable-pin-network` |
+|---|---|---|
+| Listed in the lockfile, step has an entry | Not reported | — |
+| Listed in the lockfile, step has no entry | Reported. GitHub fails the run; run `gh actions-lock` again | Does not pin |
+| Lockfile invalid or of an unsupported version | Reported with the reason | Does not pin |
+| Not listed, or no lockfile | Reported | Pins |
+
+The lockfile does not cover reusable workflow calls (`jobs.<job_id>.uses`), composite actions (`action.yml`), or container images. Pin those by SHA or digest. GitHub Enterprise Server does not support lockfiles, so the lockfile is ignored when `network.github.ghes-api-url` is set.
+
 **When fixing:**
 
 - Network remediation requires connectivity/API quota and is more reliable with `GITHUB_TOKEN` set.
 - When the same unpinned action appears in multiple steps or jobs, `--fix --enable-pin-network` pins each occurrence independently.
 - If fix edits from different rules overlap, Seiton applies non-conflicting fixes first and retries remaining fixes on the updated file. If a fix still cannot be applied, the command reports conflicting `rule-id` values and stops on that file.
 - Verify resolved SHAs match the intended release line and policy before merge.
+- A workflow in the lockfile is never SHA-pinned by Seiton: a SHA needs a lockfile entry of its own, so the run would fail.
 - Keep exceptions explicit via `ignore-actions` so mutable-ref usage remains auditable.
 
 **Configuration:**

@@ -664,7 +664,14 @@ When no `--min-severity` is explicitly set, errors are zero, and warnings are no
 hint: use --min-severity error to treat warnings as non-blocking in CI
 ```
 
-In `--fix` mode, when network-assisted flags are not enabled but relevant diagnostics exist (`unpinned-uses` or `unpinned-image`), a hint is emitted suggesting the appropriate `--enable-pin-network` / `--enable-image-network` flags.
+In `--fix` mode, when network-assisted flags are not enabled but relevant diagnostics exist (`unpinned-uses` or `unpinned-image`), a hint is emitted suggesting the appropriate `--enable-pin-network` / `--enable-image-network` flags. An `unpinned-uses` diagnostic that pinning cannot fix (`Seiton_Linter_spec.md` §4.5.4) does not cause the hint.
+
+In `--fix` mode, when an `unpinned-uses` diagnostic can be fixed by the workflow dependency lockfile, a second hint names the `gh actions-lock` command and how to install it. Workflows are named in the order they were reported. With `--enable-pin-network`, only workflows that pinning cannot fix are named. Seiton does not run the command.
+
+```
+hint: re-run with --enable-pin-network to auto-fix action pinning
+hint: or run 'gh actions-lock .github/workflows/ci.yml' to lock actions in .github/workflows/actions.lock (install: gh extension install github/gh-actions-lock)
+```
 
 In `--fix` mode (not `--dry-run`, not `--check`), when at least one fix is applied, a fix summary is emitted to stderr before the remaining diagnostic summary:
 
