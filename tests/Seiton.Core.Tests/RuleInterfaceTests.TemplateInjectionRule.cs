@@ -180,6 +180,122 @@ public sealed partial class RuleInterfaceTests
 
 
     [Test]
+    public async Task RuleRegression_TemplateInjectionRule_QuotedRunWithEscapes_TableDriven()
+    {
+        // A quoted `run:` whose source text has YAML escapes (`\"`, `''`) is still scanned.
+        var cases = new[]
+        {
+            new RuleCase(
+            "ng-double-quoted-run-with-escaped-quotes",
+            """
+            on: pull_request
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: "echo \"${{ github.event.pull_request.title }}\""
+            """,
+            ["\"github.event.pull_request.title\" is potentially untrusted"]),
+            new RuleCase(
+            "ng-single-quoted-run-with-doubled-quotes",
+            """
+            on: pull_request
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: 'echo ''${{ github.event.pull_request.title }}'''
+            """,
+            ["\"github.event.pull_request.title\" is potentially untrusted"]),
+            new RuleCase(
+            "ng-escape-in-earlier-step-does-not-hide-later-step",
+            """
+            on: pull_request
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - name: "say \"hi\""
+                          run: echo hi
+                        - run: echo "${{ github.event.pull_request.title }}"
+            """,
+            ["\"github.event.pull_request.title\" is potentially untrusted"]),
+            new RuleCase(
+            "ok-double-quoted-run-with-escaped-quotes-safe-expression",
+            """
+            on: pull_request
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: "echo \"${{ github.ref }}\""
+            """,
+            []),
+            new RuleCase(
+            "ok-single-quoted-run-with-doubled-quotes-safe-expression",
+            """
+            on: pull_request
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: 'echo ''${{ github.ref }}'''
+            """,
+            []),
+            new RuleCase(
+            "ok-double-quoted-run-with-escapes-no-expression",
+            """
+            on: pull_request
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: "echo \"github.event.pull_request.title\"\n"
+            """,
+            []),
+            new RuleCase(
+            "ok-untrusted-value-passed-through-env-with-escaped-run",
+            """
+            on: pull_request
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - env:
+                            TITLE: ${{ github.event.pull_request.title }}
+                          run: "echo \"$TITLE\""
+            """,
+            []),
+        };
+
+        await AssertRuleCases(new TemplateInjectionRule(), "template-injection", cases);
+    }
+
+    [Test]
+    public async Task RuleRegression_TemplateInjectionRule_QuotedRunWithEscapes_PositionPrecision()
+    {
+        var yaml = NormalizeYaml("""
+            on: pull_request
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: "echo \"${{ github.event.pull_request.title }}\""
+            """);
+        using var result = new LintEngine([new TemplateInjectionRule()]).Check(
+            System.Text.Encoding.UTF8.GetBytes(yaml), "position-test.yml");
+        var diagnostics = result.Diagnostics.Where(x => x.RuleId == "template-injection").ToArray();
+
+        await Assert.That(diagnostics).Count().IsEqualTo(1);
+
+        // The reference starts at the "g" of "github", counted in the source text with its escapes.
+        var line6 = yaml.Split('\n')[5];
+        var expectedCol = line6.IndexOf("github.event.pull_request.title", StringComparison.Ordinal) + 1;
+        await Assert.That(diagnostics[0].Location.StartLine).IsEqualTo(6);
+        await Assert.That(diagnostics[0].Location.StartColumn).IsEqualTo(expectedCol);
+    }
+
+    [Test]
     public async Task RuleRegression_TemplateInjectionRule_PerReferenceReporting_TableDriven()
     {
         var cases = new[]

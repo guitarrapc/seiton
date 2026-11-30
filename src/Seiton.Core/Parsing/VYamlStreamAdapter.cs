@@ -341,6 +341,30 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         }
 
         var utf8 = _parser.GetScalarAsUtf8();
+        var cursor = _scalarSliceCursor;
+        var slice = ResolveScalarSliceByValue(utf8);
+
+        // The search above looks for the decoded bytes. A quoted scalar written with escapes does
+        // not hold them, so the search lands on later text or on the next token. Such a scalar
+        // starts before that position, and is found by matching its source text instead.
+        if (utf8.Length > 0 && TryResolveEscapedQuotedScalar(utf8, cursor, slice.Offset, out var escapedStart, out var escapedLength))
+        {
+            _scalarSliceCursor = escapedStart + escapedLength;
+
+            // A slice can only show bytes that are in the source. When the scalar's own text
+            // holds the decoded value ("feature\\" holds `feature\`), that part is the slice.
+            // Otherwise the slice is the source text, escapes included.
+            var valueInText = _source.Span.Slice(escapedStart, escapedLength).IndexOf(utf8);
+            return valueInText >= 0
+                ? new Utf8Slice(escapedStart + valueInText, utf8.Length)
+                : new Utf8Slice(escapedStart, escapedLength);
+        }
+
+        return slice;
+    }
+
+    private Utf8Slice ResolveScalarSliceByValue(ReadOnlySpan<byte> utf8)
+    {
         if (utf8.IndexOf((byte)'\n') >= 0
             && TryResolveNormalizedSlice(utf8, out var normalizedStart, out var normalizedLength))
         {
@@ -800,14 +824,305 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
         if (_parser.TryGetScalarAsSpan(out var raw) && TryResolveRawStart(raw, out var rawStart))
         {
+            // A scalar written with escapes is quoted by definition (see GetScalarSlice).
+            if (TryResolveEscapedQuotedScalar(utf8, _scalarSliceCursor, rawStart, out _, out _))
+            {
+                return true;
+            }
+
             if (rawStart > 0)
             {
                 var c = _source.Span[rawStart - 1];
                 return c == (byte)'\'' || c == (byte)'"';
             }
+
+            return false;
+        }
+
+        return TryResolveEscapedQuotedScalar(utf8, _scalarSliceCursor, -1, out _, out _);
+    }
+
+    // Quoted scalars whose source text is not the decoded value
+
+    /// <summary>
+    /// Finds the current scalar when it is a quoted scalar whose source text differs from its
+    /// decoded bytes: a double-quoted scalar with <c>\</c> escapes, or a single-quoted scalar with
+    /// a doubled <c>''</c>. <paramref name="valueStart"/> is where the search for the decoded bytes
+    /// landed, or negative when it found nothing. On success, <paramref name="start"/> and
+    /// <paramref name="length"/> cover the text between the quotes.
+    /// </summary>
+    private bool TryResolveEscapedQuotedScalar(ReadOnlySpan<byte> decoded, int cursor, int valueStart, out int start, out int length)
+    {
+        start = 0;
+        length = 0;
+
+        // The scalar lies between the cursor and the tokenizer mark. When the decoded bytes were
+        // found after the cursor, an escaped scalar opens at or before that position: the match is
+        // then later text, or text inside the scalar itself (`''a` holds its decoded value `'a`).
+        // Its first escape then lies before the match, or in the two bytes at its start (`"\""`).
+        // A scalar that only begins with its decoded value (`"feature\\"`) is not caught here, and
+        // does not need to be: the match is already the value.
+        var source = _source.Span;
+        var last = valueStart >= cursor ? valueStart : _parser.CurrentMark.Position;
+        var quoteEnd = Math.Min(last + 1, source.Length);
+        var escapeEnd = Math.Min(last + 2, source.Length);
+
+        return cursor >= 0
+            && cursor < quoteEnd
+            && HasQuotedScalarEscape(source[cursor..escapeEnd])
+            && TryFindEscapedQuotedScalar(source, cursor, quoteEnd, decoded, out start, out length);
+    }
+
+    // Every scalar passes through this check, so it must stay cheap: one scan over the few bytes
+    // between two scalars, and more only when those bytes hold a backslash or a single quote.
+    private static bool HasQuotedScalarEscape(ReadOnlySpan<byte> text)
+    {
+        var first = text.IndexOfAny((byte)'\\', (byte)'\'');
+        if (first < 0)
+        {
+            return false;
+        }
+
+        var rest = text[first..];
+        return rest[0] == (byte)'\\' || rest.IndexOf((byte)'\\') >= 0 || rest.IndexOf("''"u8) >= 0;
+    }
+
+    private static bool TryFindEscapedQuotedScalar(ReadOnlySpan<byte> source, int from, int to, ReadOnlySpan<byte> decoded, out int start, out int length)
+    {
+        start = 0;
+        length = 0;
+
+        var pos = from;
+        while (pos < to)
+        {
+            var next = source[pos..to].IndexOfAny((byte)'"', (byte)'\'');
+            if (next < 0)
+            {
+                return false;
+            }
+
+            pos += next;
+            if (CanOpenQuotedScalar(source, pos) && TryMatchQuotedScalar(source, pos, decoded, out var closingQuote))
+            {
+                start = pos + 1;
+                length = closingQuote - start;
+                return true;
+            }
+
+            pos++;
         }
 
         return false;
+    }
+
+    // A quoted scalar starts a token: it follows white space or a flow or mapping indicator.
+    private static bool CanOpenQuotedScalar(ReadOnlySpan<byte> source, int quote)
+    {
+        if (quote == 0)
+        {
+            return true;
+        }
+
+        return source[quote - 1] is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r' or (byte)'[' or (byte)'{' or (byte)',' or (byte)':'
+            && !IsInsideYamlComment(source, quote);
+    }
+
+    /// <summary>
+    /// Walks the quoted scalar that opens at <paramref name="quote"/> and compares what it decodes
+    /// to with <paramref name="decoded"/>. The decoded bytes come from the YAML parser, so a
+    /// spelling this walk does not understand fails the comparison instead of producing a wrong
+    /// location.
+    /// </summary>
+    private static bool TryMatchQuotedScalar(ReadOnlySpan<byte> source, int quote, ReadOnlySpan<byte> decoded, out int closingQuote)
+    {
+        closingQuote = 0;
+        var quoteChar = source[quote];
+        var doubleQuoted = quoteChar == (byte)'"';
+        Span<byte> escaped = stackalloc byte[4];
+        var i = quote + 1;
+        var j = 0;
+        while (i < source.Length)
+        {
+            var b = source[i];
+            if (b == quoteChar)
+            {
+                if (doubleQuoted || i + 1 >= source.Length || source[i + 1] != quoteChar)
+                {
+                    closingQuote = i;
+                    return j == decoded.Length;
+                }
+
+                // '' is one quote.
+                if (j >= decoded.Length || decoded[j] != quoteChar)
+                {
+                    return false;
+                }
+
+                i += 2;
+                j++;
+                continue;
+            }
+
+            if (b == (byte)'\\' && doubleQuoted)
+            {
+                if (i + 1 >= source.Length)
+                {
+                    return false;
+                }
+
+                if (source[i + 1] is (byte)'\n' or (byte)'\r')
+                {
+                    // An escaped line break joins the lines: the break and the next line's indent vanish.
+                    i = SkipLineBreak(source, i + 1);
+                    while (i < source.Length && source[i] is (byte)' ' or (byte)'\t')
+                    {
+                        i++;
+                    }
+
+                    continue;
+                }
+
+                if (!TryDecodeEscape(source, i + 1, escaped, out var consumed, out var written)
+                    || !decoded[j..].StartsWith(escaped[..written]))
+                {
+                    return false;
+                }
+
+                i += 1 + consumed;
+                j += written;
+                continue;
+            }
+
+            if (b is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r')
+            {
+                var runEnd = i;
+                var lineBreaks = 0;
+                while (runEnd < source.Length && source[runEnd] is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r')
+                {
+                    if (source[runEnd] == (byte)'\n')
+                    {
+                        lineBreaks++;
+                    }
+
+                    runEnd++;
+                }
+
+                if (lineBreaks == 0)
+                {
+                    if (!decoded[j..].StartsWith(source[i..runEnd]))
+                    {
+                        return false;
+                    }
+
+                    j += runEnd - i;
+                    i = runEnd;
+                    continue;
+                }
+
+                // Line folding: one break is a space, n breaks are n - 1 line feeds. White space
+                // around the breaks is dropped.
+                var foldedLength = lineBreaks == 1 ? 1 : lineBreaks - 1;
+                var foldedByte = lineBreaks == 1 ? (byte)' ' : (byte)'\n';
+                if (decoded.Length - j < foldedLength || decoded.Slice(j, foldedLength).IndexOfAnyExcept(foldedByte) >= 0)
+                {
+                    return false;
+                }
+
+                j += foldedLength;
+                i = runEnd;
+                continue;
+            }
+
+            if (j >= decoded.Length || decoded[j] != b)
+            {
+                return false;
+            }
+
+            i++;
+            j++;
+        }
+
+        return false;
+    }
+
+    private static int SkipLineBreak(ReadOnlySpan<byte> source, int index)
+    {
+        if (source[index] == (byte)'\r' && index + 1 < source.Length && source[index + 1] == (byte)'\n')
+        {
+            return index + 2;
+        }
+
+        return index + 1;
+    }
+
+    /// <summary>
+    /// Decodes the double-quoted escape whose character after the backslash is at
+    /// <paramref name="index"/> (YAML 1.2 §5.7) into UTF-8.
+    /// </summary>
+    private static bool TryDecodeEscape(ReadOnlySpan<byte> source, int index, Span<byte> destination, out int consumed, out int written)
+    {
+        consumed = 1;
+        written = 1;
+        var codePoint = source[index] switch
+        {
+            (byte)'0' => 0x00,
+            (byte)'a' => 0x07,
+            (byte)'b' => 0x08,
+            (byte)'t' or (byte)'\t' => 0x09,
+            (byte)'n' => 0x0A,
+            (byte)'v' => 0x0B,
+            (byte)'f' => 0x0C,
+            (byte)'r' => 0x0D,
+            (byte)'e' => 0x1B,
+            (byte)' ' => 0x20,
+            (byte)'"' => 0x22,
+            (byte)'/' => 0x2F,
+            (byte)'\\' => 0x5C,
+            (byte)'N' => 0x85,
+            (byte)'_' => 0xA0,
+            (byte)'L' => 0x2028,
+            (byte)'P' => 0x2029,
+            _ => -1,
+        };
+
+        if (codePoint < 0)
+        {
+            var digits = source[index] switch
+            {
+                (byte)'x' => 2,
+                (byte)'u' => 4,
+                (byte)'U' => 8,
+                _ => 0,
+            };
+
+            if (digits == 0
+                || source.Length - (index + 1) < digits
+                || !Utf8Parser.TryParse(source.Slice(index + 1, digits), out uint parsed, out var parsedLength, 'x')
+                || parsedLength != digits)
+            {
+                return false;
+            }
+
+            codePoint = (int)parsed;
+            consumed = 1 + digits;
+
+            // Two \u escapes can spell one character as a surrogate pair.
+            var low = index + consumed;
+            if (digits == 4
+                && char.IsHighSurrogate((char)parsed)
+                && source.Length - low >= 6
+                && source[low] == (byte)'\\'
+                && source[low + 1] == (byte)'u'
+                && Utf8Parser.TryParse(source.Slice(low + 2, 4), out uint lowParsed, out var lowLength, 'x')
+                && lowLength == 4
+                && char.IsLowSurrogate((char)lowParsed))
+            {
+                codePoint = char.ConvertToUtf32((char)parsed, (char)lowParsed);
+                consumed += 6;
+            }
+        }
+
+        return System.Text.Rune.TryCreate(codePoint, out var rune) && rune.TryEncodeToUtf8(destination, out written);
     }
 
     // Anchor / alias resolution helpers
@@ -1027,6 +1342,23 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
         if (bestStart < 0)
         {
+            // A quoted scalar written with escapes does not hold its decoded bytes. Take the last
+            // one in the window, as the loop above does, and report its opening quote.
+            var escapedQuote = -1;
+            var escapedFrom = searchFrom;
+            while (escapedFrom < searchEnd
+                && HasQuotedScalarEscape(source[escapedFrom..searchEnd])
+                && TryFindEscapedQuotedScalar(source, escapedFrom, searchEnd, utf8, out var escapedStart, out var escapedLength))
+            {
+                escapedQuote = escapedStart - 1;
+                escapedFrom = escapedStart + escapedLength + 1;
+            }
+
+            if (escapedQuote >= 0)
+            {
+                return ComputeTextPositionFromOffset(source, escapedQuote);
+            }
+
             return new TextPosition(markPosition, _parser.CurrentMark.Line, _parser.CurrentMark.Col);
         }
 

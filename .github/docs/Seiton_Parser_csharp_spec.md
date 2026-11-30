@@ -230,6 +230,14 @@ internal sealed ref struct VYamlStreamAdapter : IYamlStreamReader
 
 **Important**: VYaml-specific types (`ParseEventType`, `Marker`, `YamlParser`, etc.) appear only in this file. The parser core and tests never reference them.
 
+**Scalar location**: VYaml reports a scalar's decoded bytes and a mark that is already past the scalar. `GetScalarSlice`, `IsScalarQuoted`, and `CurrentStart` find the scalar by searching the source forward from the end of the previous scalar. Three cases need more than a byte search, and each is checked only when the plain search cannot be right: block scalars (indentation), folded lines, and quoted scalars with escapes (parser spec §2.6). The escape check runs for every scalar, so it reads only the bytes between the previous scalar and the first two bytes of the match. The full comparison runs only when those bytes hold a backslash or a doubled single quote.
+
+Measured against the commit before the check, on one machine (2026-11-30):
+
+- `Allocated` is unchanged: 248 B, 848 B, and 2608 B for `WorkflowParser.Parse`.
+- Parse time for a 6.9 KB workflow, best of 25 rounds in each of 16 alternating process runs: 432 to 442 us before. After, 444 to 456 us in about two runs of three (+2% to +5%), and 496 to 510 us in the others (+14% to +17%).
+- The slower runs also occurred with the check switched off, and with the new methods marked `NoInlining`. With dynamic PGO disabled, the commit before the check shows two speeds as well. The cause was not found. It follows the shape of the compiled code, not the work the check does.
+
 #### 0.4.6 Rationale for the Adapter Layer
 
 | Problem | Solved by adapter |
@@ -576,7 +584,7 @@ Structural sections are rows addressed by typed IDs (`Ast/SectionData.cs`):
 - `RunnerData` (`RunnerId`): `Labels` (`StringIdRange`), `LabelsExpr`, `Group`.
 - `WorkflowCallData` (`WorkflowCallId`): `Uses` + `with:` inputs and `secrets:` as key-embedded case-insensitive row maps + `InheritSecrets` flag. `WorkflowCallRef.IsSelfRepositoryReference` exposes whether the call uses the `$/` self-repository form; semantic validation enforces `$/.github/workflows/{filename}` and GitHub Enterprise Server compatibility.
 - `SnapshotData` (`SnapshotId`): job `snapshot:` section.
-- `cache-mode` has no row type: `Workflow.CacheMode` and `JobData.CacheMode` hold the scalar as a `StringNodeId`, read through `WorkflowRef.CacheMode` / `JobRef.CacheMode`. The decoded meaning is the `CacheModeKind` enum (one byte) on the same rows, read through `WorkflowRef.CacheModeKind` / `JobRef.CacheModeKind`. Rules decide from the kind; `StringRef.Value` is empty when the value is written with YAML escapes (parser spec §2.17).
+- `cache-mode` has no row type: `Workflow.CacheMode` and `JobData.CacheMode` hold the scalar as a `StringNodeId`, read through `WorkflowRef.CacheMode` / `JobRef.CacheMode`. The decoded meaning is the `CacheModeKind` enum (one byte) on the same rows, read through `WorkflowRef.CacheModeKind` / `JobRef.CacheModeKind`. Rules decide from the kind; `StringRef.Value` is the source text, which is `\x77rite` when the value is written as `"\x77rite"` (parser spec §2.6, §2.17).
 
 Implementation note: `Concurrency.Queue` accepts literal values `single` and `max`. When the scalar contains expression markers, the parser preserves the string node and still performs normal parse-time expression validation (including semantic validation of the expression); only the literal `single`/`max` domain check is skipped for expression-bearing strings.
 

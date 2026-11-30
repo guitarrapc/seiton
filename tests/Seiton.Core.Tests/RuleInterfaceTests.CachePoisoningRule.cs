@@ -511,10 +511,10 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(diagnostics[1].Location.StartColumn).IsEqualTo(17);
     }
 
-    // An escaped spelling cannot be located in the source, so the warning points at the key rather
-    // than at a later scalar that contains the decoded text (`contents: write`).
+    // An escaped spelling is reported at the value itself, not at a later scalar that contains
+    // the decoded text (`contents: write`).
     [Test]
-    public async Task CachePoisoningRule_EscapedCacheModeWrite_ReportsAtKeyLocation()
+    public async Task CachePoisoningRule_EscapedCacheModeWrite_ReportsAtValueLocation()
     {
         var yaml = """
         on: pull_request_target
@@ -540,10 +540,10 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(diagnostics.Count).IsEqualTo(2);
         await Assert.That(diagnostics[0].Message).Contains("workflow cache-mode 'write' grants");
         await Assert.That(diagnostics[0].Location.StartLine).IsEqualTo(2);
-        await Assert.That(diagnostics[0].Location.StartColumn).IsEqualTo(1);
+        await Assert.That(diagnostics[0].Location.StartColumn).IsEqualTo(14);
         await Assert.That(diagnostics[1].Message).Contains("cache-mode 'write-only' in jobs.'other' grants");
         await Assert.That(diagnostics[1].Location.StartLine).IsEqualTo(12);
-        await Assert.That(diagnostics[1].Location.StartColumn).IsEqualTo(5);
+        await Assert.That(diagnostics[1].Location.StartColumn).IsEqualTo(18);
     }
 
     [Test]
