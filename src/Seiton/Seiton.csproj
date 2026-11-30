@@ -5,8 +5,8 @@
     <AssemblyName>seiton</AssemblyName>
     <RootNamespace>Seiton</RootNamespace>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <!-- The dotnet tool package is framework-dependent. PublishAot would make it require the latest runtime patch known to the SDK that packed it. -->
-    <PublishAot Condition="'$(_IsPacking)' != 'true'">true</PublishAot>
+    <!-- The "any" dotnet tool package is framework-dependent. PublishAot would make it require the latest runtime patch known to the SDK that packed it. -->
+    <PublishAot Condition="'$(RuntimeIdentifier)' != 'any'">true</PublishAot>
     <StripSymbols>true</StripSymbols>
     <OptimizationPreference>Size</OptimizationPreference>
   </PropertyGroup>
@@ -17,7 +17,9 @@
     <PackAsTool>true</PackAsTool>
     <PackageId>seiton</PackageId>
     <ToolCommandName>seiton</ToolCommandName>
-    <!-- Run on a newer major when .NET 10 is not installed. -->
+    <!-- NativeAOT package per RID. Without the musl RIDs, Alpine selects the glibc package instead of "any". -->
+    <ToolPackageRuntimeIdentifiers>linux-x64;linux-arm64;linux-musl-x64;linux-musl-arm64;win-x64;win-arm64;osx-x64;osx-arm64;any</ToolPackageRuntimeIdentifiers>
+    <!-- Run the "any" package on a newer major when .NET 10 is not installed. -->
     <RollForward>Major</RollForward>
     <Authors>guitarrapc</Authors>
     <Description>Lint and fix GitHub Actions workflow files and action metadata files.</Description>

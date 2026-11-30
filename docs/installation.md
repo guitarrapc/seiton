@@ -41,7 +41,7 @@ Upgrade later with `scoop update seiton`.
 
 ## .NET Tool
 
-.NET tool from [NuGet](https://www.nuget.org/packages/seiton) for multiple platforms. Unlike the other distributions, the package is run on the .NET runtime, so you need to install .NET SDK 10 or later.
+.NET tool from [NuGet](https://www.nuget.org/packages/seiton) for multiple platforms. You need to install .NET SDK 10 or later. The package is the same NativeAOT binary as the [prebuilt binaries](#prebuilt-binaries). On other platforms, it runs on the .NET runtime.
 
 ```sh
 # dnx
@@ -64,14 +64,16 @@ Download a release archive from the [GitHub Releases page](https://github.com/gu
 
 The prebuilt binary is a NativeAOT single-file executable. No .NET runtime is required.
 
-| Platform | Architecture | Archive |
-|---|---|---|
-| Linux | x64 | `seiton-linux-amd64.tar.gz` |
-| Linux | arm64 | `seiton-linux-arm64.tar.gz` |
-| macOS | x64 (Intel) | `seiton-osx-amd64.tar.gz` |
-| macOS | arm64 (Apple Silicon) | `seiton-osx-arm64.tar.gz` |
-| Windows | x64 | `seiton-win-amd64.zip` |
-| Windows | arm64 | `seiton-win-arm64.zip` |
+| Platform | Architecture | Archive | Minimum |
+|---|---|---|---|
+| Linux (glibc) | x64 | `seiton-linux-amd64.tar.gz` | glibc 2.28 (RHEL 8, Debian 10, Ubuntu 20.04) |
+| Linux (glibc) | arm64 | `seiton-linux-arm64.tar.gz` | glibc 2.28 (RHEL 8, Debian 10, Ubuntu 20.04) |
+| Linux (musl) | x64 | `seiton-linux-musl-amd64.tar.gz` | musl 1.2.3 (Alpine 3.17) |
+| Linux (musl) | arm64 | `seiton-linux-musl-arm64.tar.gz` | musl 1.2.3 (Alpine 3.17) |
+| macOS | x64 (Intel) | `seiton-osx-amd64.tar.gz` | macOS 12.0 |
+| macOS | arm64 (Apple Silicon) | `seiton-osx-arm64.tar.gz` | macOS 12.0 |
+| Windows | x64 | `seiton-win-amd64.zip` | |
+| Windows | arm64 | `seiton-win-arm64.zip` | |
 
 ### Download with GitHub CLI and verify attestation
 

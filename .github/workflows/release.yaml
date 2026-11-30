@@ -92,75 +92,14 @@ jobs:
       - name: Verify generated data
         run: dotnet run --project src/Seiton.Update -- verify --dataset all
 
-  # Publish: multi-platform AOT binaries
+  # Publish: multi-platform AOT binaries and dotnet tool packages
   publish:
     needs: validate
     permissions:
       contents: read
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            rid: linux-x64
-            artifact: seiton-linux-amd64
-          - os: ubuntu-24.04-arm
-            rid: linux-arm64
-            artifact: seiton-linux-arm64
-          - os: windows-2025
-            rid: win-x64
-            artifact: seiton-win-amd64
-          - os: windows-11-arm
-            rid: win-arm64
-            artifact: seiton-win-arm64
-          - os: macos-26
-            rid: osx-arm64
-            artifact: seiton-osx-arm64
-          - os: macos-26-intel
-            rid: osx-x64
-            artifact: seiton-osx-amd64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          persist-credentials: false
-          ref: ${{ needs.validate.outputs.tag }}
-
-      - uses: guitarrapc/actions/.github/actions/setup-dotnet@c2e938426ab4b9ff4c08cedb0ad240181211f25a # v1.3.3
-        with:
-          dotnet-version: 10.0
-
-      - name: Publish (AOT)
-        shell: bash
-        run: |
-          dotnet publish src/Seiton/Seiton.csproj -c Release -r ${{ matrix.rid }} -o publish/ -p:CopyOutputSymbolsToPublishDirectory=false -p:DebugType=none
-
-      - name: Prepare release bundle
-        shell: bash
-        run: |
-          cp README.md LICENSE.md publish/
-          cp -r docs publish/
-
-      - name: Create archive (Linux/macOS)
-        if: ${{ runner.os != 'Windows' }}
-        run: tar czf ../${{ matrix.artifact }}.tar.gz *
-        working-directory: publish
-
-      - name: Create archive (Windows)
-        if: ${{ runner.os == 'Windows' }}
-        shell: pwsh
-        run: Compress-Archive -Path publish/* -DestinationPath ${{ matrix.artifact }}.zip
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
-        with:
-          name: ${{ matrix.artifact }}
-          path: |
-            ${{ matrix.artifact }}.tar.gz
-            ${{ matrix.artifact }}.zip
-          if-no-files-found: error
+    uses: ./.github/workflows/native-build.yaml
+    with:
+      ref: ${{ needs.validate.outputs.tag }}
 
   # GHCR: linux/amd64 + linux/arm64 from published Linux AOT tarballs
   docker:
@@ -282,7 +221,7 @@ jobs:
           TAG: ${{ needs.validate.outputs.tag }}
           VERSION: ${{ needs.validate.outputs.version }}
 
-  # NuGet: framework-dependent dotnet tool package
+  # NuGet: NativeAOT dotnet tool packages
   nuget-publish:
     needs: [validate, release]
     permissions:
@@ -291,21 +230,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Checkout
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          persist-credentials: false
-          ref: ${{ needs.validate.outputs.tag }}
-
       - uses: guitarrapc/actions/.github/actions/setup-dotnet@c2e938426ab4b9ff4c08cedb0ad240181211f25a # v1.3.3
         with:
           dotnet-version: 10.0
 
-      - name: Pack (dotnet tool)
-        run: dotnet pack src/Seiton/Seiton.csproj -c Release -o nupkg/
-
-      - name: Verify dotnet tool package
-        run: bash scripts/test-dotnet-tool-package.sh nupkg
+      - name: Download dotnet tool packages
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: dotnet-tool
+          path: nupkg/
 
       - name: NuGet login (OIDC)
         id: login
@@ -313,10 +246,20 @@ jobs:
         with:
           user: ${{ secrets.SYNCED_NUGET_USER }}
 
+      # The RID packages go first, so that seiton never refers to a package that was not pushed.
       - name: Push to NuGet.org
         run: |
           set -euo pipefail
-          dotnet nuget push "nupkg/*.nupkg" --api-key "${NUGET_API_KEY}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          push() {
+            dotnet nuget push "$1" --api-key "${NUGET_API_KEY}" --source https://api.nuget.org/v3/index.json --skip-duplicate
+          }
+          test -f "nupkg/seiton.${VERSION}.nupkg"
+          for package in nupkg/*.nupkg; do
+            if [ "$package" != "nupkg/seiton.${VERSION}.nupkg" ]; then
+              push "$package"
+            fi
+          done
+          push "nupkg/seiton.${VERSION}.nupkg"
           echo "### NuGet published" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Package:** \`seiton ${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
         env:

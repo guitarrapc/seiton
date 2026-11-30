@@ -26,6 +26,8 @@
 ```
 seiton-linux-amd64.tar.gz
 seiton-linux-arm64.tar.gz
+seiton-linux-musl-amd64.tar.gz
+seiton-linux-musl-arm64.tar.gz
 seiton-osx-amd64.tar.gz
 seiton-osx-arm64.tar.gz
 seiton-win-amd64.zip
@@ -232,23 +234,29 @@ checksums-sha256.txt
 
 #### 9-1. パッケージ方式（実装済み）
 
-**framework-dependent の単一パッケージ**（`seiton`、約 0.8 MB）とする。RID 別の NativeAOT tool パッケージ（.NET 10 SDK の `ToolPackageRuntimeIdentifiers`）は採用しない。
+**RID 別の NativeAOT tool パッケージ**（.NET 10 SDK の `ToolPackageRuntimeIdentifiers`）とする。`seiton` は対応表だけを持ち、SDK が環境に合うパッケージを選ぶ。
 
-- `dnx` / `dotnet tool` の利用者は必ず SDK（= ランタイム）を持つため、ランタイム不要という AOT の利点が効かない。
-- RID 別方式はパッケージが「本体 + 6 RID」に増え、全 RID を本体より先に push する順序制約も生じる。
-- **Alpine では `any` フォールバックが選ばれない。** RID グラフ上 `linux-musl-x64` は `linux-x64` に解決されるため、glibc 向け AOT バイナリが落ちてくる。RID 別にするなら musl 向けパッケージが必須になる。
-- 代償は起動時間。Windows での一例では、`dnx` 経由（取得済み）の中央値は約 540 ms、AOT は約 320 ms。遅さが問題になれば、同じ `PackageId` のまま RID 別方式へ移行できる。
+| パッケージ | 中身 |
+|---|---|
+| `seiton` | RID とパッケージの対応表 |
+| `seiton.{linux,linux-musl,win,osx}-{x64,arm64}` | NativeAOT バイナリ（リリースアーカイブと同じビルド） |
+| `seiton.any` | 上記以外の環境向け。framework-dependent |
+
+- AOT にすることで起動が速く、利用者の .NET ランタイムのバージョンに左右されない。当初は framework-dependent の単一パッケージで実装したが、公開前に切り替えた。
+- **musl 用パッケージは必須。** RID グラフ上 `linux-musl-x64` は `linux-x64` に解決されるため、musl 用がないと Alpine では `any` ではなく glibc 用バイナリが選ばれ、起動しない。
 
 #### 9-2. 実測で判明した制約
 
-- **`PublishAot=true` のまま pack してはならない。** SDK 10 では `runtimeconfig.json` が「pack した SDK が知る最新パッチ」（例 10.0.15）を要求し、それより古いパッチの環境では起動できない。そのため pack 時だけ `PublishAot` を無効にする。
-- **`RollForward=Major` が必須。** .NET 11 SDK だけの環境では net10.0 の tool が起動しない。
+- **`seiton.any` は `PublishAot` を無効にして pack する。** 有効のままだと、SDK 10 では `runtimeconfig.json` が「pack した SDK が知る最新パッチ」（例 10.0.15）を要求し、それより古いパッチの環境では起動できない。
+- **`seiton.any` には `RollForward=Major` が必須。** .NET 11 SDK だけの環境では net10.0 の tool が起動しない。
+- **AOT パッケージは OS をまたいで作れない。** RID ごとに対応する OS で pack し、最後に揃える。`seiton` を先に push すると未公開のパッケージを参照するため、RID 別を先、`seiton` を最後に push する。
 - **Windows の `dnx.cmd` は終了コードを失うことがある。** SDK 10.0.3xx / 10.0.4xx のシムは `endlocal` で終わるため、lint 違反があっても 0 を返す（11.0.1xx では修正済み、Linux / macOS のシムは該当しない）。seiton 側では直せないので、`dotnet tool exec` をドキュメントで案内する。
 - `dnx` は `--help` / `--version` / `-v` を自分のオプションとして解釈する。seiton のオプションは `--` の後に置く。
 
 #### 9-3. 検証
 
-[scripts/test-dotnet-tool-package.sh](../../scripts/test-dotnet-tool-package.sh) が、ローカルフィードからの install、`dnx` / `dotnet tool exec` の終了コード、`runtimeconfig.json` の要求バージョンを検証する。build workflow と、release workflow の push 直前の両方で実行する。
+- [scripts/test-dotnet-tool-package.sh](../../scripts/test-dotnet-tool-package.sh): ローカルフィードから install し、その環境の RID のパッケージが選ばれること、中身がバイナリだけであること、`dnx` / `dotnet tool exec` の終了コードを検証する。Linux は下限のコンテナ内でも実行する。
+- [scripts/check-dotnet-tool-packages.sh](../../scripts/check-dotnet-tool-packages.sh): `seiton` が参照するパッケージが過不足なく揃っていること、`seiton.any` が動くことを検証する。
 
 #### 9-4. リリース自動化（実装済み・要メンテナ作業）
 
@@ -256,10 +264,27 @@ release workflow の `nuget-publish` ジョブが Trusted Publishing（OIDC）�
 
 初回リリース前にメンテナが行うこと:
 
-- nuget.org に Trusted Publishing ポリシーを登録する（repository `guitarrapc/seiton`、workflow `release.yaml`）。
+- nuget.org に Trusted Publishing ポリシーを登録する（repository `guitarrapc/seiton`、workflow `release.yaml`）。初回は 10 パッケージが新規作成される。
 - リポジトリから secret `SYNCED_NUGET_USER`（nuget.org のプロフィール名）を参照できるようにする。
 
 **完了条件**: `dnx seiton version` と `dotnet tool install -g seiton` が nuget.org のパッケージで動作する。
+
+---
+
+### フェーズ 10 — 対応プラットフォームの下限
+
+**WHY**: リンカーは glibc の各シンボルを、リンク時の glibc が持つ最新バージョンに結び付ける。新しいディストリビューションでリンクすると古い環境で起動しない。glibc 2.41 でリンクした seiton は `GLIBC_2.34` を要求し、AlmaLinux 8 と Debian 11 で起動しなかった。呼び出し側のコードでは直せず、古い glibc でリンクするしかない。
+
+| プラットフォーム | 下限 | 担保する方法 |
+|---|---|---|
+| Linux (glibc) | glibc 2.28 | AlmaLinux 8 でリンク（RHEL 8 は .NET 10 が対応する最古のディストリビューション） |
+| Linux (musl) | musl 1.2.3 | Alpine 3.17 でリンク（.NET 10 が対応する最古の musl） |
+| macOS | macOS 12.0 | NativeAOT の既定。バイナリの `minos` を検査 |
+
+- ビルドは [native-build.yaml](../workflows/native-build.yaml) に一本化し、build workflow（PR）と release workflow の両方から呼ぶ。リリースだけで使う手順があると、タグを打つまで壊れたことに気付けない。
+- [scripts/publish-linux.sh](../../scripts/publish-linux.sh) がコンテナ内で publish / pack / 検証する。コンテナはホストと同じアーキテクチャに限る（.NET は QEMU をサポートしない）。
+- [scripts/check-binary-floor.sh](../../scripts/check-binary-floor.sh) が、要求する glibc のバージョン、リンクするライブラリ、macOS の `minos` を検査する。AlmaLinux 8 でリンクした x64 バイナリの要求は `GLIBC_2.17` まで下がった。
+- macOS 12.0 は宣言の検査だけで、実行はしていない。GitHub-hosted runner で最も古い macOS 15 で、macOS 26 でビルドしたバイナリを実行する。
 
 ---
 
@@ -275,7 +300,8 @@ release workflow の `nuget-publish` ジョブが Trusted Publishing（OIDC）�
   ├── フェーズ 6 (aqua)     ← 見送り
   ├── フェーズ 7 (Winget)   ← 見送り
   ├── フェーズ 8 (GitHub Action) ← 完了（別リポ setup-seiton）
-  └── フェーズ 9 (dotnet tool) ← 独立（NuGet、審査不要）
+  ├── フェーズ 9 (dotnet tool) ← 独立（NuGet、審査不要）
+  └── フェーズ 10 (下限) ← 9 と共通のビルド
 ```
 
 フェーズ 2〜8 は互いに独立しており、並行して進められる。
