@@ -721,10 +721,24 @@ internal sealed class AstArena : IDisposable
 
     // The parser builds a range from the length of the decoded value. The source text of a quoted
     // scalar with escapes has another length, and its range must cover that text (parser spec §2.6).
-    private static TextRange CoverSourceText(Utf8Slice value, TextRange range)
+    private TextRange CoverSourceText(Utf8Slice value, TextRange range)
     {
         var length = Math.Max(value.Length, 1);
-        return range with { Length = length, EndColumn = range.StartColumn + length - 1 };
+        var text = value.AsSpan(_source);
+        var lastBreak = text.LastIndexOf((byte)'\n');
+        if (lastBreak < 0)
+        {
+            return range with { Length = length, EndColumn = range.StartColumn + length - 1 };
+        }
+
+        // The scalar continues on later lines, so it ends on its last line. The column of its last
+        // byte is the count of bytes on that line.
+        return range with
+        {
+            Length = length,
+            EndLine = range.StartLine + text.Count((byte)'\n'),
+            EndColumn = Math.Max(text.Length - lastBreak - 1, 1),
+        };
     }
 
     // Bool allocation

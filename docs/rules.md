@@ -1024,6 +1024,9 @@ jobs:
 **When fixing:**
 
 - Auto-fix targets single-line scalar forms only.
+- A quoted condition loses its quotes when the wrapped value is valid without them: `if: "!cancelled()"` becomes `if: ${{ !cancelled() }}`.
+- The quotes stay when the value needs them. This is the case when the value contains `: ` or ` #`, or when the condition is in a flow mapping: `if: "github.ref == 'a: b'"` becomes `if: "${{ github.ref == 'a: b' }}"`.
+- No auto-fix is attached to an unquoted condition in a flow mapping (`{ if: github.ref == 'x', ... }`); add the wrapper and quotes by hand.
 - Re-check quoting and operator behavior (`!`, function calls) after wrapping.
 
 > **Note:** Bare `true`, `false`, `always()`, `failure()`, `cancelled()`, `success()` literals are intentionally excluded from this rule since GitHub Actions handles them natively.

@@ -24,6 +24,18 @@ public sealed partial class RuleInterfaceTests
                 run: echo ok
         """;
 
+    private const string EscapedIfFlowStep = """
+        on: issues
+        permissions: {}
+        jobs:
+          build:
+            runs-on: ubuntu-24.04
+            timeout-minutes: 5
+            permissions: {}
+            steps:
+              - { if: {0}, run: echo ok }
+        """;
+
     private const string EscapedJobIf = """
         on: issues
         permissions: {}
@@ -331,6 +343,56 @@ public sealed partial class RuleInterfaceTests
 
         await Assert.That(Encoding.UTF8.GetString(fixedBytes)).Contains(expectedLine);
         await Assert.That(relinted.Diagnostics.Any(d => d.RuleId is "if-expr-wrapper" or "if-cond" or null)).IsFalse();
+    }
+
+    // The fix removes the quotes only when the value is safe as a plain scalar. `: ` and ` #` are
+    // not: the first starts a mapping value and the second a comment. A flow collection is not
+    // either, because `{` and `}` are indicators there. In these cases the quotes and the source
+    // text stay, and `${{ }}` is written inside them.
+    [Test]
+    [Arguments(EscapedIfStep, "\"github.ref == 'a\\x3a b'\"")]     // the decoded value holds `: `
+    [Arguments(EscapedIfStep, "\"github.ref == 'a: b'\"")]          // the same without an escape
+    [Arguments(EscapedIfStep, "'github.ref == ''a #b'''")]          // the decoded value holds ` #`
+    [Arguments(EscapedIfStep, "\"github.ref == 'a #b'\"")]
+    [Arguments(EscapedIfStep, "\"github.ref == 'a\\tb'\"")]         // a control character
+    [Arguments(EscapedIfStep, "'github.ref == ''refs/heads/main'''")]
+    [Arguments(EscapedIfStep, "\"github.ref == 'refs/heads/main'\"")]
+    [Arguments(EscapedIfFlowStep, "\"github.ref == 'refs/heads/main'\"")]
+    [Arguments(EscapedIfFlowStep, "'github.ref == ''refs/heads/main'''")]
+    public async Task IfExprWrapperFix_OnQuotedCondition_LeavesAValidDocumentWithTheSameCondition(string template, string scalar)
+    {
+        var sourceBytes = Encoding.UTF8.GetBytes(template.Replace("{0}", scalar));
+        var engine = new LintEngine();
+        using var result = engine.Check(sourceBytes, ".github/workflows/escaped.yaml");
+        var diagnostic = result.Diagnostics.First(d => d.RuleId == "if-expr-wrapper");
+        result.Workflow.Jobs.TryGetValue("build"u8, out var job);
+        var condition = Encoding.UTF8.GetString(job.Steps[0].If.UnescapedValue);
+
+        await Assert.That(diagnostic.Fix is not null).IsTrue();
+
+        var fixedBytes = FixEngine.Apply(sourceBytes, diagnostic.Fix!.Value.Edits);
+        using var relinted = engine.Check(fixedBytes, ".github/workflows/escaped.yaml");
+        var remaining = relinted.Diagnostics.Where(d => d.RuleId is "if-expr-wrapper" or "if-cond" or null).Select(d => d.Message).ToArray();
+        if (remaining.Length > 0)
+        {
+            Assert.Fail($"after the fix:\n{Encoding.UTF8.GetString(fixedBytes)}\n{string.Join("\n", remaining)}");
+        }
+
+        relinted.Workflow.Jobs.TryGetValue("build"u8, out var fixedJob);
+        await Assert.That(Encoding.UTF8.GetString(fixedJob.Steps[0].If.UnescapedValue)).IsEqualTo("${{ " + condition + " }}");
+    }
+
+    // A plain condition in a flow collection cannot take the wrapper: `{` and `}` are indicators
+    // there, and the scalar has no quotes that could keep them. The diagnostic has no fix.
+    [Test]
+    public async Task IfExprWrapperFix_OnPlainConditionInFlowMapping_IsNotOffered()
+    {
+        var sourceBytes = Encoding.UTF8.GetBytes(EscapedIfFlowStep.Replace("{0}", "github.ref == 'refs/heads/main'"));
+        using var result = new LintEngine().Check(sourceBytes, ".github/workflows/escaped.yaml");
+        var diagnostic = result.Diagnostics.First(d => d.RuleId == "if-expr-wrapper");
+
+        await Assert.That(result.Diagnostics.Any(d => d.RuleId is null)).IsFalse();
+        await Assert.That(diagnostic.Fix is null).IsTrue();
     }
 
     private static Diagnostic[] Lint(string template, string scalar, out int scalarStart, LintConfig? config = null)

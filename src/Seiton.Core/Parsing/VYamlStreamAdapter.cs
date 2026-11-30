@@ -21,6 +21,16 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     private int _resolvedCursorAfter;
     private bool _resolvedEscaped;
 
+    // The line that the last comment check read, and where its comment starts. Both checks keep
+    // their line, so that many scalars on one long line do not each read the line again.
+    // `IsInsideYamlComment` takes the first '#'. `TryFindEscapedQuotedScalar` follows the quotes.
+    private int _commentLineStart;
+    private int _commentLineEnd;
+    private int _commentLineFirstHash;
+    private int _quotedLineStart;
+    private int _quotedLineEnd;
+    private int _quotedLineComment;
+
     // Anchor/alias resolution state (all null/false until first anchor is encountered)
     private Dictionary<int, List<AnchorEvent>>? _anchorStore;    // anchor id �� recorded events
     private List<AnchorEvent>? _currentRecording;                // non-null while inside an anchor
@@ -43,6 +53,8 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     {
         _source = bytes;
         _scalarSliceCursor = 0;
+        _commentLineEnd = -1;
+        _quotedLineEnd = -1;
         _parser = YamlParser.FromBytes(bytes);
     }
 
@@ -825,20 +837,26 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     /// Returns true when the byte at <paramref name="offset"/> is inside a YAML comment
     /// (i.e. preceded by an unquoted '#' on the same line).
     /// </summary>
-    private static bool IsInsideYamlComment(ReadOnlySpan<byte> source, int offset)
+    private bool IsInsideYamlComment(ReadOnlySpan<byte> source, int offset)
     {
-        // Walk backward to the start of the line looking for '#'.
+        // The byte is in a comment when a '#' is before it on its line.
         // This is a simplified heuristic: it does not track quoted regions, but YAML comments
         // cannot appear inside quoted scalars so this is accurate for the fallback search path
         // (which only runs when TryGetScalarAsSpan and TryResolveNormalizedSlice both failed).
-        for (var i = offset - 1; i >= 0; i--)
+        //
+        // The first '#' of the line is found once and kept. Every scalar asks this question, and
+        // a walk back to the start of the line for each of them takes quadratic time when many
+        // scalars are on one long line (a flow sequence).
+        if (offset < _commentLineStart || offset > _commentLineEnd)
         {
-            var ch = source[i];
-            if (ch == (byte)'\n') return false;
-            if (ch == (byte)'#') return true;
+            _commentLineStart = source[..offset].LastIndexOf((byte)'\n') + 1;
+            var lineLength = source[offset..].IndexOf((byte)'\n');
+            _commentLineEnd = lineLength < 0 ? source.Length : offset + lineLength;
+            var hash = source[_commentLineStart.._commentLineEnd].IndexOf((byte)'#');
+            _commentLineFirstHash = hash < 0 ? int.MaxValue : _commentLineStart + hash;
         }
 
-        return false;
+        return _commentLineFirstHash < offset;
     }
 
     public string? GetScalarString()
@@ -977,15 +995,36 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         // Its first escape then lies before the match, or in the two bytes at its start (`"\""`).
         // A scalar that only begins with its decoded value (`"feature\\"`) is not caught here, and
         // does not need to be: the match is already the value.
+        //
         var source = _source.Span;
-        var last = valueStart >= cursor ? valueStart : _parser.CurrentMark.Position;
+        var found = valueStart >= cursor;
+        var last = found ? valueStart : _parser.CurrentMark.Position;
         var quoteEnd = Math.Min(last + 1, source.Length);
         var escapeEnd = Math.Min(last + 2, source.Length);
+        if (cursor < 0 || cursor >= quoteEnd)
+        {
+            return false;
+        }
 
-        return cursor >= 0
-            && cursor < quoteEnd
-            && HasQuotedScalarEscape(source[cursor..escapeEnd])
-            && TryFindEscapedQuotedScalar(source, cursor, quoteEnd, decoded, out start, out length);
+        var region = source[cursor..escapeEnd];
+        if (HasQuotedScalarEscape(region))
+        {
+            return TryFindEscapedQuotedScalar(source, cursor, quoteEnd, decoded, out start, out length);
+        }
+
+        if (found)
+        {
+            return false;
+        }
+
+        // The decoded bytes were not found, and there is no escape. The scalar can still be a
+        // quoted scalar that continues on the next line: its line break is a space in the decoded
+        // value. Such a scalar opens at the first quote behind the cursor, so only that quote is
+        // tried. A block scalar also comes here, and its text can hold many quotes.
+        var firstQuote = region.IndexOfAny((byte)'"', (byte)'\'');
+        return firstQuote >= 0
+            && cursor + firstQuote < quoteEnd
+            && TryFindEscapedQuotedScalar(source, cursor + firstQuote, cursor + firstQuote + 1, decoded, out start, out length);
     }
 
     // Every scalar passes through this check, so it must stay cheap: one scan over the few bytes
@@ -1002,14 +1041,11 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         return rest[0] == (byte)'\\' || rest.IndexOf((byte)'\\') >= 0 || rest.IndexOf("''"u8) >= 0;
     }
 
-    private static bool TryFindEscapedQuotedScalar(ReadOnlySpan<byte> source, int from, int to, ReadOnlySpan<byte> decoded, out int start, out int length)
+    private bool TryFindEscapedQuotedScalar(ReadOnlySpan<byte> source, int from, int to, ReadOnlySpan<byte> decoded, out int start, out int length)
     {
         start = 0;
         length = 0;
 
-        // The comment of a line is found once for the line, not once for each candidate on it.
-        var lineEnd = -1;
-        var commentStart = int.MaxValue;
         var pos = from;
         while (pos < to)
         {
@@ -1020,16 +1056,19 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             }
 
             pos += next;
-            if (pos > lineEnd)
+
+            // The comment of a line is found once for the line, and kept for the scalars that
+            // follow on the same line.
+            if (pos < _quotedLineStart || pos > _quotedLineEnd)
             {
-                var lineStart = source[..pos].LastIndexOf((byte)'\n') + 1;
-                var lineLength = source[lineStart..].IndexOf((byte)'\n');
-                lineEnd = lineLength < 0 ? source.Length : lineStart + lineLength;
-                var comment = FindLineComment(source[lineStart..lineEnd]);
-                commentStart = comment < 0 ? int.MaxValue : lineStart + comment;
+                _quotedLineStart = source[..pos].LastIndexOf((byte)'\n') + 1;
+                var lineLength = source[pos..].IndexOf((byte)'\n');
+                _quotedLineEnd = lineLength < 0 ? source.Length : pos + lineLength;
+                var comment = FindLineComment(source[_quotedLineStart.._quotedLineEnd]);
+                _quotedLineComment = comment < 0 ? int.MaxValue : _quotedLineStart + comment;
             }
 
-            if (pos < commentStart && CanOpenQuotedScalar(source, pos) && QuotedScalarText.TryMatch(source, pos, decoded, out var closingQuote))
+            if (pos < _quotedLineComment && CanOpenQuotedScalar(source, pos) && QuotedScalarText.TryMatch(source, pos, decoded, out var closingQuote))
             {
                 start = pos + 1;
                 length = closingQuote - start;

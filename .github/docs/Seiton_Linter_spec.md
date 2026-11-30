@@ -272,7 +272,11 @@ A quoted scalar can write its value with escapes: `if: 'github.ref == ''refs/hea
 
 Auto-fix:
 
-- `if-expr-wrapper` replaces the quoted scalar with a plain `${{ }}` scalar, so the fix writes the decoded value. The source text would put the YAML escapes inside the expression.
+- `if-expr-wrapper` has two forms for a quoted condition, and it picks the one that gives a valid document:
+  - **Remove the quotes** and write a plain `${{ }}` scalar with the decoded value. The source text would put the YAML escapes inside the expression. This form is used only when the decoded value is valid as a plain scalar: it has no `: `, no ` #`, and no control character, and the scalar is the last token on its line.
+  - **Keep the quotes** and the source text, and write `${{ ` and ` }}` inside the quotes. This form is used in every other case, and in a flow collection, where `{` and `}` are indicators.
+  - A plain condition in a flow collection gets no fix, because it has no quotes that could keep the wrapper.
+- **Lesson learned**: the fix removed the quotes for every quoted condition. `if: "github.ref == 'a: b'"` became `if: ${{ github.ref == 'a: b' }}`, which YAML reads as a mapping, and the file stayed broken after the run. The decoded value made more inputs reach this (`'a\x3a b'`), but the plain spelling `'a: b'` and a condition in a flow mapping had the same result before. A fix that changes the quoting of a scalar must check that the new spelling is valid where it is written.
 - A fix that writes shell text into `run:` (`template-injection` and the three direct-reference rules) is not offered when the `run:` scalar has escapes. The new text would need YAML escapes of its own. The diagnostic is reported without a fix.
 
 Limits that remain are listed in parser spec §2.6 ("Still open"). The shell context that the direct-reference rules read is also taken from the decoded value (§5.8.13).

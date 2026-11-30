@@ -1397,7 +1397,7 @@ public static partial class WorkflowParser
                 mark);
         }
 
-        var node = arena.AddString(slice, isQuoted, BuildScalarLocation(mark, decoded.Length));
+        var node = AddStringValue(arena, slice, isQuoted, BuildScalarLocation(mark, decoded.Length), decoded);
         reader.Read();
         return node;
     }

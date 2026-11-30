@@ -240,6 +240,7 @@ The search paths, in the order they are tried:
 | Block scalar and folded line resolution | From the search position, when the byte search finds nothing or the value has a line break |
 | Guess | The tokenizer mark, moved back so that the value fits in the source. It is reported as "not found" |
 | Check for a quoted scalar with escapes | From the search position to two bytes past the match. With no match, to the tokenizer mark. The full comparison runs only when these bytes hold a backslash or a doubled single quote |
+| Quoted scalar that continues on the next line, without escapes | Only when there is no match and no escape: the first quote behind the search position is tried. Its line break is a space in the decoded value, so the byte search cannot find it |
 | `CurrentStart` | The last match between the search position and the tokenizer mark. When the search position is already past the scalar, the whole source up to the mark |
 
 Rules that keep these paths consistent:
@@ -247,11 +248,15 @@ Rules that keep these paths consistent:
 - **One answer for one event**: the slice of the current scalar is kept until the reader moves. A second `GetScalarSlice` returns it, and `IsScalarQuoted` answers for the same scalar when it is asked after the slice. Without this, the second search starts behind the scalar. The retry from offset 0 hides that for a plain scalar, and an escaped scalar is not found.
 - **Every scalar moves the search position**: when the reader leaves a scalar whose slice was not read, it finds the scalar first. `SkipCurrentNode` does the same for each scalar that it skips. Two kinds of scalar are left unread: a known key, which the parser matches by its decoded bytes, and a skipped node. Without this step the next scalar is searched from before them, and a value whose text also occurs there is found there: `shell: sh` gave the `sh` of `shell`, and `author: A` followed by `name: A` gave the name the position of the author.
 - **Comments in the candidate search**: a quote inside a comment cannot open a scalar. The comment of a line is found once for the line, and the quotes on the line are followed, because `#` inside a quoted scalar is text.
+- **A line is read once**: both comment checks keep the line that they read last and where its comment starts. Every scalar asks whether its match is in a comment. A walk back to the start of the line for each scalar takes quadratic time when many scalars are on one line.
+
+**Lesson learned**: the cost of a search step must be measured on a long line, not only on a normal workflow. A flow sequence of 32,000 plain items on one line under a skipped key parsed in 5.5 ms before skipped scalars were located, in 2,731 ms after, and in 6.6 ms with the kept line. The walk back was in the reader before, so the same sequence under a parsed key (`branches:`) took 3,343 ms on `main`. It takes 740 ms now. That case is still not linear, and the rest of its cost was not looked for.
 
 Measured in the same way as below, on a 10.6 KB workflow (2026-11-30):
 
 - The first and third rule, and the skipped node, against the commit before them: the fastest of 8 runs is 669 us before and 665 us after for parse, and 774 us before and 775 us after for parse and lint. The other runs moved between 665 us and 1103 us on both sides in that session, so they show no difference.
 - The search for each unread key, against the commit before it, in 20 alternating runs. This rule adds one search for each known key. Parse: fastest run 673 us before and 681 us after (+1%), median 692 us before and 708 us after (+2%). Parse and lint: fastest run 771 us before and 780 us after (+1%), median 809 us before and 805 us after.
+- The kept line, against the commit before it, in 20 alternating runs. Parse: fastest run 685 us before and 643 us after, median 723 us before and 698 us after. Parse and lint: fastest run 787 us before and 757 us after, median 823 us before and 801 us after. A normal workflow is not slower.
 
 Measured against the commit before the check, on one machine (2026-11-30):
 

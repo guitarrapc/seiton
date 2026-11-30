@@ -681,6 +681,66 @@ public sealed partial class ParserTests
         await Assert.That(shapeErrors[0].Location.StartColumn).IsEqualTo(12);
     }
 
+    // Every string node of a value gives its YAML value, also a value that the parser checks
+    // against a closed set before it stores the node.
+    [Test]
+    public async Task Parse_QuotedScalarWithEscapes_InClosedSetValue_KeepsTheUnescapedValue()
+    {
+        var yaml = """
+        on:
+          issues:
+            types: "\x6fpened"
+          pull_request:
+            types: ["\x6fpened", 'closed']
+        cache-mode: "\x77rite"
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            steps:
+              - run: echo ok
+        """;
+
+        using var result = ParseWorkflow(yaml);
+        var issueTypes = result.Workflow.On[0].AsWebhook().Types;
+        var pullRequestTypes = result.Workflow.On[1].AsWebhook().Types;
+        var cacheMode = result.Workflow.CacheMode;
+
+        await Assert.That(result.Diagnostics).IsEmpty();
+        await Assert.That(cacheMode.HasEscapes).IsTrue();
+        await Assert.That(Encoding.UTF8.GetString(cacheMode.UnescapedValue)).IsEqualTo("write");
+        await Assert.That(cacheMode.Decode()).IsEqualTo("\\x77rite");
+        await Assert.That(issueTypes[0].HasEscapes).IsTrue();
+        await Assert.That(Encoding.UTF8.GetString(issueTypes[0].UnescapedValue)).IsEqualTo("opened");
+        await Assert.That(pullRequestTypes[0].HasEscapes).IsTrue();
+        await Assert.That(Encoding.UTF8.GetString(pullRequestTypes[0].UnescapedValue)).IsEqualTo("opened");
+        await Assert.That(pullRequestTypes[1].HasEscapes).IsFalse();
+        await Assert.That(Encoding.UTF8.GetString(pullRequestTypes[1].UnescapedValue)).IsEqualTo("closed");
+    }
+
+    // A quoted scalar can continue on the next line. Its range ends where its source text ends:
+    // on the last line, at the column of the last byte.
+    [Test]
+    [Arguments("\"github.ref == 'a' &&\n          github.actor == 'b'\"")]
+    [Arguments("'github.ref == ''a'' &&\n          github.actor == ''b'''")]
+    [Arguments("\"github.ref == 'a' &&\n\n          github.actor == 'b'\"")]
+    public async Task Parse_MultiLineQuotedScalar_RangeEndsOnItsLastLine(string scalar)
+    {
+        var yaml = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - if: " + scalar + "\n        run: echo ok\n";
+
+        using var result = ParseWorkflow(yaml);
+        result.Workflow.Jobs.TryGetValue("build"u8, out var job);
+        var range = job.Steps[0].If.Range;
+        var sourceText = scalar[1..^1];
+        var lastLine = sourceText[(sourceText.LastIndexOf('\n') + 1)..];
+
+        await Assert.That(result.Diagnostics).IsEmpty();
+        await Assert.That(range.StartLine).IsEqualTo(6);
+        await Assert.That(range.StartColumn).IsEqualTo(14);
+        await Assert.That(range.Length).IsEqualTo(sourceText.Length);
+        await Assert.That(range.EndLine).IsEqualTo(6 + sourceText.Count(c => c == '\n'));
+        await Assert.That(range.EndColumn).IsEqualTo(lastLine.Length);
+    }
+
     private static async Task AssertString(StringRef actual, string expectedText, int expectedLine, int expectedColumn)
     {
         await Assert.That(actual.Decode()).IsEqualTo(expectedText);
