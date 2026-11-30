@@ -747,7 +747,7 @@ private static EnvironmentId ParseEnvironment<TReader>(...)   // Spec §3.14
 private static NodeRange ParseOutputs<TReader>(...)           // Spec §3.10 — key-embedded JobOutputData rows
 ```
 
-Implementation note (Spec §3.8 sync): `concurrency.queue` accepts literal `single` / `max` and reports a parser diagnostic for any other plain literal value. Expression-bearing strings are preserved and validated through the normal expression parsing/semantic-validation path; only the plain-literal value-domain restriction is skipped for those values.
+Implementation note (Spec §3.8 sync): `concurrency.queue` accepts literal `single` / `max` and reports a parser diagnostic for any other plain literal value. Expression-bearing strings are preserved and validated through the normal expression parsing/semantic-validation path; only the plain-literal value-domain restriction is skipped for those values. Literal `queue: max` with literal `cancel-in-progress: true` reports a parser diagnostic at the `queue` value, independently of the missing-`group` diagnostic.
 
 ### 3.6 Job Parse (Spec §3.9–§3.10)
 

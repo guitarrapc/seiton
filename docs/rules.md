@@ -1126,6 +1126,7 @@ jobs:
 
 - `cancel-in-progress: true` can terminate in-flight runs; ensure this behavior is acceptable for deploy/release jobs.
 - Design `group` keys carefully to avoid unrelated branches canceling each other.
+- With `queue: max`, set `cancel-in-progress: false`. GitHub rejects `queue: max` together with `cancel-in-progress: true`, and seiton reports it as a `syntax-check` error.
 
 > **Note:** Reusable-only workflows (`on: workflow_call`) and workflow-call jobs (`uses:`) are skipped. When workflow-level concurrency is set, job-level checks are suppressed.
 

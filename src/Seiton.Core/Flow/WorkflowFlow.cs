@@ -42,7 +42,7 @@ public sealed class FlowConcurrency
 
     public bool CancelInProgress { get; init; }
 
-    /// <summary>The seiton <c>queue</c> extension value, if declared.</summary>
+    /// <summary>The <c>queue</c> value, if declared.</summary>
     public string? Queue { get; init; }
 }
 
