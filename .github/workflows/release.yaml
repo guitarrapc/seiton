@@ -250,16 +250,9 @@ jobs:
       - name: Push to NuGet.org
         run: |
           set -euo pipefail
-          push() {
-            dotnet nuget push "$1" --api-key "${NUGET_API_KEY}" --source https://api.nuget.org/v3/index.json --skip-duplicate
-          }
-          test -f "nupkg/seiton.${VERSION}.nupkg"
-          for package in nupkg/*.nupkg; do
-            if [ "$package" != "nupkg/seiton.${VERSION}.nupkg" ]; then
-              push "$package"
-            fi
+          for package in nupkg/seiton.[a-z]*.nupkg "nupkg/seiton.${VERSION}.nupkg"; do
+            dotnet nuget push "$package" --api-key "${NUGET_API_KEY}" --source https://api.nuget.org/v3/index.json --skip-duplicate
           done
-          push "nupkg/seiton.${VERSION}.nupkg"
           echo "### NuGet published" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Package:** \`seiton ${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
         env:
