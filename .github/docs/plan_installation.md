@@ -250,6 +250,7 @@ checksums-sha256.txt
 - **`seiton.any` は `PublishAot` を無効にして pack する。** 有効のままだと、SDK 10 では `runtimeconfig.json` が「pack した SDK が知る最新パッチ」（例 10.0.15）を要求し、それより古いパッチの環境では起動できない。
 - **`seiton.any` には `RollForward=Major` が必須。** .NET 11 SDK だけの環境では net10.0 の tool が起動しない。
 - **AOT パッケージは OS をまたいで作れない。** RID ごとに対応する OS で pack し、最後に揃える。
+- **RID なしの `dotnet pack` は SDK 10 と 11 で動作が違う。** SDK 10 は `seiton` だけを作る。SDK 11 はホストでビルドできる RID も pack しようとし、restore にその RID がないため `NETSDK1047` で失敗する。`RuntimeIdentifiers` を足せば通るが、ランナーの glibc でリンクしたパッケージが混ざる。そのため RID なしのときだけ `CreateRidSpecificToolPackages=false` にする。CI の `dotnet-version: 10.0` は SDK を固定せず、ランナーにある SDK 11 が使われる。
 - **push の順序は制御しない。** 一括 push では `seiton` が最初になり、途中で失敗すると未公開のパッケージを参照する。nuget.org は push 後に検証するため、順序を付けても公開順は保証されない。失敗時はジョブを再実行すれば `--skip-duplicate` で残りが push される。
 - **Windows の `dnx.cmd` は終了コードを失うことがある。** SDK 10.0.3xx / 10.0.4xx のシムは `endlocal` で終わるため、lint 違反があっても 0 を返す（11.0.1xx では修正済み、Linux / macOS のシムは該当しない）。seiton 側では直せないので、`dotnet tool exec` をドキュメントで案内する。
 - `dnx` は `--help` / `--version` / `-v` を自分のオプションとして解釈する。seiton のオプションは `--` の後に置く。

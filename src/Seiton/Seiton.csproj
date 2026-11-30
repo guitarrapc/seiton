@@ -19,6 +19,8 @@
     <ToolCommandName>seiton</ToolCommandName>
     <!-- NativeAOT package per RID. Without the musl RIDs, Alpine selects the glibc package instead of "any". -->
     <ToolPackageRuntimeIdentifiers>linux-x64;linux-arm64;linux-musl-x64;linux-musl-arm64;win-x64;win-arm64;osx-x64;osx-arm64;any</ToolPackageRuntimeIdentifiers>
+    <!-- Without a RID, pack only the package that refers to the others. SDK 11 would also pack the RIDs that the host can build, which fails and would bypass the glibc floor. -->
+    <CreateRidSpecificToolPackages Condition="'$(RuntimeIdentifier)' == ''">false</CreateRidSpecificToolPackages>
     <!-- Run the "any" package on a newer major when .NET 10 is not installed. -->
     <RollForward>Major</RollForward>
     <Authors>guitarrapc</Authors>
