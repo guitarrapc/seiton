@@ -22,7 +22,7 @@
     <!-- Run the "any" package on a newer major when .NET 10 is not installed. -->
     <RollForward>Major</RollForward>
     <Authors>guitarrapc</Authors>
-    <Description>Lint and fix GitHub Actions workflow files and action metadata files.</Description>
+    <Description>Security focused static analysis linter and fixer for GitHub Actions.</Description>
     <PackageTags>github-actions;workflow;lint;linter;dotnet-tool</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/guitarrapc/seiton</PackageProjectUrl>
