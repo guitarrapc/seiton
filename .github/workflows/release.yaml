@@ -246,13 +246,10 @@ jobs:
         with:
           user: ${{ secrets.SYNCED_NUGET_USER }}
 
-      # The RID packages go first, so that seiton never refers to a package that was not pushed.
       - name: Push to NuGet.org
         run: |
           set -euo pipefail
-          for package in nupkg/seiton.[a-z]*.nupkg "nupkg/seiton.${VERSION}.nupkg"; do
-            dotnet nuget push "$package" --api-key "${NUGET_API_KEY}" --source https://api.nuget.org/v3/index.json --skip-duplicate
-          done
+          dotnet nuget push nupkg/seiton*.nupkg --api-key "${NUGET_API_KEY}" --source https://api.nuget.org/v3/index.json --skip-duplicate
           echo "### NuGet published" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Package:** \`seiton ${VERSION}\`" >> "$GITHUB_STEP_SUMMARY"
         env:
