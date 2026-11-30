@@ -86,7 +86,7 @@ public sealed class SecretsOutsideEnvRule() : RuleBase(RuleId.SecretsOutsideEnv)
             return false;
         }
 
-        if (ContainsSecretsReferenceInValue(node.Value))
+        if (ContainsSecretsReferenceInValue(node.UnescapedValue))
         {
             return true;
         }
@@ -96,7 +96,7 @@ public sealed class SecretsOutsideEnvRule() : RuleBase(RuleId.SecretsOutsideEnv)
             return false;
         }
 
-        var expression = TrimAsciiWhiteSpace(node.Expression.Value);
+        var expression = TrimAsciiWhiteSpace(node.Expression.UnescapedValue);
         return ContainsSecretsReferenceInExpression(expression);
     }
 

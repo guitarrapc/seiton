@@ -264,6 +264,23 @@ Repository-escaping paths are diagnosed rather than silently ignored. Filesystem
 
 Rules that perform filesystem-backed local resolution (`unpinned-uses`, `reusable-workflow`, `local-action-inputs`, and resolvers that depend on the same helper) share this base-directory policy.
 
+#### 4.5.3 Expressions in Quoted Scalars
+
+**Design decision**: a rule that parses an expression reads the decoded YAML value of the scalar, and reports the position where the text is written in the document (parser spec §2.6).
+
+A quoted scalar can write its value with escapes: `if: 'github.ref == ''refs/heads/main'''` is the condition `github.ref == 'refs/heads/main'`. The escaped spelling and the plain spelling of one value give the same diagnostics: the same rule, the same message, and the position of the same text. This applies to `if-cond`, `if-expr-wrapper`, `expr-undefined-var`, `template-injection`, `unsound-contains`, `bot-conditions`, `fake-ternary`, `secrets-outside-env`, `secrets-whole-context-access`, `job-secrets`, `workflow-secrets`, `unredacted-secrets` (the `env` values), `background-steps` (the constant `if:` check), and the three rules for direct `env`, `inputs` and `secrets` references in `run:`.
+
+Auto-fix:
+
+- `if-expr-wrapper` has two forms for a quoted condition, and it picks the one that gives a valid document:
+  - **Remove the quotes** and write a plain `${{ }}` scalar with the decoded value. The source text would put the YAML escapes inside the expression. This form is used only when the decoded value is valid as a plain scalar: it has no `: `, no ` #`, and no control character, and the scalar is the last token on its line.
+  - **Keep the quotes** and the source text, and write `${{ ` and ` }}` inside the quotes. This form is used in every other case, and in a flow collection, where `{` and `}` are indicators.
+  - A plain condition in a flow collection gets no fix, because it has no quotes that could keep the wrapper.
+- **Lesson learned**: the fix removed the quotes for every quoted condition. `if: "github.ref == 'a: b'"` became `if: ${{ github.ref == 'a: b' }}`, which YAML reads as a mapping, and the file stayed broken after the run. The decoded value made more inputs reach this (`'a\x3a b'`), but the plain spelling `'a: b'` and a condition in a flow mapping had the same result before. A fix that changes the quoting of a scalar must check that the new spelling is valid where it is written.
+- A fix that writes shell text into `run:` (`template-injection` and the three direct-reference rules) is not offered when the `run:` scalar has escapes. The new text would need YAML escapes of its own. The diagnostic is reported without a fix.
+
+Limits that remain are listed in parser spec §2.6 ("Still open"). The shell context that the direct-reference rules read is also taken from the decoded value (§5.8.13).
+
 ---
 
 ## 5. Lint Configuration Contract
@@ -691,6 +708,13 @@ Notes:
 - Single quotes nested inside a double-quoted string do not enter shell single-quote state; expressions there follow the expandable row.
 - Complex single-quoted tokens (for example `'pre-${{ env.VERSION }}-post'`) are diagnosed under `strict: true` for env/inputs but remain no-fix.
 - Shell single-quote detection is line-scoped (quotes are not tracked across newlines).
+- The shell context is read from the script, which is the YAML value of `run:`. The quotes of a quoted YAML scalar are not shell quotes: `run: 'echo ${{ env.FOO }}'` is the script `echo ${{ env.FOO }}` and follows the expandable row. A shell quote written with a YAML escape counts: `run: 'echo ''${{ env.FOO }}'''` is the script `echo '${{ env.FOO }}'` and follows the single-quoted row. `template-injection` uses the same reading to decide whether a fix is offered.
+- No fix is offered when the new shell text would need YAML escapes: the `run:` scalar has escapes already (§4.5.3), or the fix writes shell double quotes into a quoted YAML scalar (the `run-env` rewrite of a simple single-quoted token).
+
+**Lesson learned**: the shell context was first read from the document line, from the start of the line to the expression. For a block scalar and for a plain scalar this is the script. For a quoted YAML scalar it is not, and the YAML quote was read as a shell quote. The results were wrong in both directions:
+
+- `run: 'echo ${{ env.FOO }}'` was not reported by `run-env` and `run-inputs`, and `run-secrets` reported it as a no-expand context.
+- `run: "echo '${{ env.FOO }}'"` is a no-expand context, and it was reported as expandable. The offered fix put a shell variable inside the single quotes, where the shell does not expand it, so the fix changed what the script prints.
 
 ### 5.9 Minimal and Advanced Example Configuration File
 

@@ -157,7 +157,7 @@ public sealed class UnredactedSecretsRule() : RuleBase(RuleId.UnredactedSecrets)
             return false;
         }
 
-        if (ContainsSecretsReferenceInValue(node.Value))
+        if (ContainsSecretsReferenceInValue(node.UnescapedValue))
         {
             return true;
         }
@@ -167,7 +167,7 @@ public sealed class UnredactedSecretsRule() : RuleBase(RuleId.UnredactedSecrets)
             return false;
         }
 
-        var expression = TrimAsciiWhiteSpace(node.Expression.Value);
+        var expression = TrimAsciiWhiteSpace(node.Expression.UnescapedValue);
         return ContainsSecretsReferenceInExpression(expression);
     }
 

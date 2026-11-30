@@ -51,7 +51,7 @@ public sealed class JobSecretsRule() : RuleBase(RuleId.JobSecrets)
             return false;
         }
 
-        if (ContainsReferenceInValue(node.Value))
+        if (ContainsReferenceInValue(node.UnescapedValue))
         {
             return true;
         }
@@ -61,7 +61,7 @@ public sealed class JobSecretsRule() : RuleBase(RuleId.JobSecrets)
             return false;
         }
 
-        var expression = TrimAsciiWhiteSpace(node.Expression.Value);
+        var expression = TrimAsciiWhiteSpace(node.Expression.UnescapedValue);
         return ContainsReferenceInExpression(expression);
     }
 

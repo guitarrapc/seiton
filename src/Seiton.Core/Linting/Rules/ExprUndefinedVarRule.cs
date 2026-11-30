@@ -216,7 +216,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
 
     private void ValidateInputDefaultType(WorkflowCallEventInputRef input, (byte[] NameUtf8, ExprType Type)[] overrides)
     {
-        var value = input.Default.Value;
+        var value = input.Default.UnescapedValue;
         if (value.Length == 0)
         {
             return;
@@ -654,7 +654,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
             return;
         }
 
-        var value = node.Value;
+        var value = node.UnescapedValue;
         if (value.Length == 0)
         {
             return;
@@ -680,7 +680,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
                 continue;
             }
 
-            var exprLocation = ComputeExpressionLocation(nodeRange, value, bodyStart - 3);
+            var exprLocation = ComputeExpressionLocation(nodeRange, node.Value, node.SourceIndexOf(bodyStart - 3));
             ValidateExpression(expression, context, exprLocation, report, target);
 
             // Template type check: object/array/null interpolated in ${{ }} outside if conditions
@@ -703,7 +703,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
         TTarget target)
     {
         if (!node.HasValue || Config.Utf8Yaml is null) return;
-        var value = node.Value;
+        var value = node.UnescapedValue;
         if (value.Length == 0) return;
 
         var nodeRange = node.Range;
@@ -714,7 +714,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
             var expression = TrimAsciiWhiteSpace(value.Slice(bodyStart, bodyLength));
             if (expression.Length == 0) continue;
 
-            var exprLocation = ComputeExpressionLocation(nodeRange, value, bodyStart - 3);
+            var exprLocation = ComputeExpressionLocation(nodeRange, node.Value, node.SourceIndexOf(bodyStart - 3));
             ValidateExpression(expression, context, exprLocation, report, target);
         }
     }
@@ -775,7 +775,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
             return;
         }
 
-        var value = node.Value;
+        var value = node.UnescapedValue;
         if (value.Length == 0)
         {
             return;
@@ -798,7 +798,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
                 continue;
             }
 
-            var location = ComputeExpressionLocation(nodeRange, value, bodyStart - 3);
+            var location = ComputeExpressionLocation(nodeRange, node.Value, node.SourceIndexOf(bodyStart - 3));
 
             // Context availability check
             VisitExpressionNode(
@@ -986,7 +986,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
             return;
         }
 
-        var value = envExpression.Value;
+        var value = envExpression.UnescapedValue;
         if (value.Length == 0)
         {
             return;
@@ -1031,7 +1031,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
             return;
         }
 
-        var value = expressionNode.Value;
+        var value = expressionNode.UnescapedValue;
         if (value.Length == 0)
         {
             return;

@@ -51,7 +51,8 @@ public sealed class IfExprWrapperRule() : RuleBase(RuleId.IfExprWrapper)
             return;
         }
 
-        var raw = condition.Value;
+        // The condition is the YAML value: a quoted scalar may write it with escapes.
+        var raw = condition.UnescapedValue;
         if (raw.Length == 0)
         {
             return;
@@ -82,12 +83,11 @@ public sealed class IfExprWrapperRule() : RuleBase(RuleId.IfExprWrapper)
         // This is an expression without ${{ }} wrapper — emit warning with optional auto-fix
         var slice = condition.Slice;
         var range = condition.Range;
-        var (message, fixText) = GetOrBuildDiagnosticStrings(slice, Config.Utf8Yaml, containsMarker);
+        var (message, fixText) = GetOrBuildDiagnosticStrings(slice, raw, Config.Utf8Yaml, containsMarker);
 
         DiagnosticFix? fix = null;
-        if (canFix)
+        if (canFix && TryBuildFixEdit(condition, slice, raw, fixText, out var edit))
         {
-            var edit = BuildFixEdit(condition, slice, fixText);
             fix = new DiagnosticFix(FixDescription, [edit]);
         }
 
@@ -140,33 +140,90 @@ public sealed class IfExprWrapperRule() : RuleBase(RuleId.IfExprWrapper)
         return true;
     }
 
-    /// <summary>Builds the TextEdit, expanding range to include surrounding quotes if needed.</summary>
-    private TextEdit BuildFixEdit(StringRef condition, Utf8Slice slice, string fixText)
+    /// <summary>
+    /// Builds the edit. A quoted condition loses its quotes only when the wrapped value is a
+    /// valid plain scalar at that place. Otherwise the quotes and the source text stay, and
+    /// <c>${{ }}</c> is written inside the quotes.
+    /// </summary>
+    private bool TryBuildFixEdit(StringRef condition, Utf8Slice slice, ReadOnlySpan<byte> value, string fixText, out TextEdit edit)
     {
-        var offset = slice.Offset;
-        var length = slice.Length;
-
-        // If the node is quoted, expand the range to include surrounding quotes
-        if (condition.Quoted && Config.Utf8Yaml is not null)
+        edit = default;
+        var source = Config.Utf8Yaml;
+        if (source is null)
         {
-            var before = offset - 1;
-            var after = offset + length;
-            if (before >= 0 && after < Config.Utf8Yaml.Length)
+            return false;
+        }
+
+        if (!condition.Quoted)
+        {
+            // A plain scalar has no quotes that could keep the wrapper inside a flow collection.
+            if (!EndsItsLine(source, slice.Offset + slice.Length))
             {
-                var bc = Config.Utf8Yaml[before];
-                var ac = Config.Utf8Yaml[after];
-                if ((bc == (byte)'\'' && ac == (byte)'\'') || (bc == (byte)'"' && ac == (byte)'"'))
-                {
-                    offset = before;
-                    length += 2;
-                }
+                return false;
+            }
+
+            edit = new TextEdit(slice.Offset, slice.Length, fixText);
+            return true;
+        }
+
+        // The slice of a quoted scalar is the text between its quotes. A node can also show only
+        // the part of that text that is the value (`"a\\"`), and then no edit of the slice is safe.
+        var open = slice.Offset - 1;
+        var close = slice.Offset + slice.Length;
+        if (open < 0
+            || close >= source.Length
+            || source[open] is not ((byte)'\'' or (byte)'"')
+            || source[close] != source[open])
+        {
+            return false;
+        }
+
+        if (IsSafeAsPlainScalar(value) && EndsItsLine(source, close + 1))
+        {
+            edit = new TextEdit(open, slice.Length + 2, fixText);
+            return true;
+        }
+
+        var sourceText = System.Text.Encoding.UTF8.GetString(source, slice.Offset, slice.Length);
+        edit = new TextEdit(slice.Offset, slice.Length, $"${{{{ {sourceText} }}}}");
+        return true;
+    }
+
+    // `: ` starts a mapping value and ` #` starts a comment, so a plain scalar cannot hold them.
+    // A control character needs an escape, which only a double-quoted scalar has.
+    private static bool IsSafeAsPlainScalar(ReadOnlySpan<byte> value)
+    {
+        for (var i = 0; i < value.Length; i++)
+        {
+            var b = value[i];
+            if (b < 0x20 || b == 0x7F)
+            {
+                return false;
+            }
+
+            if (i + 1 < value.Length
+                && ((b == (byte)':' && value[i + 1] == (byte)' ') || (b == (byte)' ' && value[i + 1] == (byte)'#')))
+            {
+                return false;
             }
         }
 
-        return new TextEdit(offset, length, fixText);
+        return true;
     }
 
-    private (string Message, string FixText) GetOrBuildDiagnosticStrings(Utf8Slice currentSlice, byte[] utf8Yaml, bool containsMarker)
+    // In a flow collection `{`, `}`, `[`, `]` and `,` are indicators, and the wrapped value holds
+    // `{` and `}`. A scalar in a flow collection is followed by one of them on its line.
+    private static bool EndsItsLine(byte[] source, int index)
+    {
+        while (index < source.Length && source[index] is (byte)' ' or (byte)'\t')
+        {
+            index++;
+        }
+
+        return index >= source.Length || source[index] is (byte)'\n' or (byte)'\r' or (byte)'#';
+    }
+
+    private (string Message, string FixText) GetOrBuildDiagnosticStrings(Utf8Slice currentSlice, ReadOnlySpan<byte> value, byte[] utf8Yaml, bool containsMarker)
     {
         // §9: reuse cached strings when the same condition bytes repeat (same file only)
         if (_lastMessage is not null
@@ -180,7 +237,7 @@ public sealed class IfExprWrapperRule() : RuleBase(RuleId.IfExprWrapper)
         }
 
         // Trim trailing whitespace/newlines (block scalars include trailing \n)
-        var rawSpan = utf8Yaml.AsSpan(currentSlice.Offset, currentSlice.Length);
+        var rawSpan = value;
         while (rawSpan.Length > 0 && rawSpan[rawSpan.Length - 1] is (byte)'\n' or (byte)'\r' or (byte)' ' or (byte)'\t')
         {
             rawSpan = rawSpan[..^1];

@@ -13,6 +13,9 @@ public sealed class TemplateInjectionRule() : RuleBase(RuleId.TemplateInjection)
     private WorkflowRef _currentWorkflow;
     private JobRef _currentJob;
     private bool _fixAttachedForCurrentStep;
+
+    // The value node that the current sink check reads, for mapping a position to the source.
+    private StringRef _sinkNode;
     private static readonly string[][] untrustedPaths =
     [
         ["github", "event", "issue", "title"],
@@ -133,7 +136,9 @@ public sealed class TemplateInjectionRule() : RuleBase(RuleId.TemplateInjection)
             return;
         }
 
-        var value = valueNode.Value;
+        // The sink text is the YAML value. A position in it is mapped back to the source text.
+        var value = valueNode.UnescapedValue;
+        _sinkNode = valueNode;
         var valueSlice = valueNode.Slice;
         var lineStarts = Config.GetLineStarts();
         var searchStart = 0;
@@ -162,8 +167,9 @@ public sealed class TemplateInjectionRule() : RuleBase(RuleId.TemplateInjection)
             }
 
             // Full ${{ ... }} expression span within the source
-            var exprAbsoluteOffset = valueSlice.Offset + bodyStart - 3;
-            var exprLength = nextSearchStart - (bodyStart - 3);
+            var exprSourceIndex = valueNode.SourceIndexOf(bodyStart - 3);
+            var exprAbsoluteOffset = valueSlice.Offset + exprSourceIndex;
+            var exprLength = valueNode.SourceIndexOf(nextSearchStart) - exprSourceIndex;
 
             ReportUntrustedReferences(step, parseResult, expression, valueSlice, bodyStart, trimOffset, lineStarts, sinkName, exprAbsoluteOffset, exprLength);
         }
@@ -334,13 +340,13 @@ public sealed class TemplateInjectionRule() : RuleBase(RuleId.TemplateInjection)
         var rootTokenOffset = FindRootIdentifierOffset(nodeId, nodes);
 
         // Compute precise position: absolute offset in UTF-8 YAML
-        var absoluteStart = valueSlice.Offset + bodyStart + trimOffset + rootTokenOffset;
+        var absoluteStart = valueSlice.Offset + _sinkNode.SourceIndexOf(bodyStart + trimOffset + rootTokenOffset);
         var start = OffsetToLineColumn(lineStarts, absoluteStart);
 
         // End position spans the entire path expression
         var lastNode = nodes[nodeId];
         var endOffset = lastNode.Token.Offset + lastNode.Token.Length;
-        var absoluteEnd = valueSlice.Offset + bodyStart + trimOffset + endOffset;
+        var absoluteEnd = valueSlice.Offset + _sinkNode.SourceIndexOf(bodyStart + trimOffset + endOffset);
         var end = OffsetToLineColumn(lineStarts, absoluteEnd - 1);
 
         var location = new TextRange(
@@ -375,6 +381,13 @@ public sealed class TemplateInjectionRule() : RuleBase(RuleId.TemplateInjection)
             return false;
         }
 
+        // The replacement is shell text. Inside a quoted scalar with escapes it would need YAML
+        // escapes of its own, so no fix is offered there.
+        if (_sinkNode.HasEscapes)
+        {
+            return false;
+        }
+
         // Only one fix per step: multiple fixes would produce env insertion edits at
         // the same offset, causing FixEngine.Apply to throw. The multi-pass CLI will
         // fix remaining expressions on subsequent passes.
@@ -403,7 +416,7 @@ public sealed class TemplateInjectionRule() : RuleBase(RuleId.TemplateInjection)
         }
 
         // Skip fix when expression is inside shell single quotes where ${VAR} won't expand
-        if (IsInsideShellSingleQuotes(Config.Utf8Yaml, exprAbsoluteOffset))
+        if (IsInsideShellSingleQuotes(_sinkNode, exprAbsoluteOffset - _sinkNode.Slice.Offset))
         {
             return false;
         }

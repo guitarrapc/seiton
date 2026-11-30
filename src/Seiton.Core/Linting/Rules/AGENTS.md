@@ -296,6 +296,25 @@ public override void VisitWorkflowPre(WorkflowRef workflow)
 if (ExpressionScanHelpers.ContainsExpressionMarker(node.Id, Arena)) return;
 ```
 
+**Expressions in a value** — parse the YAML value, report at the source. `Value` is the source text, so a quoted scalar with escapes holds them: `'a == ''b'''` reads as `a == ''b''` and does not parse. `UnescapedValue` is the YAML value (`a == 'b'`), and `SourceIndexOf` maps an index in it back to `Value`. Both are the identity for a scalar without escapes (spec: `Seiton_Parser_spec.md` §2.6, `Seiton_Linter_spec.md` §4.5.3):
+
+```csharp
+var value = node.UnescapedValue;                // not node.Value
+while (TryFindExpression(value, searchStart, out var bodyStart, out var bodyLength, out var next))
+{
+    searchStart = next;
+    var parseResult = Config.ParseExpression(TrimAsciiWhiteSpace(value.Slice(bodyStart, bodyLength)));
+    // An index in UnescapedValue is a document offset only after the mapping:
+    var offset = node.Slice.Offset + node.SourceIndexOf(bodyStart - 3);
+}
+
+if (node.HasEscapes) { /* no fix that writes shell or other non-YAML text into this scalar */ }
+```
+
+Add the rule's case to `RuleInterfaceTests.EscapedExpressions.cs`: it lints the plain and the escaped spelling of one value and expects the same diagnostics.
+
+**Shell context of a `run:` script** — read it from the script, not from the document line. The quotes of a quoted YAML scalar are not shell quotes (`run: 'echo ${{ env.X }}'` is the script `echo ${{ env.X }}`). Use `RunContextDirectUseAnalyzer.IsInsideShellSingleQuotes(runNode, scriptIndex)`, where `scriptIndex` is an index in `runNode.UnescapedValue`. A fix that writes shell double quotes must check `runNode.Quoted` first.
+
 **Lazy cost at emission** — do not compute locations/messages on early-return paths; most steps emit nothing (see `UnpinnedUsesRule.BuildRefLocation` for the precedent, and use `Config.GetLineStarts()` — never scan from the start of the file per diagnostic).
 
 ## Diagnostic Conventions

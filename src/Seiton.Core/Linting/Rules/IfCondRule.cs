@@ -33,7 +33,8 @@ public sealed class IfCondRule() : RuleBase(RuleId.IfCond)
             return;
         }
 
-        var raw = condition.Value;
+        // The condition is the YAML value: a quoted scalar may write it with escapes.
+        var raw = condition.UnescapedValue;
         if (raw.Length == 0)
         {
             return;

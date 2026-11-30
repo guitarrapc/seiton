@@ -25,7 +25,7 @@ public sealed class FakeTernaryRule() : RuleBase(RuleId.FakeTernary)
             return;
         }
 
-        var raw = condition.Value;
+        var raw = condition.UnescapedValue;
         if (raw.Length == 0)
         {
             return;

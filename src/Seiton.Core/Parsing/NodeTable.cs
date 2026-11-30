@@ -39,6 +39,31 @@ internal struct NodeTable<T> where T : struct
         return _count++;
     }
 
+    /// <summary>Appends <paramref name="rows"/> and returns the index of the first one.</summary>
+    public int AddRange(ReadOnlySpan<T> rows)
+    {
+        var required = _count + rows.Length;
+        if (_rows is null)
+        {
+            _rows = ArrayPool<T>.Shared.Rent(Math.Max(DefaultCapacity, required));
+        }
+        else if (required > _rows.Length)
+        {
+            var grown = ArrayPool<T>.Shared.Rent(Math.Max(_rows.Length * 2, required));
+            Array.Copy(_rows, grown, _count);
+            ArrayPool<T>.Shared.Return(_rows);
+            _rows = grown;
+        }
+
+        rows.CopyTo(_rows.AsSpan(_count));
+        var first = _count;
+        _count = required;
+        return first;
+    }
+
+    /// <summary>Gets <paramref name="length"/> consecutive rows starting at <paramref name="first"/>.</summary>
+    public readonly ReadOnlySpan<T> AsSpan(int first, int length) => _rows.AsSpan(first, length);
+
     public readonly ref readonly T this[int index]
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -98,9 +98,25 @@ public static partial class WorkflowParser
             errorMark = mark;
         }
 
-        var node = arena.AddString(slice, isQuoted, BuildScalarLocation(mark, valueUtf8.Length));
+        var node = AddStringValue(arena, slice, isQuoted, BuildScalarLocation(mark, valueUtf8.Length), valueUtf8);
 
         reader.Read();
+        return node;
+    }
+
+    /// <summary>
+    /// Adds the string node of a value. The node is a slice of the source. When the scalar is
+    /// quoted and its source text is not the YAML value, the arena keeps the value too
+    /// (parser spec §2.6).
+    /// </summary>
+    private static StringNodeId AddStringValue(AstArena arena, Utf8Slice slice, bool isQuoted, TextRange range, ReadOnlySpan<byte> valueUtf8)
+    {
+        var node = arena.AddString(slice, isQuoted, range);
+        if (isQuoted && !slice.AsSpan(arena.Source).SequenceEqual(valueUtf8))
+        {
+            arena.SetStringUnescapedValue(node, valueUtf8);
+        }
+
         return node;
     }
 

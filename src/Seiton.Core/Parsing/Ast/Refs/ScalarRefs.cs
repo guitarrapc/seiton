@@ -50,8 +50,28 @@ public readonly struct StringRef : IEquatable<StringRef>
     /// <summary>The underlying scalar handle (for caching / advanced scenarios).</summary>
     public StringNodeId Id => _id;
 
-    /// <summary>The UTF-8 value bytes (empty when absent).</summary>
+    /// <summary>
+    /// The UTF-8 value bytes as written in the source (empty when absent). An offset in
+    /// <see cref="Value"/> is an offset in the document.
+    /// </summary>
     public ReadOnlySpan<byte> Value => _arena is null ? default : ArenaChecked!.GetStringValue(_id);
+
+    /// <summary>
+    /// The YAML value: <see cref="Value"/> with the escapes of a quoted scalar resolved
+    /// (<c>'it''s'</c> is <c>it's</c>). It is the same bytes as <see cref="Value"/> for a scalar
+    /// without escapes, and for a block scalar. Read it to interpret the content, and map an index
+    /// in it back to the document with <see cref="SourceIndexOf"/>.
+    /// </summary>
+    public ReadOnlySpan<byte> UnescapedValue => _arena is null ? default : ArenaChecked!.GetStringUnescapedValue(_id);
+
+    /// <summary>Whether <see cref="UnescapedValue"/> differs from <see cref="Value"/>.</summary>
+    public bool HasEscapes => _arena is not null && ArenaChecked!.HasStringUnescapedValue(_id);
+
+    /// <summary>
+    /// Maps an index in <see cref="UnescapedValue"/> to the index in <see cref="Value"/> where
+    /// that byte is written. An index inside one escape maps to the start of the escape.
+    /// </summary>
+    public int SourceIndexOf(int unescapedIndex) => _arena is null ? unescapedIndex : ArenaChecked!.GetStringSourceIndex(_id, unescapedIndex);
 
     /// <summary>The value as an offset/length slice into the source YAML.</summary>
     public Utf8Slice Slice => _arena is null ? default : ArenaChecked!.GetStringSlice(_id);

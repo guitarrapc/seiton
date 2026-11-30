@@ -236,7 +236,7 @@ public static partial class WorkflowParser
                 AddError(ref diagnostics, $"on.{eventInfo.Name}.types contains unsupported activity type: {Encoding.UTF8.GetString(valueUtf8)}", mark);
             }
 
-            var node = arena.AddString(slice, reader.IsScalarQuoted(), BuildScalarLocation(mark, valueUtf8.Length));
+            var node = AddStringValue(arena, slice, reader.IsScalarQuoted(), BuildScalarLocation(mark, valueUtf8.Length), valueUtf8);
             reader.Read();
             return arena.AddStringIdList([node]);
         }
@@ -270,7 +270,7 @@ public static partial class WorkflowParser
                     AddError(ref diagnostics, $"on.{eventInfo.Name}.types contains unsupported activity type: {Encoding.UTF8.GetString(valueUtf8)}", mark);
                 }
 
-                list.Add(arena.AddString(slice, reader.IsScalarQuoted(), BuildScalarLocation(mark, valueUtf8.Length)));
+                list.Add(AddStringValue(arena, slice, reader.IsScalarQuoted(), BuildScalarLocation(mark, valueUtf8.Length), valueUtf8));
                 reader.Read();
             }
 
