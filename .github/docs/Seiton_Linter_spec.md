@@ -1566,6 +1566,18 @@ An `unpinned-uses` diagnostic fix replaces the `@ref` portion of the `uses:` val
 
 The separator between SHA and comment defaults to ` # ` (matches pinact's `separator` default). Comment usually follows the resolved ref string; for alias-like version refs (`vN`, `vN.M`) Seiton promotes the comment to the highest compatible concrete tag on the same commit when available (for example `v1` -> `v1.0.2`).
 
+The comment must not become part of the value, and it must not hide the rest of the line:
+
+| Form of the value | Fix |
+|---|---|
+| Plain | `uses: actions/checkout@<sha40> # v6.0.2` |
+| Quoted | After the closing quote: `uses: "actions/checkout@<sha40>" # v6.0.2` |
+| Before an existing comment | `uses: actions/checkout@<sha40> # v6.0.2 # existing` |
+| More YAML follows on the line, such as `,` or `}` of a flow mapping | SHA without a comment: `{uses: actions/checkout@<sha40>, id: x}` |
+| Block scalar (`>-`, `\|-`) | SHA without a comment |
+| Plain, on a line after its key, when there is more than white space between them (`uses: # note`) | SHA without a comment, because the fix does not tell it apart from a block scalar |
+| Ends with white space or a line break, such as a block scalar without `-` | No fix. The rule does not accept a SHA with white space after it |
+
 If the ref is already a 40-hex SHA, it is considered already pinned; no fix is generated.
 
 **Edit anchor resolution:** Pin fixes replace the full `uses:` reference string (for example `actions/checkout@v6`), but the diagnostic `TextRange` may cover only the `@ref` suffix. When the same reference string appears multiple times in one file, edit offset resolution must use the diagnostic anchor (the `@ref` range start) to select the occurrence whose byte span contains that anchor—not the file's first textual match.
@@ -1580,6 +1592,8 @@ An `unpinned-image` diagnostic fix appends `@sha256:<hex>` to the image referenc
 - After: `uses: docker://ghcr.io/astral-sh/uv:latest@sha256:<hex>`
 
 Tag is preserved (not replaced). This matches dockerfile-pin's output format. The digest is appended as `@sha256:...` so the image still references the same named tag, but is now content-addressed.
+
+A value that ends with white space or a line break, such as a block scalar without `-`, gets no fix. The resolver ignores the white space, but the rule does not accept a digest with white space after it.
 
 If the image reference already contains `@sha256:`, it is considered already pinned; no fix is generated.
 

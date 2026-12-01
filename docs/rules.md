@@ -2901,6 +2901,7 @@ gh actions-lock .github/workflows/ci.yml   # one workflow
 
 - Network remediation requires connectivity/API quota and is more reliable with `GITHUB_TOKEN` set. Verify that resolved SHAs match the intended release line and policy before merge.
 - When the same unpinned action appears in multiple steps or jobs, `--fix --enable-pin-network` pins each occurrence independently.
+- The version comment is left out where it would break the YAML or become part of the value, such as in `{uses: actions/checkout@v6}` on one line or in a block scalar (`uses: >-`).
 - If fix edits from different rules overlap, Seiton applies non-conflicting fixes first and retries remaining fixes on the updated file. If a fix still cannot be applied, the command reports conflicting `rule-id` values and stops on that file.
 - `gh actions-lock` can also rewrite `uses:` refs, for example `v4` to a full version tag. Review its changes to workflow files.
 - Keep exceptions explicit via `ignore-actions` so mutable-ref usage remains auditable.
