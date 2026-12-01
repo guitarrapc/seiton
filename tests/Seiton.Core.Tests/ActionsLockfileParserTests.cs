@@ -43,7 +43,29 @@ public sealed class ActionsLockfileParserTests
             ("branch", Pin("actions/checkout@main", "main", $"sha1-{CheckoutSha}"), "actions", "checkout", "main"),
             ("ref with slash", Pin("github/gh-actions-lock@verify/v0.5.1", "verify/v0.5.1", $"sha1-{CheckoutSha}"), "github", "gh-actions-lock", "verify/v0.5.1"),
             ("full sha key records a tag", Pin($"actions/checkout@{CheckoutSha}", "v7.0.1", $"sha1-{CheckoutSha}"), "actions", "checkout", CheckoutSha),
-            ("full sha reference in upper case", Pin($"actions/checkout@{CheckoutSha}", "v7.0.1", $"sha1-{CheckoutSha}"), "actions", "checkout", CheckoutSha.ToUpperInvariant()),
+            ("full sha key records a tag with an at sign", Pin($"actions/checkout@{CheckoutSha}", "predicate@1.1.4", $"sha1-{CheckoutSha}"), "actions", "checkout", CheckoutSha),
+            ("full sha key in upper case", Pin($"actions/checkout@{Sha256.ToUpperInvariant()}", "v7.0.1", $"sha256-{Sha256}"), "actions", "checkout", Sha256.ToUpperInvariant()),
+            ("ref with upper case", Pin("actions/checkout@Release-V7", "Release-V7", $"sha1-{CheckoutSha}"), "actions", "checkout", "Release-V7"),
+            ("repository case of the key", Valid.Replace("actions/checkout", "actions/CheckOut"), "actions", "checkout", "v7.0.1"),
+            ("document start marker", "---\n" + Valid, "actions", "checkout", "v7.0.1"),
+            ("value with comment", Valid.Replace("owner_id: 44036562", "owner_id: 44036562 # actions"), "actions", "checkout", "v7.0.1"),
+            ("non-ASCII branch", Pin("actions/checkout@\u30ea\u30ea\u30fc\u30b9", "\u30ea\u30ea\u30fc\u30b9", $"sha1-{CheckoutSha}"), "actions", "checkout", "\u30ea\u30ea\u30fc\u30b9"),
+            ("ref that only contains -g", Pin("actions/checkout@v1-gold", "v1-gold", $"sha1-{CheckoutSha}"), "actions", "checkout", "v1-gold"),
+            ("tenant with the longest label is on another host only for its own entry", Valid.Replace("dependencies:", $"dependencies:\n    'octo-org/x@v1':\n        ref: 'v1'\n        commit: 'sha1-{CheckoutSha}'\n        owner_id: 1\n        repo_id: 1\n        hostname: {new string('a', 63)}.ghe.com"), "actions", "checkout", "v7.0.1"),
+            ("tenant label with digit and dash", Valid.Replace("dependencies:", $"dependencies:\n    'octo-org/x@v1':\n        ref: 'v1'\n        commit: 'sha1-{CheckoutSha}'\n        owner_id: 1\n        repo_id: 1\n        hostname: octo-corp1.ghe.com"), "actions", "checkout", "v7.0.1"),
+            ("repository name with dot", Pin("octo-org/my.repo@v1", "v1", $"sha1-{CheckoutSha}"), "octo-org", "my.repo", "v1"),
+            ("repository name with underscore", Pin("octo-org/my_repo@v1", "v1", $"sha1-{CheckoutSha}"), "octo-org", "my_repo", "v1"),
+            ("branch of 40 characters that is not a sha", Pin($"actions/checkout@{new string('z', 40)}", new string('z', 40), $"sha1-{CheckoutSha}"), "actions", "checkout", new string('z', 40)),
+            ("ref with three digits after -g", Pin("actions/checkout@v1-gabc", "v1-gabc", $"sha1-{CheckoutSha}"), "actions", "checkout", "v1-gabc"),
+            ("ref with -g in the middle", Pin("actions/checkout@v1-gabcd-x", "v1-gabcd-x", $"sha1-{CheckoutSha}"), "actions", "checkout", "v1-gabcd-x"),
+            ("flow sequence on the line of its key", Valid.Replace("'.github/workflows/ci.yml':\n        - 'actions/checkout@v7.0.1'", "'.github/workflows/ci.yml': ['actions/checkout@v7.0.1']"), "actions", "checkout", "v7.0.1"),
+            ("flow mapping on the line of its key", $"version: v0.0.3\nworkflows: {{{Workflow}: [a/b@v1]}}\ndependencies:\n  a/b@v1: {{ref: v1, commit: sha1-{CheckoutSha}, owner_id: 1, repo_id: 2}}\n", "a", "b", "v1"),
+            ("flow mapping over several lines", $"version: v0.0.3\nworkflows:\n  {Workflow}: [a/b@v1]\ndependencies:\n  a/b@v1: {{\n    ref: v1,\n    commit: sha1-{CheckoutSha},\n    owner_id: 1,\n    repo_id: 2\n  }}\n", "a", "b", "v1"),
+            ("flow mapping after the document marker", $"--- {{version: v0.0.3, workflows: {{{Workflow}: [a/b@v1]}}, dependencies: {{a/b@v1: {{ref: v1, commit: sha1-{CheckoutSha}, owner_id: 1, repo_id: 2}}}}}}\n", "a", "b", "v1"),
+            ("ref with a word after -g", Pin("actions/checkout@v1-gzbeef", "v1-gzbeef", $"sha1-{CheckoutSha}"), "actions", "checkout", "v1-gzbeef"),
+            ("percent sign inside a line", Valid.Replace("workflows:", "# 100%\nworkflows:"), "actions", "checkout", "v7.0.1"),
+            ("algorithm of sha256 in upper case", Pin("actions/checkout@v7.0.1", "v7.0.1", $"SHA256-{Sha256}"), "actions", "checkout", "v7.0.1"),
+            ("other workflow path with two dots inside a name", Valid.Replace("dependencies:", "    '.github/workflows/a..b.yml': []\ndependencies:"), "actions", "checkout", "v7.0.1"),
             ("sha256 commit", Pin("actions/checkout@v7.0.1", "v7.0.1", $"sha256-{Sha256}"), "actions", "checkout", "v7.0.1"),
             ("algorithm in upper case", Pin("actions/checkout@v7.0.1", "v7.0.1", $"SHA1-{CheckoutSha.ToUpperInvariant()}"), "actions", "checkout", "v7.0.1"),
             ("github.com hostname", Pin("actions/checkout@v7.0.1", "v7.0.1", $"sha1-{CheckoutSha}", "        hostname: github.com"), "actions", "checkout", "v7.0.1"),
@@ -66,6 +88,8 @@ public sealed class ActionsLockfileParserTests
         {
             ("other ref", Valid, "actions", "checkout", "v7"),
             ("ref differs only by case", Valid, "actions", "checkout", "V7.0.1"),
+            ("full sha key records its own sha", Pin($"actions/checkout@{CheckoutSha}", CheckoutSha.ToUpperInvariant(), $"sha1-{CheckoutSha}"), "actions", "checkout", CheckoutSha),
+            ("full sha differs only by case", shaOnly, "actions", "checkout", CheckoutSha.ToUpperInvariant()),
             ("ref is a prefix of the key", Valid, "actions", "checkout", "v7.0.1-beta"),
             ("other repo", Valid, "actions", "cache", "v7.0.1"),
             ("other owner", Valid, "action", "checkout", "v7.0.1"),
@@ -73,6 +97,7 @@ public sealed class ActionsLockfileParserTests
             ("commit of a tag that is locked by tag", Valid, "actions", "checkout", CheckoutSha),
             ("listed without dependency entry", Valid.Replace("'actions/checkout@v7.0.1':", "'actions/checkout@v7.0.0':").Replace("ref: 'v7.0.1'", "ref: 'v7.0.0'"), "actions", "checkout", "v7.0.1"),
             ("dependency entry that the workflow does not list", Valid.Replace("- 'actions/checkout@v7.0.1'", "- 'actions/cache@v6.1.0'"), "actions", "checkout", "v7.0.1"),
+            ("full sha key on another host", Pin($"actions/checkout@{CheckoutSha}", "v7.0.1", $"sha1-{CheckoutSha}", "        hostname: octocorp.ghe.com"), "actions", "checkout", CheckoutSha),
             ("hostname other than github.com", Pin("actions/checkout@v7.0.1", "v7.0.1", $"sha1-{CheckoutSha}", "        hostname: octocorp.ghe.com"), "actions", "checkout", "v7.0.1"),
         };
 
@@ -129,12 +154,25 @@ public sealed class ActionsLockfileParserTests
             ("sequence root", "- a\n", "must be a mapping"),
             ("scalar root", "v0.0.3\n", "must be a mapping"),
             ("malformed yaml", "version: 'v0.0.3\nworkflows: [", "invalid YAML"),
-            ("malformed yaml after the root mapping", "{version: v0.0.3}\n}\n", "invalid YAML"),
-            ("content after the root mapping", "{version: v0.0.3}\n- a\n", "invalid YAML"),
+            ("malformed yaml after the root mapping", "version: v0.0.3\nworkflows: {}\n]\n", "invalid YAML"),
+            ("flow mapping at the root", "{version: v0.0.3}\n", "line 1: a flow mapping at the start of a line is not supported"),
+            ("flow mapping at the root after a comment", "# a\n\n---\n  {version: v0.0.3,\n  workflows: {}}\n", "line 4: a flow mapping at the start of a line is not supported"),
+            ("flow mapping at the root after crlf", "---\r\n{version: v0.0.3}\r\n", "line 2: a flow mapping at the start of a line is not supported"),
+            ("flow mapping on the line after its key", Valid.Replace("ref: 'v7.0.1'", "{ref: 'v7.0.1',"), "line 8: a flow mapping at the start of a line is not supported"),
+            ("flow mapping after a byte order mark", "\uFEFF{\n  version: v0.0.3,\n  workflows: {}}\n", "line 1: a flow mapping at the start of a line is not supported"),
+            ("flow mapping on a last line without line break", "version: v0.0.3\nworkflows:\n  {}", "line 3: a flow mapping at the start of a line is not supported"),
+            ("flow mapping on the line after workflows", "version: v0.0.3\nworkflows:\n  {}\n", "line 3: a flow mapping at the start of a line is not supported"),
+            ("content after the root mapping", "version: v0.0.3\nworkflows: {}\n- a\n", "invalid YAML"),
             ("version missing", "workflows: {}\n", "version is required"),
             ("version null", "version:\n", "version is required"),
             ("version older than supported", Valid.Replace("v0.0.3", "v0.0.1"), "version 'v0.0.1' is not supported"),
+            ("version older than supported with its own pin form", Valid.Replace("v0.0.3", "v0.0.1").Replace("checkout@v7.0.1", $"checkout@v7.0.1:{commit}"), "version 'v0.0.1' is not supported"),
+            ("version older than supported with its own field", Valid.Replace("v0.0.3", "v0.0.1").Replace("ref:", "tag:"), "version 'v0.0.1' is not supported"),
             ("version newer than supported", Valid.Replace("v0.0.3", "v0.0.4"), "version 'v0.0.4' is not supported"),
+            ("version newer than supported with a new field", Valid.Replace("v0.0.3", "v0.0.4") + "\n        digest: x\n", "version 'v0.0.4' is not supported"),
+            ("version newer than supported with a flow mapping", "new:\n  {}\n" + Valid.Replace("v0.0.3", "v0.0.4"), "version 'v0.0.4' is not supported"),
+            ("version newer than supported after a new field", "images: {}\n" + Valid.Replace("v0.0.3", "v0.0.4"), "version 'v0.0.4' is not supported"),
+            ("version without v", Valid.Replace("v0.0.3", "0.0.3"), "version '0.0.3' is not supported"),
             ("version garbage", Valid.Replace("v0.0.3", "latest"), "version 'latest' is not supported"),
             ("version is a mapping", "version: {}\n", "version must be a string"),
             ("unknown top-level field", Valid + "\nextra: 1\n", "unknown field 'extra'"),
@@ -160,6 +198,7 @@ public sealed class ActionsLockfileParserTests
             ("dependency is a scalar", "version: v0.0.3\ndependencies:\n  actions/checkout@v7.0.1: x\n", "must be a mapping"),
             ("duplicate dependency", Valid + "\n    'actions/checkout@v7.0.1':\n        ref: 'v7.0.1'\n", "duplicate key 'actions/checkout@v7.0.1'"),
             ("duplicate dependency by owner case", Valid + $"\n    'Actions/checkout@v7.0.1':\n        ref: 'v7.0.1'\n        commit: 'sha1-{new string('a', 40)}'\n        owner_id: 1\n        repo_id: 1\n", "duplicate key 'Actions/checkout@v7.0.1'"),
+            ("duplicate dependency by repository case", Valid + $"\n    'actions/Checkout@v7.0.1':\n        ref: 'v7.0.1'\n        commit: 'sha1-{new string('a', 40)}'\n        owner_id: 1\n        repo_id: 1\n", "duplicate key 'actions/Checkout@v7.0.1'"),
             ("unknown dependency field", Pin("actions/checkout@v7.0.1", "v7.0.1", commit, "        sha: x"), "unknown field 'sha'"),
             ("duplicate dependency field", Pin("actions/checkout@v7.0.1", "v7.0.1", commit, "        ref: 'v7.0.1'"), "duplicate key 'ref'"),
             ("hostname before v0.0.3", Pin("actions/checkout@v7.0.1", "v7.0.1", commit, "        hostname: github.com").Replace("v0.0.3", "v0.0.2"), "unknown field 'hostname'"),
@@ -175,15 +214,56 @@ public sealed class ActionsLockfileParserTests
             ("ref differs from key", Valid.Replace("ref: 'v7.0.1'", "ref: 'v7.0.2'"), "ref 'v7.0.2' does not match"),
             ("commit without algorithm", Valid.Replace(commit, CheckoutSha), "invalid commit"),
             ("commit too short", Valid.Replace(commit, commit[..^1]), "invalid commit"),
+            ("commit too long", Valid.Replace(commit, commit + "aa"), "invalid commit"),
+            ("commit without digest", Valid.Replace(commit, "md5-"), "invalid commit"),
             ("commit not hex", Valid.Replace(commit, commit[..^1] + "g"), "invalid commit"),
             ("commit algorithm unknown", Valid.Replace(commit, $"sha512-{CheckoutSha}"), "invalid commit"),
             ("commit length of another algorithm", Valid.Replace(commit, $"sha256-{CheckoutSha}"), "invalid commit"),
             ("commit differs from full sha key", Pin($"actions/checkout@{CheckoutSha}", "v7.0.1", $"sha1-{new string('a', 40)}"), "commit does not match"),
             ("owner_id zero", Valid.Replace("owner_id: 44036562", "owner_id: 0"), "owner_id must be a positive integer"),
+            ("owner_id with plus sign", Valid.Replace("owner_id: 44036562", "owner_id: +1"), "owner_id must be a p"),
             ("owner_id negative", Valid.Replace("owner_id: 44036562", "owner_id: -1"), "owner_id must be a positive integer"),
             ("repo_id not a number", Valid.Replace("repo_id: 197814629", "repo_id: abc"), "repo_id must be a positive integer"),
             ("repo_id with trailing text", Valid.Replace("repo_id: 197814629", "repo_id: 12x"), "repo_id must be a positive integer"),
-            ("alias", "version: v0.0.3\nworkflows:\n  .github/workflows/ci.yml: &a []\n  .github/workflows/b.yml: *a\n", "must be a sequence"),
+            ("owner_id quoted", Valid.Replace("owner_id: 44036562", "owner_id: '44036562'"), "owner_id must be a plain integer"),
+            ("repo_id quoted", Valid.Replace("repo_id: 197814629", "repo_id: \"197814629\""), "repo_id must be a plain integer"),
+            ("repo_id in a block scalar", Valid.Replace("repo_id: 197814629", "repo_id: >-\n            197814629"), "repo_id must be a plain integer"),
+            ("repo_id on the next line", Valid.Replace("repo_id: 197814629", "repo_id:\n            197814629"), "repo_id must be a plain integer"),
+            ("ref on the next line", Valid.Replace("ref: 'v7.0.1'", "ref:\n            'v7.0.1'"), "ref must be on the line of its key"),
+            ("ref in a literal block scalar", Valid.Replace("ref: 'v7.0.1'", "ref: |-\n            v7.0.1"), "ref must be on the line of its key"),
+            ("ref after a comment", Valid.Replace("ref: 'v7.0.1'", "ref: # tag\n            'v7.0.1'"), "ref must be on the line of its key"),
+            ("hostname on the next line", Pin("actions/checkout@v7.0.1", "v7.0.1", commit, "        hostname:\n            github.com"), "hostname must be on the line of its key"),
+            ("version on the next line", "version:\n'v0.0.3'\n", "version must be on the line of its key"),
+            ("commit in a block scalar", Valid.Replace($"commit: '{commit}'", $"commit: >-\n            {commit}"), "commit must be on the line of its key"),
+            ("hostname null", Pin("actions/checkout@v7.0.1", "v7.0.1", commit, "        hostname:"), "hostname must be on the line of its key"),
+            ("hostname tenant label with underscore", Pin("actions/checkout@v7.0.1", "v7.0.1", commit, "        hostname: a_b.ghe.com"), "invalid hostname"),
+            ("hostname tenant label with slash", Pin("actions/checkout@v7.0.1", "v7.0.1", commit, "        hostname: a/b.ghe.com"), "invalid hostname"),
+            ("hostname null word", Pin("actions/checkout@v7.0.1", "v7.0.1", commit, "        hostname: ~"), "invalid hostname ''"),
+            ("hostname tenant label too long", Pin("actions/checkout@v7.0.1", "v7.0.1", commit, $"        hostname: {new string('a', 64)}.ghe.com"), "invalid hostname"),
+            ("hostname tenant label starts with dash", Pin("actions/checkout@v7.0.1", "v7.0.1", commit, "        hostname: -a.ghe.com"), "invalid hostname"),
+            ("hostname tenant label ends with dash", Pin("actions/checkout@v7.0.1", "v7.0.1", commit, "        hostname: a-.ghe.com"), "invalid hostname"),
+            ("hostname tenant upper case", Pin("actions/checkout@v7.0.1", "v7.0.1", commit, "        hostname: A.ghe.com"), "invalid hostname"),
+            ("hostname tenant with two labels", Pin("actions/checkout@v7.0.1", "v7.0.1", commit, "        hostname: a.b.ghe.com"), "invalid hostname"),
+            ("ref differs from the key only by case", Pin("actions/checkout@v7.0.1", "V7.0.1", commit), "ref 'V7.0.1' does not match"),
+            ("ref empty for a full sha key", Pin($"actions/checkout@{CheckoutSha}", "", commit), "ref '' does not match"),
+            ("commit differs from a 64 digit key", Pin($"actions/checkout@{Sha256}", "v7.0.1", commit), "commit does not match"),
+            ("control character in a ref", Valid.Replace("'actions/checkout@v7.0.1'", "\"actions/checkout@v7.0.1\\x01\""), "invalid pin"),
+            ("delete character in a ref", Valid.Replace("'actions/checkout@v7.0.1'", "\"actions/checkout@v7.0.1\\x7F\""), "invalid pin"),
+            ("owner is not ASCII", Valid.Replace("actions/checkout", "a\u212Ations/checkout"), "invalid pin"),
+            ("repository is dots", Valid.Replace("actions/checkout", "actions/.."), "invalid pin"),
+            ("anchor", "version: v0.0.3\nworkflows:\n  .github/workflows/ci.yml: &a []\n", "tags, anchors, and aliases are not supported"),
+            ("alias", "workflows: &a v0.0.3\nversion: *a\n", "tags, anchors, and aliases are not supported"),
+            ("alias of an unknown anchor", "version: v0.0.3\nworkflows:\n  .github/workflows/b.yml: *a\n", "invalid YAML"),
+            ("tag on version", Valid.Replace("version: 'v0.0.3'", "version: !!str v0.0.3"), "tags, anchors, and aliases are not supported"),
+            ("tag on a pin", Valid.Replace("- 'actions/checkout@v7.0.1'", "- !!str actions/checkout@v7.0.1"), "tags, anchors, and aliases are not supported"),
+            ("tag on an integer", Valid.Replace("owner_id: 44036562", "owner_id: !!int 44036562"), "tags, anchors, and aliases are not supported"),
+            ("tag on the root", "!!map\n" + Valid, "tags, anchors, and aliases are not supported"),
+            ("merge key", "version: v0.0.3\nworkflows:\n  <<: []\n", "merge keys are not supported"),
+            ("second document", Valid + "\n---\nversion: v0.0.3\n", "more than one YAML document"),
+            ("second document first", "---\nversion: v0.0.3\n---\n" + Valid, "more than one YAML document"),
+            ("directive", "%YAML 1.2\n---\n" + Valid, "directives are not supported"),
+            ("directive after a comment", "# generated\n%YAML 1.1\n---\n" + Valid, "line 2: YAML directives are not supported"),
+            ("nesting over the limit", "workflows: " + new string('[', 20) + new string(']', 20) + "\nversion: v0.0.3\n", "invalid YAML"),
         };
 
         foreach (var (name, yaml, expected) in cases)
@@ -194,6 +274,99 @@ public sealed class ActionsLockfileParserTests
             await Assert.That(result.Error!).Contains(expected).Because(name);
             await Assert.That(result.Error!).DoesNotContain("\n").Because(name);
         }
+    }
+
+    [Test]
+    public async Task Parse_RefThatGitHubDoesNotAccept_IsRejected()
+    {
+        foreach (var reference in new[]
+        {
+            "refs/heads/main", "refs/tags/v1", "main~1", "main^", "v1.2.3-4-gabc1234", "v1-gabcd", "v1-gabcde", "v1-gabcdef0", "a-gx-gabcd", "a.lock", "a.lock/b", "v1..v2", "a//b", "/a", "a/", "a.", "-a",
+            ".a", "a/.b", "a b", "a:b", "a?b", "a*b", "a[b", "a\\b", "a@b", "@", "a@{1}", "${{ matrix.x }}",
+        })
+        {
+            var quoted = reference.Replace("'", "''");
+            var yaml = Pin($"actions/checkout@{quoted}", quoted, $"sha1-{CheckoutSha}");
+
+            var result = ActionsLockfileParser.Parse(Encoding.UTF8.GetBytes(yaml));
+
+            await Assert.That(result.Error).IsNotNull().Because(reference);
+            await Assert.That(result.Error!).Contains("invalid pin").Because(reference);
+        }
+
+        // The ref of a full SHA key is the tag or branch that the commit came from.
+        foreach (var reference in new[] { "refs/heads/main", "main~1", "@", "v1@{1}", "v1.2.3-4-gabc1234", Sha256, new string('f', 40) })
+        {
+            var result = ActionsLockfileParser.Parse(Encoding.UTF8.GetBytes(Pin($"actions/checkout@{CheckoutSha}", reference, $"sha1-{CheckoutSha}")));
+
+            await Assert.That(result.Error!).Contains("is not a tag or branch name that GitHub accepts").Because(reference);
+        }
+    }
+
+    [Test]
+    [Arguments(0x00)]
+    [Arguments(0x09)]
+    [Arguments(0x0B)]
+    [Arguments(0x0D)]
+    [Arguments(0x1B)]
+    [Arguments(0x7F)]
+    [Arguments(0x80)]
+    [Arguments(0x85)]
+    [Arguments(0x2028)]
+    [Arguments(0x2029)]
+    [Arguments(0xFEFF)]
+    public async Task Parse_UnsupportedCharacter_IsRejected(int codePoint)
+    {
+        // U+000D, U+0085, U+2028, and U+2029 end a comment in YAML 1.1. The marker then ends the document before the workflows.
+        var yaml = Valid.Replace("workflows:", $"# comment{(char)codePoint}---\nworkflows:");
+
+        var result = ActionsLockfileParser.Parse(Encoding.UTF8.GetBytes(yaml));
+
+        await Assert.That(result.Lockfile).IsNull();
+        await Assert.That(result.Error!).IsEqualTo($"line 3: unsupported character U+{codePoint:X4}");
+    }
+
+    [Test]
+    public async Task Parse_InvalidUtf8_IsRejected()
+    {
+        byte[] bytes = [.. Encoding.UTF8.GetBytes(Valid + "\n# "), 0xC3, (byte)'\n'];
+
+        await Assert.That(ActionsLockfileParser.Parse(bytes).Error).IsEqualTo("file is not valid UTF-8");
+    }
+
+    [Test]
+    public async Task Parse_UnsupportedVersion_SaysWhetherItIsOlderOrNewer()
+    {
+        const ActionsLockfileVersionError None = ActionsLockfileVersionError.None;
+        const ActionsLockfileVersionError Older = ActionsLockfileVersionError.Older;
+        const ActionsLockfileVersionError Newer = ActionsLockfileVersionError.Newer;
+        foreach (var (version, expected) in new[] { ("v0.0.4", Newer), ("v0.1.0", Newer), ("v1.0.0", Newer), ("0.0.4", Newer), ("v0.0.1", Older), ("v0.0.0", None), ("latest", None) })
+        {
+            var result = ActionsLockfileParser.Parse(Encoding.UTF8.GetBytes($"version: {version}\n"));
+
+            await Assert.That(result.Error!).Contains(version);
+            await Assert.That(result.VersionError).IsEqualTo(expected).Because(version);
+        }
+
+        await Assert.That(ActionsLockfileParser.Parse("workflows: {}\n"u8.ToArray()).VersionError).IsEqualTo(None);
+    }
+
+    [Test]
+    public async Task Parse_PinsOfOneWorkflow_DoNotLockAnotherWorkflow()
+    {
+        var yaml = Valid.Replace("dependencies:", "    '.github/workflows/b.yml':\n        - 'octo-org/x@v1'\n    '.github/workflows/c.yml': []\ndependencies:")
+            + $"\n    'octo-org/x@v1':\n        ref: 'v1'\n        commit: 'sha1-{CheckoutSha}'\n        owner_id: 1\n        repo_id: 1\n";
+
+        var lockfile = ActionsLockfileParser.Parse(Encoding.UTF8.GetBytes(yaml)).Lockfile!;
+
+        await Assert.That(lockfile.TryGetWorkflowPins(Workflow, out var first)).IsTrue();
+        await Assert.That(lockfile.TryGetWorkflowPins(".github/workflows/b.yml", out var second)).IsTrue();
+        await Assert.That(lockfile.TryGetWorkflowPins(".github/workflows/c.yml", out var third)).IsTrue();
+        await Assert.That(first.Length).IsEqualTo(1);
+        await Assert.That(second.Length).IsEqualTo(1);
+        await Assert.That(second[0].Matches("octo-org"u8, "x"u8, "v1"u8)).IsTrue();
+        await Assert.That(third.Length).IsEqualTo(0);
+        await Assert.That(lockfile.AllPins.Length).IsEqualTo(2);
     }
 
     [Test]
@@ -213,16 +386,6 @@ public sealed class ActionsLockfileParserTests
 
         await Assert.That(ActionsLockfileParser.Parse(bytes).Error!).Contains("exceeds");
         await Assert.That(ActionsLockfileParser.Parse(bytes[..^1]).Error).IsNull();
-    }
-
-    [Test]
-    public async Task Parse_DeepNesting_IsRejected()
-    {
-        var yaml = "version: v0.0.3\nworkflows: " + new string('[', 5000);
-
-        var result = ActionsLockfileParser.Parse(Encoding.UTF8.GetBytes(yaml));
-
-        await Assert.That(result.Error).IsNotNull();
     }
 
     [Test]

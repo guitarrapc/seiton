@@ -288,7 +288,7 @@ network:
 | `on-error` | `string` | `skip` | `skip` \| `fail` | Behavior on network errors |
 | `timeout-seconds` | `int` | `30` | `0`–`300`; values outside the range are errors and are clamped | Timeout per request |
 | `max-concurrency` | `int` | `min(4, CPU count)` | `1`–`CPU count`; values outside the range are errors and are clamped | Number of parallel requests |
-| `github.ghes-api-url` | `string` | `""` | Empty = github.com only. HTTPS required; userinfo prohibited | GHES API base URL |
+| `github.ghes-api-url` | `string` | `""` | Empty = github.com only. HTTPS required; userinfo prohibited | GHES API base URL. When set, the workflow dependency lockfile is ignored (`Seiton_Linter_spec.md` §4.5.4) |
 | `github.ghes-fallback` | `bool` | `false` | — | Fall back to github.com if GHES fails |
 
 The HTTP client has **`AllowAutoRedirect` disabled** and follows **only same-origin redirects**. For `3xx` redirects to a different origin, no request is issued, preventing token leakage.

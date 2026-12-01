@@ -489,7 +489,7 @@ internal static class FixCommand
                 WriteNoFilesModifiedHint(errorWriter, fixAttemptedFileCount, fixableRemainingCount, dryRun);
             }
 
-            // Hint about network flags when unfixed pin diagnostics remain
+            // Hints for pin diagnostics that remain
             if (allDiagnostics.Count > 0)
             {
                 CheckCommand.WriteNetworkFixHint(errorWriter, allDiagnostics, effectivePinNetwork, effectiveImageNetwork);
@@ -1145,7 +1145,7 @@ internal static class FixCommand
 
     /// <summary>
     /// Checks if there are diagnostics that pin remediation could resolve
-    /// (unpinned-uses or unpinned-image without an existing fix).
+    /// (unpinned-image, or unpinned-uses with a uses-ref, without an existing fix).
     /// </summary>
     private static bool HasPinFixableDiagnostics(IReadOnlyList<Diagnostic> diagnostics)
     {
@@ -1157,7 +1157,6 @@ internal static class FixCommand
                 continue;
             }
 
-            // Without a uses-ref there is nothing to resolve (for example an onboarded workflow).
             if (diagnostic.RuleId == "unpinned-image"
                 || (diagnostic.RuleId == "unpinned-uses" && PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)))
             {

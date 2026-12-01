@@ -816,12 +816,12 @@ internal static class CheckCommand
     }
 
     /// <summary>
-    /// Names the lockfile command for each repository with remaining action refs. With SHA pinning enabled,
-    /// the hint only includes refs that require a lockfile entry.
+    /// Names the lockfile commands for each repository with remaining action refs. Workflows that pinning can also
+    /// fix get a line of their own, and none when pinning was chosen.
     /// </summary>
     internal static void WriteLockfileHint(TextWriter writer, List<Diagnostic> diagnostics, bool enablePinNetwork)
     {
-        Dictionary<string, (List<string> Targets, bool HasPinAlternative)>? repositories = null;
+        Dictionary<string, (List<string> LockOnly, List<string> PinOrLock)>? repositories = null;
         for (var i = 0; i < diagnostics.Count; i++)
         {
             var diagnostic = diagnostics[i];
@@ -841,15 +841,15 @@ internal static class CheckCommand
             repositories ??= new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             if (!repositories.TryGetValue(root, out var repository))
             {
-                repository = ([], false);
+                repository = ([], []);
+                repositories.Add(root, repository);
             }
 
-            if (!repository.Targets.Contains(target))
+            var targets = canPin ? repository.PinOrLock : repository.LockOnly;
+            if (!targets.Contains(target))
             {
-                repository.Targets.Add(target);
+                targets.Add(target);
             }
-
-            repositories[root] = (repository.Targets, repository.HasPinAlternative || canPin);
         }
 
         if (repositories is null)
@@ -857,10 +857,19 @@ internal static class CheckCommand
             return;
         }
 
-        foreach (var (root, repository) in repositories)
+        const string Install = "install: gh extension install github/gh-actions-lock";
+        foreach (var (root, (lockOnly, pinOrLock)) in repositories)
         {
-            var lead = repository.HasPinAlternative ? "or run" : "run";
-            writer.WriteLine($"hint: {lead} '{LockfileCommand.Build(repository.Targets)}' from the repository root '{root}' to lock actions in .github/workflows/actions.lock (install: gh extension install github/gh-actions-lock)");
+            if (lockOnly.Count > 0)
+            {
+                writer.WriteLine($"hint: run '{LockfileCommand.Build(lockOnly)}' from the repository root '{root}' to lock actions in {LockfileCommand.LockfilePath} ({Install})");
+            }
+
+            if (pinOrLock.Count > 0)
+            {
+                // The command replaces refs, so it is not only an addition to the repository.
+                writer.WriteLine($"hint: or run '{LockfileCommand.Build(pinOrLock)}' from the repository root '{root}' to lock actions in {LockfileCommand.LockfilePath} instead of pinning. It can also rewrite uses: refs ({Install})");
+            }
         }
     }
 

@@ -666,11 +666,12 @@ hint: use --min-severity error to treat warnings as non-blocking in CI
 
 In `--fix` mode, when network-assisted flags are not enabled but relevant diagnostics exist (`unpinned-uses` or `unpinned-image`), a hint is emitted suggesting the appropriate `--enable-pin-network` / `--enable-image-network` flags. An `unpinned-uses` diagnostic that pinning cannot fix (`Seiton_Linter_spec.md` §4.5.4) does not cause the hint.
 
-In `--fix` mode, when an `unpinned-uses` diagnostic can be fixed by the workflow dependency lockfile, a second hint names the `gh actions-lock` command and how to install it. Each repository gets its own command and working directory. Within a repository, workflows are named in the order they were reported. With `--enable-pin-network`, the hint includes workflows with remaining refs that require a lockfile entry. Seiton does not run the command.
+In `--fix` mode, when an `unpinned-uses` diagnostic can be fixed by the workflow dependency lockfile, a hint names the `gh actions-lock` command and how to install it. Each repository gets up to two lines, with its own working directory. One line has the onboarded workflows, where only the lockfile can fix the report. The other line starts with `or` and has the workflows that pinning can fix as well. It says that the command can also rewrite `uses:` refs, and it is not emitted with `--enable-pin-network`. Workflows are named in the order they were reported. Seiton does not run the command.
 
 ```
 hint: re-run with --enable-pin-network to auto-fix action pinning
-hint: or run 'gh actions-lock .github/workflows/ci.yml' from the repository root '/path/to/repository' to lock actions in .github/workflows/actions.lock (install: gh extension install github/gh-actions-lock)
+hint: run 'gh actions-lock .github/workflows/ci.yml' from the repository root '/path/to/repository' to lock actions in .github/workflows/actions.lock (install: gh extension install github/gh-actions-lock)
+hint: or run 'gh actions-lock .github/workflows/release.yml' from the repository root '/path/to/repository' to lock actions in .github/workflows/actions.lock instead of pinning. It can also rewrite uses: refs (install: gh extension install github/gh-actions-lock)
 ```
 
 In `--fix` mode (not `--dry-run`, not `--check`), when at least one fix is applied, a fix summary is emitted to stderr before the remaining diagnostic summary:

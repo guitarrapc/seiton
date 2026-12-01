@@ -9,7 +9,12 @@ namespace Seiton.Tests;
 public sealed class CheckCommandTests
 {
     [Test]
-    public async Task Check_AbsoluteStdinFilename_DoesNotUseRepositoryLockfile()
+    [Arguments(false, "json", false)]
+    [Arguments(true, "json", false)]
+    [Arguments(false, "text", false)]
+    [Arguments(false, "text", true)]
+    [Arguments(false, "json", true)]
+    public async Task Check_AbsoluteStdinFilename_DoesNotUseRepositoryLockfile(bool hasFileArgument, string format, bool hasConfig)
     {
         const string Yaml = """
             on: push
@@ -21,11 +26,19 @@ public sealed class CheckCommandTests
             """;
         var root = Path.Combine(Path.GetTempPath(), "seiton-stdin-" + Guid.NewGuid().ToString("N"));
         var workflows = Directory.CreateDirectory(Path.Combine(root, ".github", "workflows"));
+        Directory.CreateDirectory(Path.Combine(root, ".git"));
         try
         {
+            if (hasConfig)
+            {
+                File.WriteAllText(Path.Combine(root, ".github", "seiton.yaml"), "rules:\n  runner-no-latest:\n    enabled: true\n");
+            }
+
             var path = Path.Combine(workflows.FullName, "ci.yml");
             File.WriteAllText(path, Yaml);
-            File.WriteAllText(Path.Combine(workflows.FullName, "actions.lock"), "version: 'v0.0.3'\nworkflows:\n  .github/workflows/ci.yml: []\n");
+            File.WriteAllText(Path.Combine(workflows.FullName, "actions.lock"), "version: 'v0.0.3'\nworkflows:\n  .github/workflows/ci.yml: []\n  .github/workflows/file.yml: []\n");
+            var otherPath = Path.Combine(workflows.FullName, "file.yml");
+            File.WriteAllText(otherPath, Yaml.Replace("checkout", "cache"));
             var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
             {
                 WorkingDirectory = root,
@@ -33,8 +46,13 @@ public sealed class CheckCommandTests
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
-                ArgumentList = { typeof(CheckCommand).Assembly.Location, "check", "--stdin-filename", path, "--format", "json", "-" },
+                ArgumentList = { typeof(CheckCommand).Assembly.Location, "check", "--stdin-filename", path, "--format", format, "-" },
             };
+            if (hasFileArgument)
+            {
+                startInfo.ArgumentList.Add(otherPath);
+            }
+
             using var process = Process.Start(startInfo)!;
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
@@ -43,9 +61,10 @@ public sealed class CheckCommandTests
             await process.WaitForExitAsync();
 
             await Assert.That(process.ExitCode).IsEqualTo(ExitCode.LintIssuesFound).Because(await stderr);
-            var output = await stdout;
-            await Assert.That(output).Contains("unpinned-uses");
-            await Assert.That(output).DoesNotContain("actions.lock");
+            var output = (await stdout).Replace("\\u0027", "'");
+            await Assert.That(output).Contains("actions/checkout@v7.0.1' is not pinned to a full-length commit SHA. see");
+            await Assert.That(output.Contains("actions/cache@v7.0.1' is not pinned to a full-length commit SHA and is not covered")).IsEqualTo(hasFileArgument);
+            await Assert.That(output.Contains("actions.lock")).IsEqualTo(hasFileArgument);
         }
         finally
         {

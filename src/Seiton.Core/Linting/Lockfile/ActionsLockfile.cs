@@ -9,14 +9,22 @@ namespace Seiton.Core.Linting.Lockfile;
 internal sealed class ActionsLockfile
 {
     /// <summary>Repository-relative path of the lockfile.</summary>
-    internal const string RelativePath = ".github/workflows/actions.lock";
+    internal const string RelativePath = WorkflowDirectory + FileName;
+
+    internal const string WorkflowDirectory = ".github/workflows/";
+
+    internal const string FileName = "actions.lock";
 
     private readonly Dictionary<string, ActionsLockfilePin[]> _workflows;
 
-    internal ActionsLockfile(Dictionary<string, ActionsLockfilePin[]> workflows)
+    internal ActionsLockfile(Dictionary<string, ActionsLockfilePin[]> workflows, ActionsLockfilePin[] allPins)
     {
         _workflows = workflows;
+        AllPins = allPins;
     }
+
+    /// <summary>The locked pins of all onboarded workflows.</summary>
+    internal ActionsLockfilePin[] AllPins { get; }
 
     /// <summary>
     /// Gets the locked pins of a workflow by its repository-relative path (case-sensitive).
@@ -49,18 +57,27 @@ internal readonly struct ActionsLockfilePin
         _reference = reference;
     }
 
-    /// <summary>
-    /// Owner and repository ignore ASCII case. The ref is compared as written, because Git refs are
-    /// case-sensitive, except that a full commit SHA ignores case.
-    /// </summary>
+    /// <summary>Owner and repository ignore ASCII case. The ref is compared as written, because Git refs are case-sensitive.</summary>
     internal bool Matches(ReadOnlySpan<byte> owner, ReadOnlySpan<byte> repo, ReadOnlySpan<byte> reference)
     {
         return EqualsAsciiIgnoreCase(_owner, owner)
             && EqualsAsciiIgnoreCase(_repo, repo)
-            && (reference.SequenceEqual(_reference)
-                || (ActionRefHelpers.IsFullCommitSha(reference) && EqualsAsciiIgnoreCase(_reference, reference)));
+            && reference.SequenceEqual(_reference);
     }
 }
 
+internal enum ActionsLockfileVersionError : byte
+{
+    None,
+
+    /// <summary>A version that <c>gh actions-lock</c> still reads.</summary>
+    Older,
+
+    Newer,
+}
+
 /// <summary>Either a lockfile or a single-line reason why it cannot be used.</summary>
-internal readonly record struct ActionsLockfileParseResult(ActionsLockfile? Lockfile, string? Error);
+internal readonly record struct ActionsLockfileParseResult(
+    ActionsLockfile? Lockfile,
+    string? Error,
+    ActionsLockfileVersionError VersionError = ActionsLockfileVersionError.None);

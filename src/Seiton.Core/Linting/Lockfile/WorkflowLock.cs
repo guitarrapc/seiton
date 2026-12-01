@@ -1,48 +1,69 @@
+using System.Text;
+
 namespace Seiton.Core.Linting.Lockfile;
 
 internal enum WorkflowLockStatus : byte
 {
-    /// <summary>A lockfile cannot apply: not a workflow on disk, or GitHub Enterprise Server.</summary>
+    /// <summary>
+    /// No lockfile concerns the file. Examples are action metadata in a repository without a lockfile, a workflow that
+    /// is not in the workflow directory of a repository, and a run with lockfiles off.
+    /// </summary>
     NotApplicable,
 
-    /// <summary>The repository has no lockfile.</summary>
+    /// <summary>A workflow in a repository without a lockfile.</summary>
     NoLockfile,
 
-    /// <summary>The repository has a lockfile that does not list the workflow.</summary>
+    /// <summary>A workflow that the lockfile does not list.</summary>
     NotOnboarded,
 
-    /// <summary>The workflow is onboarded. GitHub runs the locked commits.</summary>
+    /// <summary>A workflow that the lockfile lists. GitHub runs the locked commits.</summary>
     Onboarded,
 
-    /// <summary>A lockfile exists but cannot be used, so it is unknown whether the workflow is onboarded.</summary>
+    /// <summary>
+    /// Action metadata in a repository with a lockfile. An onboarded workflow that calls the action needs a lockfile
+    /// entry for each ref in it. Other callers run the refs as written.
+    /// </summary>
+    ActionMetadata,
+
+    /// <summary>A workflow or action metadata in a repository with a lockfile that cannot be used.</summary>
     Unusable,
 }
 
-/// <summary>What the lockfile says about one workflow.</summary>
+/// <summary>What the lockfile says about one linted file.</summary>
 internal readonly struct WorkflowLock
 {
     private readonly ActionsLockfilePin[]? _pins;
 
-    private WorkflowLock(WorkflowLockStatus status, string workflowPath, ActionsLockfilePin[]? pins = null, string? error = null)
+    private WorkflowLock(WorkflowLockStatus status, string? workflowPath = null, ActionsLockfilePin[]? pins = null)
     {
         Status = status;
         WorkflowPath = workflowPath;
         _pins = pins;
-        Error = error;
+    }
+
+    private WorkflowLock(string? workflowPath, in ActionsLockfileParseResult unusable)
+    {
+        Status = WorkflowLockStatus.Unusable;
+        WorkflowPath = workflowPath;
+        Error = unusable.Error;
+        VersionError = unusable.VersionError;
     }
 
     internal WorkflowLockStatus Status { get; }
 
-    /// <summary>Repository-relative path of the workflow. Null only for <see cref="WorkflowLockStatus.NotApplicable"/>.</summary>
+    /// <summary>Repository-relative path of the workflow. Set only for a workflow of a repository with a lockfile.</summary>
     internal string? WorkflowPath { get; }
 
     /// <summary>Why the lockfile cannot be used. Set only for <see cref="WorkflowLockStatus.Unusable"/>.</summary>
     internal string? Error { get; }
 
-    /// <summary>Whether a remote action reference of a step runs the commit that the lockfile records.</summary>
-    internal bool Covers(ReadOnlySpan<byte> actionPath, ReadOnlySpan<byte> reference)
+    /// <summary>Set when the lockfile cannot be used because of a version that needs advice of its own.</summary>
+    internal ActionsLockfileVersionError VersionError { get; }
+
+    /// <summary>Whether the lockfile records the ref of a remote action reference.</summary>
+    internal bool Covers(ReadOnlySpan<byte> uses)
     {
-        if (_pins is null || !ActionRefHelpers.TryParseOwnerRepoSegments(actionPath, out var owner, out var repo))
+        if (_pins is null || !TryParseActionReference(uses, out var owner, out var repo, out var reference))
         {
             return false;
         }
@@ -58,41 +79,139 @@ internal readonly struct WorkflowLock
         return false;
     }
 
-    /// <summary>Resolves the lock of the workflow at <paramref name="filePath"/> from the lockfile of its repository.</summary>
-    internal static WorkflowLock Resolve(string filePath, string repositoryRoot, ActionsLockfileStore store)
+    /// <summary>Whether a lockfile entry can cover the remote action reference at all.</summary>
+    internal static bool CanCover(ReadOnlySpan<byte> uses)
     {
-        // The root may come from the text of the path, so both must be in the same form.
-        repositoryRoot = ActionRefHelpers.NormalizePath(Path.GetFullPath(repositoryRoot)).TrimEnd('/');
-        var fullPath = ActionRefHelpers.NormalizePath(Path.GetFullPath(filePath));
-        if (fullPath.Length <= repositoryRoot.Length + 1
-            || fullPath[repositoryRoot.Length] != '/'
-            || !ActionRefHelpers.FileSystemPathComparer.Equals(fullPath[..repositoryRoot.Length], repositoryRoot))
+        if (!TryParseActionReference(uses, out _, out _, out var reference))
         {
-            return default;
+            return false;
         }
+
+        const int MaxStackLength = 256;
+        var chars = reference.Length <= MaxStackLength ? stackalloc char[MaxStackLength] : new char[reference.Length];
+        return ActionsLockfileParser.IsAcceptedPinRef(chars[..Encoding.UTF8.GetChars(reference, chars)]);
+    }
+
+    /// <summary>
+    /// Splits <c>owner/repo[/path]@ref</c> for the lookup. The lookup ignores the path, and the check of the rule is
+    /// more tolerant. A form such as a second <c>@</c>, a <c>..</c> segment, <c>${</c>, surrounding white space, or a
+    /// workflow file must not match the pin of a plain action reference.
+    /// </summary>
+    private static bool TryParseActionReference(ReadOnlySpan<byte> uses, out ReadOnlySpan<byte> owner, out ReadOnlySpan<byte> repo, out ReadOnlySpan<byte> reference)
+    {
+        owner = default;
+        repo = default;
+        reference = default;
+
+        var at = uses.IndexOf((byte)'@');
+        Rune.DecodeLastFromUtf8(uses, out var last, out _);
+        if (at <= 0 || uses.LastIndexOf((byte)'@') != at || uses.IndexOf("${"u8) >= 0 || Rune.IsWhiteSpace(last))
+        {
+            return false;
+        }
+
+        var actionPath = uses[..at];
+        var index = 0;
+        foreach (var range in actionPath.Split((byte)'/'))
+        {
+            var segment = actionPath[range];
+            if (!IsNameSegment(segment))
+            {
+                return false;
+            }
+
+            if (index == 0)
+            {
+                owner = segment;
+            }
+            else if (index == 1)
+            {
+                repo = segment;
+            }
+
+            index++;
+        }
+
+        if (index < 2)
+        {
+            return false;
+        }
+
+        var subPath = actionPath[(owner.Length + 1 + repo.Length)..];
+        if (subPath.StartsWith("/.github/workflows/"u8) && (subPath.EndsWith(".yml"u8) || subPath.EndsWith(".yaml"u8)))
+        {
+            return false;
+        }
+
+        reference = uses[(at + 1)..];
+        return true;
+    }
+
+    private static bool IsNameSegment(ReadOnlySpan<byte> segment)
+    {
+        foreach (var b in segment)
+        {
+            if (!char.IsAsciiLetterOrDigit((char)b) && b is not ((byte)'-' or (byte)'_' or (byte)'.'))
+            {
+                return false;
+            }
+        }
+
+        return !segment.IsEmpty && !segment.SequenceEqual("."u8) && !segment.SequenceEqual(".."u8);
+    }
+
+    /// <summary>Resolves the lock of the workflow at <paramref name="filePath"/> from the lockfile of its repository.</summary>
+    internal static WorkflowLock ResolveWorkflow(string filePath, ActionsLockfileStore store)
+    {
+        var fullPath = ActionRefHelpers.NormalizePath(Path.GetFullPath(filePath));
 
         // Only files directly in .github/workflows are workflows.
-        const string WorkflowDirectory = ".github/workflows/";
-        var workflowPath = fullPath[(repositoryRoot.Length + 1)..];
-        if (!workflowPath.StartsWith(WorkflowDirectory, StringComparison.Ordinal)
-            || workflowPath.IndexOf('/', WorkflowDirectory.Length) >= 0)
+        const string Directory = "/" + ActionsLockfile.WorkflowDirectory;
+        var fileNameStart = fullPath.LastIndexOf('/') + 1;
+        var rootLength = fileNameStart - Directory.Length;
+        if (rootLength < 0
+            || !fullPath.AsSpan(rootLength, Directory.Length).Equals(Directory, StringComparison.OrdinalIgnoreCase))
         {
             return default;
         }
 
-        var (lockfile, error) = store.Load(repositoryRoot);
-        if (error is not null)
+        // A root directory keeps its separator.
+        var isRootDirectory = rootLength == 0 || (rootLength == 2 && fullPath[1] == ':');
+        var repositoryRoot = fullPath[..(isRootDirectory ? rootLength + 1 : rootLength)];
+        var typedPath = fullPath[(rootLength + 1)..];
+        if (!ActionsLockfileStore.IsRepositoryRoot(repositoryRoot, fullPath) || !store.IsInWorkflowDirectory(repositoryRoot, typedPath))
         {
-            return new WorkflowLock(WorkflowLockStatus.Unusable, workflowPath, error: error);
+            return default;
         }
 
-        if (lockfile is null)
+        var result = store.Load(repositoryRoot);
+        if (result == default)
         {
-            return new WorkflowLock(WorkflowLockStatus.NoLockfile, workflowPath);
+            return new WorkflowLock(WorkflowLockStatus.NoLockfile);
         }
 
-        return lockfile.TryGetWorkflowPins(workflowPath, out var pins)
+        var workflowPath = store.GetWorkflowPath(repositoryRoot, typedPath);
+        if (result.Lockfile is null)
+        {
+            return new WorkflowLock(workflowPath, result);
+        }
+
+        return result.Lockfile.TryGetWorkflowPins(workflowPath, out var pins)
             ? new WorkflowLock(WorkflowLockStatus.Onboarded, workflowPath, pins)
             : new WorkflowLock(WorkflowLockStatus.NotOnboarded, workflowPath);
+    }
+
+    /// <summary>Resolves the lock of action metadata in <paramref name="repositoryRoot"/>.</summary>
+    internal static WorkflowLock ResolveActionMetadata(string repositoryRoot, ActionsLockfileStore store)
+    {
+        var result = store.Load(repositoryRoot);
+        if (result == default)
+        {
+            return default;
+        }
+
+        return result.Lockfile is null
+            ? new WorkflowLock(workflowPath: null, result)
+            : new WorkflowLock(WorkflowLockStatus.ActionMetadata, pins: result.Lockfile.AllPins);
     }
 }

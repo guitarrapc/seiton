@@ -224,10 +224,10 @@ public sealed class LintConfig
     }
 
     /// <summary>
-    /// Gets what the workflow dependency lockfile says about the linted workflow.
-    /// Resolved on first use, because most runs have no reference that needs it.
+    /// Gets what the workflow dependency lockfile says about the linted file.
+    /// Resolved on first use, so a file without a reference that needs it does not touch the disk.
     /// </summary>
-    internal WorkflowLock GetWorkflowLock()
+    internal WorkflowLock GetWorkflowLock(bool isWorkflow)
     {
         if (!_workflowLockResolved)
         {
@@ -237,10 +237,17 @@ public sealed class LintConfig
             if (ReadWorkflowLockfile
                 && FilePath is not null
                 && Path.IsPathFullyQualified(FilePath)
-                && string.IsNullOrEmpty(Network.GitHub.GhesApiUrl)
-                && GetRepositoryRoot() is { } repositoryRoot)
+                && string.IsNullOrEmpty(Network.GitHub.GhesApiUrl))
             {
-                _workflowLock = WorkflowLock.Resolve(FilePath, repositoryRoot, _lockfileStore ??= new ActionsLockfileStore());
+                _lockfileStore ??= new ActionsLockfileStore();
+                if (isWorkflow)
+                {
+                    _workflowLock = WorkflowLock.ResolveWorkflow(FilePath, _lockfileStore);
+                }
+                else if (GetRepositoryRoot() is { } repositoryRoot)
+                {
+                    _workflowLock = WorkflowLock.ResolveActionMetadata(repositoryRoot, _lockfileStore);
+                }
             }
         }
 

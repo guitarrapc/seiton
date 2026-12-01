@@ -4,39 +4,41 @@ namespace Seiton.Core.Linting.Lockfile;
 public static class LockfileCommand
 {
     private const string Command = "gh actions-lock";
-    private const string Placeholder = "<workflow-path>";
+    private const string Placeholder = "WORKFLOW_PATH";
+
+    /// <summary>The command for workflows that Seiton cannot name.</summary>
+    internal const string ForUnknownWorkflow = $"{Command} {Placeholder}";
+
+    /// <summary>Repository-relative path of the lockfile that the command writes.</summary>
+    public const string LockfilePath = ActionsLockfile.RelativePath;
 
     /// <summary>
-    /// The workflow to lock. Empty when the repository has no lockfile, because then all workflows are locked.
-    /// With a lockfile the workflow is named, because the command without arguments onboards every workflow.
+    /// Builds the command for repository-relative workflow paths. An empty path means that the repository has no
+    /// lockfile. The command then names no workflow, and it locks all of them.
     /// </summary>
-    internal static string GetTarget(in WorkflowLock workflowLock)
+    public static string Build(params IReadOnlyList<string> workflowPaths)
     {
-        if (workflowLock.Status == WorkflowLockStatus.NoLockfile)
+        var command = Command;
+        var hasPlaceholder = false;
+        for (var i = 0; i < workflowPaths.Count; i++)
         {
-            return string.Empty;
-        }
-
-        // The command is meant to be copied into a shell, and a file name is untrusted input.
-        var path = workflowLock.WorkflowPath;
-        return path is not null && IsPlainPath(path) ? path : Placeholder;
-    }
-
-    /// <summary>Builds the command for one target of <see cref="GetTarget"/>.</summary>
-    internal static string Build(string target) => target.Length == 0 ? Command : $"{Command} {target}";
-
-    /// <summary>Builds the command for several targets. An empty target means all workflows.</summary>
-    public static string Build(IReadOnlyList<string> targets)
-    {
-        for (var i = 0; i < targets.Count; i++)
-        {
-            if (targets[i].Length == 0)
+            var path = workflowPaths[i];
+            if (path.Length == 0)
             {
                 return Command;
             }
+
+            // The command is meant to be copied into a shell, and a file name is untrusted input.
+            var isPlain = IsPlainPath(path);
+            if (isPlain || !hasPlaceholder)
+            {
+                command = $"{command} {(isPlain ? path : Placeholder)}";
+            }
+
+            hasPlaceholder |= !isPlain;
         }
 
-        return $"{Command} {string.Join(' ', targets)}";
+        return command;
     }
 
     private static bool IsPlainPath(string path)
