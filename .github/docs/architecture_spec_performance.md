@@ -27,7 +27,7 @@
 
 ### 1.2 キャッシュの層
 
-- **per-run** (LintConfig 単位): 式パース結果キャッシュ (`Config.ParseExpression`)、行頭オフセット表 (`Config.GetLineStarts()` — 行/列計算はこの表の binary search を使い、ファイル先頭からの再走査を書かない)、`BuildGithubOverride` の型キャッシュ。
+- **per-run** (LintConfig 単位): 式パース結果キャッシュ (`Config.ParseExpression`)、行頭オフセット表 (`Config.GetLineStarts()` — 行/列計算はこの表の binary search を使い、ファイル先頭からの再走査を書かない)、文書全体から決まる値 (改行コード・字下げの単位・展開しないヒアドキュメントの範囲)、`BuildGithubOverride` の型キャッシュ。
 - **cross-run**: thread-static arena キャッシュ、生成済みデータ表 (`src/Seiton.Core/Generated/` — u8 リテラル比較の switch/静的メソッド群と `static readonly` 型テーブル。実行時パースなし)。
 
 (Playground の incremental parse キャッシュ層は 2026-07 に削除。経緯は `.github/docs/Seiton_Playground_csharp_spec.md` §6.5。)
@@ -36,6 +36,7 @@
 
 - `CoreParsingBenchmark` / `CoreLintBenchmark` の Mean / Allocated は変更前比 **+10% 以内**を維持する (ルール追加・パーサ変更とも)。
 - ベンチハーネスは常に `Job.ShortRun` であり、20-30ms/op のケースは dynamic PGO の位相と CPU 熱状態で **Mean がコード変更なしに大きく振れる**。±10% 超過時の切り分け手順 (stash A/B → Stopwatch phase-split → steady-state) と、Allocated 列・コントロールベンチによる一次判定は `.github/docs/architecture_spec_ast.md` §8 を参照。
+- Allocated は `DOTNET_TieredPGO=0` でも測る。.NET 10 の JIT は PGO が有効なとき箱化の一部を消すので、ベンチマークの値は NativeAOT で配布する CLI より小さく出ることがある (§1.4 の表)。
 - 不自然に**良い**数値は正しさの破綻を疑う (壊れた op は fatal 即返しで速くなる)。
 
 ### 1.4 ホットパスの原則
@@ -43,6 +44,17 @@
 - ルールは Ref surface で読む (線形スキャンのマップ lookup を大きなマップに対して繰り返さない)。
 - 比較は `"literal"u8` / span で行い、ループ内で `Encoding.UTF8.GetString` を呼ばない。
 - 診断の位置計算・メッセージ整形は診断が実際に発行される分岐まで遅延する (per-step の早期 return パスに O(file) 処理を置かない — unpinned-uses の行列再計算が実例で、`GetLineStarts()` 化で lint 側時間の約半分を回収した)。
+- ホットパスで列挙するコレクションは、インターフェース型ではなく具象型のフィールドに持つ。`IReadOnlyDictionary` 越しの `foreach` は列挙子を箱化する。`ObjectExprType.TryGetProperty` が実例で、式のプロパティ参照ごとに 64 B を割り当てていたが、PGO が有効なベンチマークにはほとんど現れなかった。1回の呼び出しの割り当て (2026-12-01、変更前 → 変更後):
+
+| ワークフロー | 操作 | PGO あり | PGO なし | NativeAOT (win-x64) |
+|---|---|---|---|---|
+| Small | 解析 | 552 → 360 B | 552 → 360 B | 552 → 360 B |
+| Small | 解析と lint | 5,480 → 4,008 B | 5,480 → 4,008 B | 5,464 → 3,992 B |
+| Medium | 解析 | 960 → 960 B | 4,032 → 960 B | 4,032 → 960 B |
+| Medium | 解析と lint | 11,248 → 11,248 B | 28,400 → 11,248 B | 28,384 → 11,232 B |
+| Large | 解析 | 2,640 → 2,640 B | 18,080 → 2,720 B | 18,080 → 2,720 B |
+| Large | 解析と lint | 34,864 → 34,864 B | 119,744 → 35,008 B | 119,728 → 34,992 B |
+| Large | 解析と lint と自動修正 | 85,584 → 85,728 B | 170,464 → 85,728 B | 170,128 → 85,392 B |
 
 詳細な実装ガイドは `.claude/skills/performance-requirements/SKILL.md` を参照。
 

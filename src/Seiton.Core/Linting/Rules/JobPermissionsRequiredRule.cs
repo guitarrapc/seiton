@@ -52,8 +52,9 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
             jobEndLine = jobLine + 1;
         }
 
-        var parentIndent = FixFormatting.GetLineIndentation(utf8Yaml, jobLine);
-        var firstChildLine = FindFirstChildLine(utf8Yaml, jobLine + 1, jobEndLine, parentIndent);
+        var lineStarts = Config.GetLineStarts();
+        var parentIndent = FixFormatting.GetLineIndentation(utf8Yaml, lineStarts, jobLine);
+        var firstChildLine = FindFirstChildLine(utf8Yaml, lineStarts, jobLine + 1, jobEndLine, parentIndent);
         if (firstChildLine < 0)
         {
             return false;
@@ -63,6 +64,7 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
         var scopeEndLine = Math.Max(scopeStartLine, jobEndLine);
         if (!FixFormatting.TryInferIndentation(
                 utf8Yaml,
+                lineStarts,
                 firstChildLine,
                 parentLineNumber: jobLine,
                 scopeStartLine: scopeStartLine,
@@ -72,13 +74,13 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
             return false;
         }
 
-        var lineEnding = FixFormatting.DetectDominantLineEnding(utf8Yaml);
+        var lineEnding = Config.GetDominantLineEnding();
         var permissionsText = BuildPermissionsText(job, parentIndent, bodyIndent, lineEnding);
 
-        var anchorLine = Utf8YamlLineHelpers.FindLineWithKey(utf8Yaml, jobLine + 1, jobEndLine, bodyIndent, "runs-on:"u8);
+        var anchorLine = Utf8YamlLineHelpers.FindLineWithKey(utf8Yaml, lineStarts, jobLine + 1, jobEndLine, bodyIndent, "runs-on:"u8);
         if (anchorLine < 0)
         {
-            anchorLine = Utf8YamlLineHelpers.FindLineWithKey(utf8Yaml, jobLine + 1, jobEndLine, bodyIndent, "uses:"u8);
+            anchorLine = Utf8YamlLineHelpers.FindLineWithKey(utf8Yaml, lineStarts, jobLine + 1, jobEndLine, bodyIndent, "uses:"u8);
         }
 
         int insertOffset;
@@ -86,7 +88,7 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
 
         if (anchorLine >= 0)
         {
-            insertOffset = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, anchorLine);
+            insertOffset = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, lineStarts, anchorLine);
             if (insertOffset > 0 && insertOffset <= utf8Yaml.Length && utf8Yaml[insertOffset - 1] != (byte)'\n')
             {
                 insertText = lineEnding + permissionsText;
@@ -98,15 +100,15 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
         }
         else
         {
-            var firstSiblingLine = FindFirstMappingSiblingLine(utf8Yaml, jobLine + 1, jobEndLine, bodyIndent);
+            var firstSiblingLine = FindFirstMappingSiblingLine(utf8Yaml, lineStarts, jobLine + 1, jobEndLine, bodyIndent);
             if (firstSiblingLine >= 0)
             {
-                insertOffset = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, firstSiblingLine);
+                insertOffset = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, firstSiblingLine);
                 insertText = permissionsText;
             }
             else
             {
-                insertOffset = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, jobLine);
+                insertOffset = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, lineStarts, jobLine);
                 if (insertOffset > 0 && insertOffset <= utf8Yaml.Length && utf8Yaml[insertOffset - 1] != (byte)'\n')
                 {
                     insertText = lineEnding + permissionsText;
@@ -249,12 +251,10 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
         return "  ";
     }
 
-    private static int FindFirstMappingSiblingLine(byte[] utf8Yaml, int startLine, int endLine, string indent)
+    private static int FindFirstMappingSiblingLine(byte[] utf8Yaml, int[] lineStarts, int startLine, int endLine, string indent)
     {
-        var currentLine = 1;
-        var pos = 0;
-        while (currentLine < startLine && pos < utf8Yaml.Length)
-            if (utf8Yaml[pos++] == (byte)'\n') currentLine++;
+        var currentLine = startLine;
+        var pos = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, startLine);
 
         while (currentLine <= endLine && pos <= utf8Yaml.Length)
         {
@@ -273,12 +273,10 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
         return -1;
     }
 
-    private static int FindFirstChildLine(byte[] utf8Yaml, int startLine, int endLine, string parentIndent)
+    private static int FindFirstChildLine(byte[] utf8Yaml, int[] lineStarts, int startLine, int endLine, string parentIndent)
     {
-        var currentLine = 1;
-        var pos = 0;
-        while (currentLine < startLine && pos < utf8Yaml.Length)
-            if (utf8Yaml[pos++] == (byte)'\n') currentLine++;
+        var currentLine = startLine;
+        var pos = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, startLine);
 
         while (currentLine <= endLine && pos <= utf8Yaml.Length)
         {

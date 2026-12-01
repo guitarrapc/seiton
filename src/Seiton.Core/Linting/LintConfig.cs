@@ -1,5 +1,7 @@
-﻿using Seiton.Core.Linting.Lockfile;
+﻿using Seiton.Core.Linting.Fixing;
+using Seiton.Core.Linting.Lockfile;
 using Seiton.Core.Linting.PinRemediation;
+using Seiton.Core.Linting.Rules;
 using Seiton.Core.Parsing;
 using System.Runtime.CompilerServices;
 
@@ -40,6 +42,9 @@ public sealed class LintConfig
 
     private Dictionary<long, ExpressionCacheEntry>? _expressionCache;
     private int[]? _lineStarts;
+    private string? _dominantLineEnding;
+    private string? _indentationUnit;
+    private int[]? _noExpandHereDocBounds;
     private string? _repositoryRoot;
     private bool _repositoryRootResolved;
     private ActionsLockfileStore? _lockfileStore;
@@ -122,6 +127,15 @@ public sealed class LintConfig
         return _lineStarts;
     }
 
+    /// <summary>Returns the line ending that a fix inserts into Utf8Yaml, detected on first access.</summary>
+    internal string GetDominantLineEnding() => _dominantLineEnding ??= FixFormatting.DetectDominantLineEnding(Utf8Yaml ?? []);
+
+    /// <summary>Returns the indentation of one level in Utf8Yaml, inferred on first access.</summary>
+    internal string GetIndentationUnit() => _indentationUnit ??= FixFormatting.InferIndentationUnit(Utf8Yaml ?? []);
+
+    /// <summary>Returns the bodies of the no-expand heredocs in Utf8Yaml, found on first access.</summary>
+    internal int[] GetNoExpandHereDocBounds() => _noExpandHereDocBounds ??= RunContextDirectUseAnalyzer.FindNoExpandHereDocBounds(Utf8Yaml ?? []);
+
     /// <summary>Gets the rule configurations keyed by rule ID string.</summary>
     public IReadOnlyDictionary<string, RuleConfig>? Rules { get => _rules; init => _rules = value; }
     private IReadOnlyDictionary<string, RuleConfig>? _rules;
@@ -170,7 +184,7 @@ public sealed class LintConfig
     /// Preserves expression cache across source changes (cache keys are content-hash-based,
     /// collision guard uses full byte comparison, and entry count is capped at
     /// <see cref="MaxExpressionCacheEntries"/> to bound memory).
-    /// Line starts are recomputed when the source content changes.
+    /// Line starts and the other values that depend only on the source are recomputed when the source content changes.
     /// Safe even when the same byte[] is reused with different content.
     /// </summary>
     internal void PrepareForRun(
@@ -206,6 +220,9 @@ public sealed class LintConfig
         if (!sameContent)
         {
             _lineStarts = null;
+            _dominantLineEnding = null;
+            _indentationUnit = null;
+            _noExpandHereDocBounds = null;
         }
     }
 

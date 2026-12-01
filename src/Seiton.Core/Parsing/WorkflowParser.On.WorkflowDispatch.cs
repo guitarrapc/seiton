@@ -88,8 +88,7 @@ public static partial class WorkflowParser
         }
 
         var first = arena.DispatchInputCount;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         reader.Read(); // consume MappingStart
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
         {
@@ -114,8 +113,7 @@ public static partial class WorkflowParser
                 idSlice.Length,
                 idMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 "on.workflow_dispatch.inputs"))
             {
                 reader.Read();

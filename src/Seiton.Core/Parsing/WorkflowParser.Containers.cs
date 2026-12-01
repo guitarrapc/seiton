@@ -53,8 +53,7 @@ public static partial class WorkflowParser
         // other tables (container/env/credentials/scalars), never the service table.
         var servicesFirst = arena.ServiceCount;
         var serviceCount = 0;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
 
         reader.Read(); // consume services mapping
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
@@ -80,8 +79,7 @@ public static partial class WorkflowParser
                 serviceName.Length,
                 serviceMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 "services"))
             {
                 reader.Read();

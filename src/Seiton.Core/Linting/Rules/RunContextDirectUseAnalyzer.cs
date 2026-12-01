@@ -949,27 +949,24 @@ internal static class RunContextDirectUseAnalyzer
 
     // HereDoc Detection
 
-    internal static bool IsInsideNoExpandHereDoc(byte[] source, int targetOffset)
+    internal static bool IsInsideNoExpandHereDoc(LintConfig config, int targetOffset)
     {
-        if (source.Length == 0 || (uint)targetOffset >= (uint)source.Length)
-        {
-            return false;
-        }
+        var index = Array.BinarySearch(config.GetNoExpandHereDocBounds(), targetOffset);
+        var boundsUpToTarget = index >= 0 ? index + 1 : ~index;
+        return boundsUpToTarget % 2 == 1;
+    }
 
-        Span<HereDocState> hereDocs = stackalloc HereDocState[4];
-        var hereDocCount = 0;
-        var targetLine = 1;
-        for (var i = 0; i < targetOffset; i++)
-        {
-            if (source[i] == (byte)'\n')
-            {
-                targetLine++;
-            }
-        }
-
-        var currentLine = 1;
+    /// <summary>
+    /// Finds the bodies of the no-expand heredocs in document order. Each body is two offsets: the start of its
+    /// first line, and the start of the terminator line or the end of the document.
+    /// </summary>
+    internal static int[] FindNoExpandHereDocBounds(byte[] source)
+    {
+        List<int>? bounds = null;
+        var hereDoc = default(HereDocState);
+        var bodyStart = -1;
         var lineStart = 0;
-        while (lineStart <= source.Length)
+        while (lineStart < source.Length)
         {
             var lineEnd = lineStart;
             while (lineEnd < source.Length && source[lineEnd] != (byte)'\n')
@@ -977,68 +974,70 @@ internal static class RunContextDirectUseAnalyzer
                 lineEnd++;
             }
 
-            var isTargetLine = currentLine == targetLine;
             var line = source.AsSpan(lineStart, lineEnd - lineStart);
             if (line.Length > 0 && line[^1] == (byte)'\r')
             {
                 line = line[..^1];
             }
 
-            if (hereDocCount > 0)
+            if (bodyStart < 0)
             {
-                var top = hereDocs[hereDocCount - 1];
-                var candidate = line;
-                var yamlIndent = 0;
-                while (yamlIndent < candidate.Length && yamlIndent < top.ContentIndentLength
-                    && (candidate[yamlIndent] == (byte)' ' || candidate[yamlIndent] == (byte)'\t'))
+                if (TryParseNoExpandHereDocStart(line, lineStart, out hereDoc))
                 {
-                    yamlIndent++;
-                }
-
-                candidate = candidate[yamlIndent..];
-                if (top.StripTabs)
-                {
-                    var trimIndex = 0;
-                    while (trimIndex < candidate.Length && candidate[trimIndex] == (byte)'\t')
-                    {
-                        trimIndex++;
-                    }
-
-                    candidate = candidate[trimIndex..];
-                }
-
-                if (candidate.SequenceEqual(source.AsSpan(top.TerminatorOffset, top.TerminatorLength)))
-                {
-                    hereDocCount--;
-                }
-                else if (isTargetLine)
-                {
-                    return true;
+                    bodyStart = lineEnd + 1;
                 }
             }
-            else
+            else if (IsHereDocTerminator(line, hereDoc, source))
             {
-                if (TryParseNoExpandHereDocStart(line, lineStart, out var state) && hereDocCount < hereDocs.Length)
-                {
-                    hereDocs[hereDocCount++] = state;
-                }
-
-                if (isTargetLine)
-                {
-                    return false;
-                }
+                AddBody(ref bounds, bodyStart, lineStart);
+                bodyStart = -1;
             }
 
-            if (lineEnd >= source.Length)
-            {
-                break;
-            }
-
-            currentLine++;
             lineStart = lineEnd + 1;
         }
 
-        return false;
+        if (bodyStart >= 0)
+        {
+            AddBody(ref bounds, bodyStart, source.Length);
+        }
+
+        return bounds is null ? [] : [.. bounds];
+
+        static void AddBody(ref List<int>? bounds, int start, int end)
+        {
+            // Offsets must increase for the search, so an empty body is left out.
+            if (start < end)
+            {
+                bounds ??= [];
+                bounds.Add(start);
+                bounds.Add(end);
+            }
+        }
+    }
+
+    private static bool IsHereDocTerminator(ReadOnlySpan<byte> line, HereDocState hereDoc, byte[] source)
+    {
+        var candidate = line;
+        var yamlIndent = 0;
+        while (yamlIndent < candidate.Length && yamlIndent < hereDoc.ContentIndentLength
+            && (candidate[yamlIndent] == (byte)' ' || candidate[yamlIndent] == (byte)'\t'))
+        {
+            yamlIndent++;
+        }
+
+        candidate = candidate[yamlIndent..];
+        if (hereDoc.StripTabs)
+        {
+            var trimIndex = 0;
+            while (trimIndex < candidate.Length && candidate[trimIndex] == (byte)'\t')
+            {
+                trimIndex++;
+            }
+
+            candidate = candidate[trimIndex..];
+        }
+
+        return candidate.SequenceEqual(source.AsSpan(hereDoc.TerminatorOffset, hereDoc.TerminatorLength));
     }
 
     internal static bool TryParseNoExpandHereDocStart(ReadOnlySpan<byte> line, int lineStartInSource, out HereDocState state)
@@ -1111,9 +1110,9 @@ internal static class RunContextDirectUseAnalyzer
     /// the expression, and <paramref name="scriptIndex"/> is its index in the script of
     /// <paramref name="runNode"/>.
     /// </summary>
-    internal static bool ShouldSuppressNoExpandDirectUseDiagnostic(byte[] source, int targetOffset, StringRef runNode, int scriptIndex, bool strict)
+    internal static bool ShouldSuppressNoExpandDirectUseDiagnostic(LintConfig config, int targetOffset, StringRef runNode, int scriptIndex, bool strict)
     {
-        if (IsInsideNoExpandHereDoc(source, targetOffset))
+        if (IsInsideNoExpandHereDoc(config, targetOffset))
         {
             return true;
         }
@@ -1205,11 +1204,17 @@ internal static class RunContextDirectUseAnalyzer
     /// mapping <paramref name="envVarName"/> to <c>${{ expressionString }}</c>.
     /// </summary>
     internal static bool TryBuildStepEnvInsertionEdit(
-        byte[] utf8Yaml, StepRef step,
+        LintConfig config, StepRef step,
         string envVarName, string expressionString, out TextEdit edit)
     {
         edit = default;
-        var lineEnding = FixFormatting.DetectDominantLineEnding(utf8Yaml);
+        if (config.Utf8Yaml is not { } utf8Yaml)
+        {
+            return false;
+        }
+
+        var lineStarts = config.GetLineStarts();
+        var lineEnding = config.GetDominantLineEnding();
 
         var runKeyOffset = FindRunKeyOffset(utf8Yaml, step.Exec.Range.Start);
         if (runKeyOffset < 0)
@@ -1217,13 +1222,13 @@ internal static class RunContextDirectUseAnalyzer
             return false;
         }
 
-        var runLine = Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, runKeyOffset);
+        var runLine = Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, lineStarts, runKeyOffset);
         if (runLine < 1)
         {
             return false;
         }
 
-        var stepKeyIndent = GetStepKeyIndentation(utf8Yaml, runLine);
+        var stepKeyIndent = GetStepKeyIndentation(utf8Yaml, lineStarts, runLine);
 
         if (step.Env.Vars.Count > 0)
         {
@@ -1232,17 +1237,17 @@ internal static class RunContextDirectUseAnalyzer
                 return false;
             }
 
-            var lastEnvLine = FindLastEnvEntryLine(utf8Yaml, step.Env);
+            var lastEnvLine = FindLastEnvEntryLine(utf8Yaml, lineStarts, step.Env);
             if (lastEnvLine < 1)
             {
                 return false;
             }
 
-            var envKeyLine = FindEnvKeyLine(utf8Yaml, step.Env);
+            var envKeyLine = FindEnvKeyLine(utf8Yaml, lineStarts, step.Env);
             var childIndent = envKeyLine >= 0
-                ? FixFormatting.GetLineIndentation(utf8Yaml, envKeyLine)
-                : FixFormatting.GetLineIndentation(utf8Yaml, lastEnvLine);
-            var insertOffset = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, lastEnvLine);
+                ? FixFormatting.GetLineIndentation(utf8Yaml, lineStarts, envKeyLine)
+                : FixFormatting.GetLineIndentation(utf8Yaml, lineStarts, lastEnvLine);
+            var insertOffset = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, lineStarts, lastEnvLine);
             var needsLeadingNewline = insertOffset == utf8Yaml.Length && utf8Yaml.Length > 0 && utf8Yaml[^1] != (byte)'\n';
             var insertText = (needsLeadingNewline ? lineEnding : "")
                 + childIndent + envVarName + ": ${{ " + expressionString + " }}" + lineEnding;
@@ -1257,10 +1262,10 @@ internal static class RunContextDirectUseAnalyzer
         }
 
         // No existing env: insert env block after the run value
-        var childIndentUnit = FixFormatting.InferIndentationUnit(utf8Yaml);
+        var childIndentUnit = config.GetIndentationUnit();
         var envChildIndent = stepKeyIndent + childIndentUnit;
-        var runEndLine = FindRunEndLine(utf8Yaml, runLine, stepKeyIndent);
-        var insertAfterRun = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, runEndLine);
+        var runEndLine = FindRunEndLine(utf8Yaml, lineStarts, runLine, stepKeyIndent);
+        var insertAfterRun = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, lineStarts, runEndLine);
         var needsLeadingNewlineForEnvBlock = insertAfterRun == utf8Yaml.Length && utf8Yaml.Length > 0 && utf8Yaml[^1] != (byte)'\n';
         var envBlock = (needsLeadingNewlineForEnvBlock ? lineEnding : "")
             + stepKeyIndent + "env:" + lineEnding
@@ -1374,7 +1379,7 @@ internal static class RunContextDirectUseAnalyzer
         }
     }
 
-    internal static int FindLastEnvEntryLine(byte[] utf8Yaml, EnvRef env)
+    internal static int FindLastEnvEntryLine(byte[] utf8Yaml, int[] lineStarts, EnvRef env)
     {
         if (!env.Vars.HasValue)
         {
@@ -1397,10 +1402,10 @@ internal static class RunContextDirectUseAnalyzer
             return -1;
         }
 
-        return Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, maxEndOffset - 1);
+        return Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, lineStarts, maxEndOffset - 1);
     }
 
-    internal static int FindEnvKeyLine(byte[] utf8Yaml, EnvRef env)
+    internal static int FindEnvKeyLine(byte[] utf8Yaml, int[] lineStarts, EnvRef env)
     {
         if (!env.Vars.HasValue)
         {
@@ -1412,7 +1417,7 @@ internal static class RunContextDirectUseAnalyzer
             var nameRange = pair.Value.Name.Range;
             if (nameRange.Start >= 0)
             {
-                return Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, nameRange.Start);
+                return Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, lineStarts, nameRange.Start);
             }
         }
 
@@ -1483,22 +1488,22 @@ internal static class RunContextDirectUseAnalyzer
         return -1;
     }
 
-    internal static string GetStepKeyIndentation(byte[] utf8Yaml, int lineNumber)
+    internal static string GetStepKeyIndentation(byte[] utf8Yaml, int[] lineStarts, int lineNumber)
     {
-        var baseIndent = FixFormatting.GetLineIndentation(utf8Yaml, lineNumber);
-        var lineStart = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineNumber);
+        var baseIndent = FixFormatting.GetLineIndentation(utf8Yaml, lineStarts, lineNumber);
+        var lineStart = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, lineNumber);
         var offset = lineStart + baseIndent.Length;
         return offset + 1 < utf8Yaml.Length && utf8Yaml[offset] == (byte)'-' && utf8Yaml[offset + 1] == (byte)' '
             ? baseIndent + "  "
             : baseIndent;
     }
 
-    internal static int FindRunEndLine(byte[] utf8Yaml, int runKeyLine, string stepKeyIndent)
+    internal static int FindRunEndLine(byte[] utf8Yaml, int[] lineStarts, int runKeyLine, string stepKeyIndent)
     {
         var lastContentLine = runKeyLine;
         var stepKeyIndentLen = stepKeyIndent.Length;
         var currentLine = runKeyLine;
-        var pos = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, runKeyLine);
+        var pos = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, runKeyLine);
 
         while (pos < utf8Yaml.Length && utf8Yaml[pos] != (byte)'\n')
         {

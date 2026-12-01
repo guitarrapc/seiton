@@ -108,7 +108,8 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
             return false;
         }
 
-        var usesLine = Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, actionExec.Uses.Slice.Offset);
+        var lineStarts = Config.GetLineStarts();
+        var usesLine = Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, lineStarts, actionExec.Uses.Slice.Offset);
         if (usesLine < 1)
         {
             return false;
@@ -119,25 +120,25 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
         var stepEndLine = step.Range.EndLine > 0
             ? Math.Max(usesLine + 1, step.Range.EndLine)
             : int.MaxValue;
-        var lineEnding = FixFormatting.DetectDominantLineEnding(utf8Yaml);
-        var keyIndent = GetStepKeyIndentation(utf8Yaml, usesLine);
+        var lineEnding = Config.GetDominantLineEnding();
+        var keyIndent = GetStepKeyIndentation(utf8Yaml, lineStarts, usesLine);
 
         if (actionExec.Inputs.Count > 0)
         {
-            var withLine = Utf8YamlLineHelpers.FindLineWithKey(utf8Yaml, Math.Max(usesLine + 1, 1), stepEndLine, keyIndent, "with:"u8);
-            if (withLine < 0 || LineContainsFlowMappingAt(utf8Yaml, withLine, keyIndent))
+            var withLine = Utf8YamlLineHelpers.FindLineWithKey(utf8Yaml, lineStarts, Math.Max(usesLine + 1, 1), stepEndLine, keyIndent, "with:"u8);
+            if (withLine < 0 || LineContainsFlowMappingAt(utf8Yaml, lineStarts, withLine, keyIndent))
             {
                 return false;
             }
 
-            var firstInputLine = FindFirstInputLine(utf8Yaml, actionExec.Inputs);
+            var firstInputLine = FindFirstInputLine(utf8Yaml, lineStarts, actionExec.Inputs);
             if (firstInputLine < 1)
             {
                 return false;
             }
 
-            var inputIndent = FixFormatting.GetLineIndentation(utf8Yaml, firstInputLine);
-            var insertOffset = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, firstInputLine);
+            var inputIndent = FixFormatting.GetLineIndentation(utf8Yaml, lineStarts, firstInputLine);
+            var insertOffset = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, firstInputLine);
             var insertText = inputIndent + PersistCredentialsKey + ": false" + lineEnding;
 
             fix = new DiagnosticFix(
@@ -147,8 +148,8 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
         }
 
         var withIndent = keyIndent;
-        var childIndent = withIndent + FixFormatting.InferIndentationUnit(utf8Yaml);
-        var insertAfterUsesOffset = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, usesLine);
+        var childIndent = withIndent + Config.GetIndentationUnit();
+        var insertAfterUsesOffset = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, lineStarts, usesLine);
         var withBlock = withIndent + "with:" + lineEnding + childIndent + PersistCredentialsKey + ": false" + lineEnding;
         var insertTextNoWith = insertAfterUsesOffset > 0 && insertAfterUsesOffset <= utf8Yaml.Length && utf8Yaml[insertAfterUsesOffset - 1] != (byte)'\n'
             ? lineEnding + withBlock
@@ -203,19 +204,19 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
         return "false";
     }
 
-    private static string GetStepKeyIndentation(byte[] utf8Yaml, int lineNumber)
+    private static string GetStepKeyIndentation(byte[] utf8Yaml, int[] lineStarts, int lineNumber)
     {
-        var baseIndent = FixFormatting.GetLineIndentation(utf8Yaml, lineNumber);
-        var lineStart = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineNumber);
+        var baseIndent = FixFormatting.GetLineIndentation(utf8Yaml, lineStarts, lineNumber);
+        var lineStart = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, lineNumber);
         var offset = lineStart + baseIndent.Length;
         return offset + 1 < utf8Yaml.Length && utf8Yaml[offset] == (byte)'-' && utf8Yaml[offset + 1] == (byte)' '
             ? baseIndent + "  "
             : baseIndent;
     }
 
-    private static bool LineContainsFlowMappingAt(byte[] utf8Yaml, int lineNumber, string keyIndent)
+    private static bool LineContainsFlowMappingAt(byte[] utf8Yaml, int[] lineStarts, int lineNumber, string keyIndent)
     {
-        var lineStart = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineNumber);
+        var lineStart = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, lineNumber);
         var lineEnd = lineStart;
         while (lineEnd < utf8Yaml.Length && utf8Yaml[lineEnd] != (byte)'\n') lineEnd++;
         if (lineEnd > lineStart && utf8Yaml[lineEnd - 1] == (byte)'\r') lineEnd--;
@@ -228,12 +229,12 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
         return false;
     }
 
-    private int FindFirstInputLine(byte[] utf8Yaml, ActionInputRefMap inputs)
+    private int FindFirstInputLine(byte[] utf8Yaml, int[] lineStarts, ActionInputRefMap inputs)
     {
         var firstLine = int.MaxValue;
         foreach (var pair in inputs)
         {
-            var line = Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, pair.Value.Slice.Offset);
+            var line = Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, lineStarts, pair.Value.Slice.Offset);
             if (line > 0 && line < firstLine)
             {
                 firstLine = line;

@@ -785,8 +785,7 @@ public static partial class WorkflowParser
         // nested ParseString calls only touch the scalar tables, so the range stays dense.
         var scopesFirst = arena.PermissionScopeCount;
         var scopeCount = 0;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         reader.Read(); // consume MappingStart
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
         {
@@ -811,8 +810,7 @@ public static partial class WorkflowParser
                 keySlice.Length,
                 keyMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 "permissions"))
             {
                 reader.Read();
@@ -907,8 +905,7 @@ public static partial class WorkflowParser
         // value parsing only touches the scalar tables, so the range stays dense.
         var varsFirst = arena.EnvVarCount;
         var varCount = 0;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         reader.Read(); // consume MappingStart
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
         {
@@ -933,8 +930,7 @@ public static partial class WorkflowParser
                 keySlice.Length,
                 keyMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 sectionName.IsEmpty ? error : sectionName))
             {
                 reader.Read();
@@ -1497,8 +1493,7 @@ public static partial class WorkflowParser
         // but never JobEntryData rows, so the range stays dense.
         var entriesFirst = arena.JobEntryCount;
         var entryCount = 0;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         // current is MappingStart
         reader.Read();
 
@@ -1525,8 +1520,7 @@ public static partial class WorkflowParser
                 jobId.Length,
                 jobIdMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 "jobs"))
             {
                 reader.Read(); // consume key

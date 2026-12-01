@@ -73,8 +73,7 @@ public static partial class WorkflowParser
         if (reader.CurrentKind == YamlEventKind.MappingStart)
         {
             reader.Read(); // consume MappingStart
-            Span<long> keyStore = stackalloc long[64];
-            var keyCount = 0;
+            var keySet = new DynamicKeySet(stackalloc long[64]);
             while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
             {
                 if (reader.CurrentKind != YamlEventKind.Scalar)
@@ -95,8 +94,7 @@ public static partial class WorkflowParser
                     eventKeySlice.Length,
                     eventMark,
                     ref diagnostics,
-                    ref keyStore,
-                    ref keyCount,
+                    ref keySet,
                     "on"))
                 {
                     reader.Read();

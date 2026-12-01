@@ -442,7 +442,7 @@ public static partial class WorkflowParser
 
     /// <summary>
     /// Registers a dynamic (user-defined) mapping key for duplicate detection.
-    /// Uses offset-based storage in a stackalloc buffer to avoid heap allocation.
+    /// <see cref="DynamicKeySet"/> keeps offsets in the caller's stackalloc buffer to avoid heap allocation.
     /// Duplicate matching is ASCII case-insensitive for every dynamic-key mapping
     /// (matches actionlint's "note that this key is case insensitive" diagnostics).
     /// Returns true if the key is new; false if duplicate or merge key.
@@ -454,8 +454,7 @@ public static partial class WorkflowParser
         int keyLength,
         TextPosition keyMark,
         ref PooledBuffer<Diagnostic> diagnostics,
-        ref Span<long> keyStore,
-        ref int keyCount,
+        ref DynamicKeySet keySet,
         SectionText mappingName)
     {
         if (keyUtf8.SequenceEqual("<<"u8))
@@ -464,33 +463,14 @@ public static partial class WorkflowParser
             return false;
         }
 
-        for (var i = 0; i < keyCount; i++)
+        if (!keySet.TryAdd(source, keyUtf8, keyOffset, keyLength, out var prevOffset))
         {
-            var prevOffset = (int)(keyStore[i] >> 32);
-            var prevLength = (int)(keyStore[i] & 0xFFFFFFFF);
-            var prev = source.Slice(prevOffset, prevLength);
-            if (EqualsAsciiIgnoreCase(prev, keyUtf8))
-            {
-                var keyText = Encoding.UTF8.GetString(keyUtf8);
-                var sectionName = ExtractSectionDisplayName(mappingName.ToString());
-                var (prevLine, prevCol) = ComputeLineColumn(source, prevOffset);
-                AddError(ref diagnostics, $"key \"{keyText}\" is duplicated in \"{sectionName}\" section. previously defined at line:{prevLine},col:{prevCol}. note that this key is case insensitive", keyMark);
-                return false;
-            }
+            var keyText = Encoding.UTF8.GetString(keyUtf8);
+            var sectionName = ExtractSectionDisplayName(mappingName.ToString());
+            var (prevLine, prevCol) = ComputeLineColumn(source, prevOffset);
+            AddError(ref diagnostics, $"key \"{keyText}\" is duplicated in \"{sectionName}\" section. previously defined at line:{prevLine},col:{prevCol}. note that this key is case insensitive", keyMark);
+            return false;
         }
-
-        if (keyCount == keyStore.Length)
-        {
-            // Rare path: more than 64 dynamic keys in a single mapping. Grow into a plain
-            // heap array so later duplicates are still detected (rare-path allocation is
-            // within the project's error-path budget).
-            var grown = new long[keyStore.Length * 2];
-            keyStore[..keyCount].CopyTo(grown);
-            keyStore = grown;
-        }
-
-        keyStore[keyCount] = ((long)keyOffset << 32) | (uint)keyLength;
-        keyCount++;
 
         return true;
     }

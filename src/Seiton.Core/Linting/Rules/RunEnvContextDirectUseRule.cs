@@ -96,7 +96,7 @@ public sealed class RunEnvContextDirectUseRule() : RuleBase(RuleId.RunEnvContext
 
             // Skip detection inside no-expand heredoc (<<'EOF') where shell variables don't expand
             var absoluteOffset = runNode.Slice.Offset + runNode.SourceIndexOf(bodyStart - 3);
-            if (ShouldSuppressNoExpandDirectUseDiagnostic(Config.Utf8Yaml, absoluteOffset, runNode, bodyStart - 3, _strict))
+            if (ShouldSuppressNoExpandDirectUseDiagnostic(Config, absoluteOffset, runNode, bodyStart - 3, _strict))
             {
                 continue;
             }
@@ -147,7 +147,7 @@ public sealed class RunEnvContextDirectUseRule() : RuleBase(RuleId.RunEnvContext
         }
 
         var absoluteOffset = runNode.Slice.Offset + expressionBodyStart - 3;
-        if (IsInsideNoExpandHereDoc(Config.Utf8Yaml, absoluteOffset))
+        if (IsInsideNoExpandHereDoc(Config, absoluteOffset))
         {
             return false;
         }
@@ -246,6 +246,6 @@ public sealed class RunEnvContextDirectUseRule() : RuleBase(RuleId.RunEnvContext
             out replacement);
     }
 
-    private static bool IsInsideNoExpandHereDoc(byte[] source, int targetOffset)
-        => RunContextDirectUseAnalyzer.IsInsideNoExpandHereDoc(source, targetOffset);
+    private static bool IsInsideNoExpandHereDoc(LintConfig config, int targetOffset)
+        => RunContextDirectUseAnalyzer.IsInsideNoExpandHereDoc(config, targetOffset);
 }

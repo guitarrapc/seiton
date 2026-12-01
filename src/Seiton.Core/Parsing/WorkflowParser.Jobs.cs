@@ -987,8 +987,7 @@ public static partial class WorkflowParser
         // parsing never touches the job-output table.
         var outputsFirst = arena.JobOutputCount;
         var outputCount = 0;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         reader.Read();
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
         {
@@ -1013,8 +1012,7 @@ public static partial class WorkflowParser
                 keySlice.Length,
                 keyMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 "outputs"))
             {
                 reader.Read();
@@ -1061,8 +1059,7 @@ public static partial class WorkflowParser
         // never touches the workflow-call input table.
         var inputsFirst = arena.WorkflowCallInputCount;
         var inputCount = 0;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         reader.Read();
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
         {
@@ -1080,7 +1077,7 @@ public static partial class WorkflowParser
             var nameMark = reader.CurrentStart;
             var nameSlice = reader.GetScalarSlice();
             var nameUtf8 = reader.GetScalarUtf8();
-            if (!TryRegisterDynamicKey(source, nameUtf8, nameSlice.Offset, nameSlice.Length, nameMark, ref diagnostics, ref keyStore, ref keyCount, "with"))
+            if (!TryRegisterDynamicKey(source, nameUtf8, nameSlice.Offset, nameSlice.Length, nameMark, ref diagnostics, ref keySet, "with"))
             {
                 reader.Read();
                 if (!reader.End)
@@ -1162,8 +1159,7 @@ public static partial class WorkflowParser
         // never touches the workflow-call secret table.
         var secretsFirst = arena.WorkflowCallSecretCount;
         var secretCount = 0;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         reader.Read();
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
         {
@@ -1181,7 +1177,7 @@ public static partial class WorkflowParser
             var nameMark = reader.CurrentStart;
             var nameSlice = reader.GetScalarSlice();
             var nameUtf8 = reader.GetScalarUtf8();
-            if (!TryRegisterDynamicKey(source, nameUtf8, nameSlice.Offset, nameSlice.Length, nameMark, ref diagnostics, ref keyStore, ref keyCount, "secrets"))
+            if (!TryRegisterDynamicKey(source, nameUtf8, nameSlice.Offset, nameSlice.Length, nameMark, ref diagnostics, ref keySet, "secrets"))
             {
                 reader.Read();
                 if (!reader.End)

@@ -286,7 +286,25 @@ The time that was left grew with the square of the number of scalars, because ea
 | `LintEngine.Check` | 52.8 to 42.2 us | 1,057 to 339 us | 16.4 to 1.55 ms |
 | `LintEngine.Check` with fixes | 58.2 to 55.3 us | 1,591 to 799 us | 25.7 to 10.7 ms |
 
-`Allocated` of the benchmarks is unchanged. A sequence now grows with its length. A mapping still grows with the square of the number of its keys, because `TryRegisterDynamicKey` compares a key with all keys before it. Without that check, the two `env` documents parse in less than 50 ms.
+`Allocated` of the benchmarks is unchanged. A sequence now grows with its length. A mapping still grew with the square of the number of its keys, because the duplicate check compared a key with all keys before it.
+
+**Duplicate keys**: `DynamicKeySet` holds the keys of one mapping. Up to 64 keys are offsets in the caller's stack buffer, and each new key is compared with all of them. A larger mapping also gets a hash table. The hash is of the key with bit 5 of each byte set, so keys that differ only in letter case have the same hash. Only `EqualsAsciiIgnoreCase` decides. Rules that keep the result the same as for a comparison with all keys:
+
+- The value of the new key is compared with the source text of the keys before it. The two differ for a key with escapes, so a key is found by the hash of its value and stored by the hash of its source text.
+- Two keys with the same source text can both be in the set, and the diagnostic shows the first one. Keys are put into the table in document order, also when the table grows.
+
+Parse time before and after the table (best of 3 runs or more, 2026-12-01):
+
+| Document | Before | After |
+|---|---|---|
+| `env` values on one line, 16,000 keys | 177 ms | 42 ms |
+| `env` values on two lines, 16,000 keys | 177 ms | 49 ms |
+| 8,000 jobs | 61 ms | 16 ms |
+| 2,000 jobs, 64 `env` keys in each | 80 ms | 76 ms |
+| 2,000 jobs, 130 `env` keys in each | 177 ms | 136 ms |
+| 8,000 `env` keys, each of them twice | 177 ms | 75 ms |
+
+The table costs an allocation for a mapping with more than 64 keys: 2,296 B instead of 1,248 B for 65 keys. None of 1,818 real files has such a mapping. The last row of the table still grows with the square, because each duplicate counts the line of the first key from the start of the document. This is only on the error path.
 
 The search alone, measured against the commit before it, on one machine with a 10.2 KB workflow, in 8 alternating process runs (2026-12-01): parse, fastest run 553 us before and 528 us after, median 557 us before and 539 us after (-3%). Parse and lint: fastest run 652 us before and 620 us after, median 656 us before and 628 us after (-4%). The runs after the change show two speeds, about 530 us and 585 us for parse. `Allocated` is unchanged: 248 B, 848 B, and 2608 B for `WorkflowParser.Parse`, and the six `CoreLintBenchmark` values.
 
@@ -712,7 +730,7 @@ private void ParseMappingInline(
     // 1. Check for null scalar → allowEmpty ? return : error
     // 2. Expect MappingStart
     // 3. Loop: Read key as ReadOnlySpan<byte>
-    //    - Detect duplicate keys via TryRegisterDynamicKey (offset-based stackalloc store;
+    //    - Detect duplicate keys via TryRegisterDynamicKey (DynamicKeySet, §0.4.5;
     //      unconditionally ASCII case-insensitive — the shared spec's caseSensitive mode
     //      has no case-sensitive user in the C# implementation)
     //    - Detect "<<" merge key → error

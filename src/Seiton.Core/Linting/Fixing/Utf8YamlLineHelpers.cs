@@ -1,5 +1,11 @@
-﻿namespace Seiton.Core.Linting.Fixing;
+﻿using Seiton.Core.Parsing;
 
+namespace Seiton.Core.Linting.Fixing;
+
+/// <summary>
+/// Line lookups for fixes. They take the line starts of the document (<see cref="LintConfig.GetLineStarts"/>),
+/// because a document can have a fix for each step.
+/// </summary>
 internal static class Utf8YamlLineHelpers
 {
     internal static bool ByteLineHasKeyAtIndent(byte[] utf8Yaml, int lineStart, int lineEnd, string indent, ReadOnlySpan<byte> keyBytes)
@@ -32,18 +38,10 @@ internal static class Utf8YamlLineHelpers
         return utf8Yaml.AsSpan(idx, keyBytes.Length).SequenceEqual(keyBytes);
     }
 
-    internal static int FindLineWithKey(byte[] utf8Yaml, int startLine, int endLine, string indent, ReadOnlySpan<byte> keyPrefix)
+    internal static int FindLineWithKey(byte[] utf8Yaml, int[] lineStarts, int startLine, int endLine, string indent, ReadOnlySpan<byte> keyPrefix)
     {
-        var currentLine = 1;
-        var pos = 0;
-        while (currentLine < startLine && pos < utf8Yaml.Length)
-        {
-            if (utf8Yaml[pos++] == (byte)'\n')
-            {
-                currentLine++;
-            }
-        }
-
+        var currentLine = Math.Max(startLine, 1);
+        var pos = FindLineStartOffset(utf8Yaml, lineStarts, currentLine);
         while (currentLine <= endLine && pos <= utf8Yaml.Length)
         {
             if (pos >= utf8Yaml.Length)
@@ -79,66 +77,29 @@ internal static class Utf8YamlLineHelpers
         return -1;
     }
 
-    internal static int FindLineStartOffset(byte[] utf8Yaml, int lineNumber)
+    internal static int FindLineStartOffset(byte[] utf8Yaml, int[] lineStarts, int lineNumber)
     {
         if (lineNumber <= 1)
         {
             return 0;
         }
 
-        var currentLine = 1;
-        for (var i = 0; i < utf8Yaml.Length; i++)
-        {
-            if (utf8Yaml[i] != (byte)'\n')
-            {
-                continue;
-            }
-
-            currentLine++;
-            if (currentLine == lineNumber)
-            {
-                return i + 1;
-            }
-        }
-
-        return utf8Yaml.Length;
+        return lineNumber <= lineStarts.Length ? lineStarts[lineNumber - 1] : utf8Yaml.Length;
     }
 
-    internal static int FindLineEndOffsetIncludingNewLine(byte[] utf8Yaml, int lineNumber)
+    internal static int FindLineEndOffsetIncludingNewLine(byte[] utf8Yaml, int[] lineStarts, int lineNumber)
     {
-        var start = FindLineStartOffset(utf8Yaml, lineNumber);
-        for (var i = start; i < utf8Yaml.Length; i++)
-        {
-            if (utf8Yaml[i] == (byte)'\n')
-            {
-                return i + 1;
-            }
-        }
-
-        return utf8Yaml.Length;
+        return FindLineStartOffset(utf8Yaml, lineStarts, Math.Max(lineNumber, 1) + 1);
     }
 
-    internal static int FindLineNumberFromOffset(byte[] utf8Yaml, int offset)
+    internal static int FindLineNumberFromOffset(byte[] utf8Yaml, int[] lineStarts, int offset)
     {
-        if (offset <= 0)
+        if (offset >= utf8Yaml.Length)
         {
-            return 1;
+            // A line break at the end of the document starts a line that is not in the line starts.
+            return utf8Yaml is [.., (byte)'\n'] ? lineStarts.Length + 1 : lineStarts.Length;
         }
 
-        if (offset > utf8Yaml.Length)
-        {
-            offset = utf8Yaml.Length;
-        }
-
-        var lineNumber = 1;
-        for (var i = 0; i < offset; i++)
-        {
-            if (utf8Yaml[i] == (byte)'\n')
-            {
-                lineNumber++;
-            }
-        }
-
-        return lineNumber;
+        return ExpressionScanHelpers.OffsetToLineColumn(lineStarts, offset).Line;
     }
 }
