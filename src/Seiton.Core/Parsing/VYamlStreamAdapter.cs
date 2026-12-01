@@ -9,6 +9,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 {
     private YamlParser _parser;
     private readonly Memory<byte> _source;
+    private readonly bool _keysOnly;
     private int _scalarSliceCursor;
     private TextPositionCursor _positionCursor;
 
@@ -39,9 +40,15 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     private bool _poolReturned;
 
     /// <summary>Creates a new adapter wrapping the given UTF-8 YAML bytes for pull-based parsing.</summary>
-    public VYamlStreamAdapter(Memory<byte> bytes)
+    /// <param name="bytes">The document.</param>
+    /// <param name="keysOnly">
+    /// <c>true</c> to read nothing but the text of keys. Anchors and aliases are not resolved and scalars are not located,
+    /// because both cost time and memory for each node that is skipped.
+    /// </param>
+    public VYamlStreamAdapter(Memory<byte> bytes, bool keysOnly = false)
     {
         _source = bytes;
+        _keysOnly = keysOnly;
         _scalarSliceCursor = 0;
         _parser = YamlParser.FromBytes(bytes);
     }
@@ -155,6 +162,11 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
     public bool Read()
     {
+        if (_keysOnly)
+        {
+            return _parser.Read();
+        }
+
         LeaveCurrentScalar();
 
         // Case 1: Pending replay events from alias resolution ? serve the next one.
@@ -201,6 +213,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
                 if (_currentRecording != null)
                 {
                     _currentRecording.Add(_virtualCurrent);
+                    ForwardToNestedRecordings(_virtualCurrent);
                     TrackAnchorDepth(_virtualCurrent.Kind);
                 }
                 return true;
@@ -229,7 +242,9 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             // stored event sequence remains structurally complete and can be replayed correctly.
             if (_currentRecording != null)
             {
-                _currentRecording.Add(new AnchorEvent { Kind = YamlEventKind.Alias });
+                var placeholder = new AnchorEvent { Kind = YamlEventKind.Alias, Start = CurrentStart };
+                _currentRecording.Add(placeholder);
+                ForwardToNestedRecordings(placeholder);
                 // Alias is a leaf node ? _recordingDepth does not change.
             }
             return true;
@@ -266,9 +281,12 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             var snapshot = SnapshotCurrentEvent(eventType);
             _currentRecording.Add(snapshot);
 
+            // Before a nested recording starts, because that one already holds this event.
+            ForwardToNestedRecordings(snapshot);
+
             // Nested anchor inside existing recording: store independently so aliases
             // to it can resolve within the same or later recordings.
-            if (hasAnchor && isAnchorOpener
+            if (hasAnchor && isAnchorOpener && currentAnchor.Id != _recordingId
                 && (_anchorStore == null || !_anchorStore.ContainsKey(currentAnchor.Id)))
             {
                 _anchorStore ??= new Dictionary<int, List<AnchorEvent>>();
@@ -289,8 +307,6 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
                 }
             }
 
-            ForwardToNestedRecordings(snapshot);
-
             TrackAnchorDepth(currentKind);
         }
 
@@ -303,97 +319,38 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         _parser.SkipAfter(ParseEventType.DocumentStart);
     }
 
+    /// <summary>
+    /// Skips the current node. Its events are read like all others, because they can be part of an anchored node, and
+    /// an anchor or alias in a skipped node has the same effect on the rest of the document as one in a used node.
+    /// </summary>
     public void SkipCurrentNode()
     {
-        // A skipped scalar still moves the search position. Otherwise the scalar after it is
-        // looked for at the skipped one.
-        LeaveCurrentScalar();
-
-        if (_isReplaying)
+        if (_keysOnly
+            || (!_isReplaying && CurrentKind is not (YamlEventKind.Scalar or YamlEventKind.Alias or YamlEventKind.SequenceStart or YamlEventKind.MappingStart)))
         {
-            // Drain the composite virtual node's events from the replay queue.
-            if (_virtualCurrent.Kind is YamlEventKind.SequenceStart or YamlEventKind.MappingStart)
-            {
-                var depth = 1;
-                while (_pendingReplays is { Count: > 0 } && depth > 0)
-                {
-                    var e = _pendingReplays.Dequeue();
-                    if (e.Kind is YamlEventKind.SequenceStart or YamlEventKind.MappingStart) depth++;
-                    else if (e.Kind is YamlEventKind.SequenceEnd or YamlEventKind.MappingEnd) depth--;
-                }
-            }
-            // After draining (or for a leaf), advance to the next virtual event so that
-            // CurrentKind reflects the event immediately following the skipped node.
-            // If the queue still has events, keep _isReplaying=true with the new current;
-            // otherwise end replay so the next Read() pulls from the real VYaml parser.
-            if (_pendingReplays is { Count: > 0 })
-            {
-                _virtualCurrent = _pendingReplays.Dequeue();
-                // _isReplaying stays true ? there is a new current virtual event.
-            }
-            else
-            {
-                // Replay is exhausted. If the underlying VYaml parser is still positioned
-                // at the Alias event that triggered this replay, advance it so that
-                // CurrentKind reflects the event immediately following the Alias
-                // (the same post-skip invariant that VYaml's SkipCurrentNode upholds
-                // for every non-Alias node type).
-                if (_parser.CurrentEventType == ParseEventType.Alias)
-                    _parser.Read();
-                _isReplaying = false;
-            }
-            return;
-        }
-        // VYaml's SkipCurrentNode throws for Alias events (the event is already consumed by
-        // Read() and the parser state machine cannot advance from it). An Alias is a leaf node,
-        // so we advance manually ? same effective behavior as SkipCurrentNode on a scalar leaf.
-        if (_parser.CurrentEventType == ParseEventType.Alias)
-        {
-            if (_parser.Read() && _currentRecording != null)
-            {
-                // Snapshot the event we just advanced to so the recording stays structurally
-                // faithful (mirrors what Read() does for every non-alias event).
-                var snapshot = SnapshotCurrentEvent(_parser.CurrentEventType);
-                _currentRecording.Add(snapshot);
-                ForwardToNestedRecordings(snapshot);
-                TrackAnchorDepth(snapshot.Kind);
-            }
+            // VYaml throws when it is not at a node, and the parse ends with a fatal error.
+            _parser.SkipCurrentNode();
             return;
         }
 
-        // The scalars inside a skipped sequence or mapping move the search position too, so the
-        // node is walked here. The steps are those of YamlParser.SkipCurrentNode.
-        if (_parser.CurrentEventType is ParseEventType.SequenceStart or ParseEventType.MappingStart)
+        var depth = 0;
+        do
         {
-            var depth = 1;
-            while (_parser.Read())
+            if (CurrentKind is YamlEventKind.SequenceStart or YamlEventKind.MappingStart)
             {
-                switch (_parser.CurrentEventType)
-                {
-                    case ParseEventType.SequenceStart:
-                    case ParseEventType.MappingStart:
-                        depth++;
-                        break;
-                    case ParseEventType.SequenceEnd:
-                    case ParseEventType.MappingEnd:
-                        if (--depth <= 0)
-                        {
-                            _parser.Read();
-                            return;
-                        }
-
-                        break;
-                    case ParseEventType.Scalar when !_parser.IsNullScalar():
-                        _ = GetScalarSlice();
-                        _sliceResolved = false;
-                        break;
-                }
+                depth++;
+            }
+            else if (CurrentKind is YamlEventKind.SequenceEnd or YamlEventKind.MappingEnd)
+            {
+                depth--;
             }
 
-            return;
+            if (!Read())
+            {
+                return;
+            }
         }
-
-        _parser.SkipCurrentNode();
+        while (depth > 0);
     }
 
     public void SkipAfter(YamlEventKind kind)
@@ -624,10 +581,6 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         for (var i = _nestedRecordings.Count - 1; i >= 0; i--)
         {
             var (nId, nEvents, nDepth) = _nestedRecordings[i];
-            // Skip if this is the anchor opener event that was already added when the nested recording started.
-            if (nEvents.Count == 1 && nDepth == 1
-                && nEvents[0].Kind == snapshot.Kind && nEvents[0].Start == snapshot.Start)
-                continue;
             nEvents.Add(snapshot);
             if (snapshot.Kind is YamlEventKind.SequenceStart or YamlEventKind.MappingStart)
                 nDepth++;

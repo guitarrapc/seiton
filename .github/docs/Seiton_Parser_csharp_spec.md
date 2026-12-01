@@ -375,6 +375,17 @@ Alias resolution is a current-contract feature owned entirely by the adapter lay
 - **Parser core contract**: The parser core receives alias-normalized events. It never sees raw `Alias` events on a success path.
 - **Supported anchor targets**: scalar, sequence, mapping, step mapping, job mapping (see Spec §3.1.1).
 - **Known VYaml behavior**: VYaml's `TryGetCurrentAnchor()` continues to return the last-seen anchor ID for all events following the anchored node (including `MappingEnd`, `SequenceEnd`, etc.). The adapter guards against this by restricting new anchor recordings to opener events (Scalar, MappingStart, SequenceStart) and by skipping anchors that are already stored.
+- **Skipped nodes**: the parser skips a node that it reports, for example the value of an unknown key or of a duplicate. `SkipCurrentNode` reads the events of the node with `Read()`, so that an anchored node around it records them, an anchor in it can be used later, and an alias in it counts as a use of its anchor.
+- **Nested anchors**: an anchor in an anchored node has a recording of its own. Each event goes to the recordings that are open before it, then a new recording starts with it. An alias gives all its events to every open recording, also the first one. A recursive alias gives one `Alias` event with the position of the alias.
+- **Classification**: `ParseClassified` first reads the keys of the root to find `jobs` and `runs`, and skips all values. This read is `keysOnly`: it does not resolve anchors and does not locate scalars.
+- **Growth**: an alias in an anchored node is expanded into its recording, so aliases of aliases grow exponentially. Ten aliases in each of five levels (404 bytes in a matrix) allocate 36 MB. There is no limit.
+
+Until 2026-12-02 `SkipCurrentNode` read the events without recording them. A duplicate key in an anchored mapping ended the parse with a fatal error at the alias, an alias behind an anchored node with an unknown key was reported as recursive, and an anchor that was only used in a skipped node was reported as unused. Two more events were lost without any skipped node, so a valid document had wrong diagnostics: the first event of an alias in a nested anchor, and a sequence at the start of a nested anchored sequence.
+
+**Lesson learned**: a document with aliases must give the same result as the document with a copy for each alias. Random workflows were written both ways, and the parser diagnostics and values compared (2026-12-02). Before the change, 10,486 of 60,000 valid documents and 47,209 of 60,000 documents with skipped nodes were different. After it, none of 200,000 was. Two known differences are left out of the comparison: positions, and the warning for an unused anchor.
+
+Measured against the commit before (fastest of 4 alternating process runs, 2026-12-02): parse of a 9 KB workflow 162 us before and 151 us after, 58 KB 1,032 us and 975 us, 86 KB with 1,500 aliases 3.29 ms and 3.12 ms, 154 KB of jobs with large unknown keys 6.39 ms and 6.52 ms. The classification read takes less time than before, and the read that records takes more. `Allocated` is unchanged for a document without anchors (360 B, 960 B, and 2,720 B for the benchmark workflows with PGO off). A document with 1,200 anchors went from 5.30 MB to 4.55 MB, because the classification read no longer records them.
+
 - **Adapter alias failures** are normalized into fatal parse diagnostics at the `WorkflowParser.Parse` entrypoint.
 - **Parser core** does not directly manipulate anchor/alias graph structures.
 

@@ -470,6 +470,7 @@ Supported anchor targets:
 - **YAML merge key `<<`** is not supported. Any `<<:` key produces a `does not support merge key '<<'` error.
 - **Recursive anchors** (an alias that directly or indirectly references itself) produce parser diagnostics rather than a hang or fatal error.
 - **Undefined aliases** (aliases for which no anchor was defined) produce a `yaml parse failure` fatal error.
+- **Alias as a copy**: an alias has the same effect as a copy of its node at the place of the alias. This includes nodes that the parser reports and skips (unknown keys, duplicate keys, nodes of a wrong type): an anchor in such a node can be used, and an alias in it uses its anchor. Diagnostics of the copy are at the anchored node.
 - **Null scalar anchors** (e.g. `env: &name` with no value) are handled gracefully — the adapter returns empty bytes instead of throwing.
 - Parser core does not directly access anchor/alias graph structures; all resolution is owned by the adapter layer.
 

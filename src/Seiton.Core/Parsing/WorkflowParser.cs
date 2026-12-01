@@ -89,7 +89,7 @@ public static partial class WorkflowParser
             {
                 try
                 {
-                    var hintReader = new VYamlStreamAdapter(utf8Yaml.AsMemory());
+                    var hintReader = new VYamlStreamAdapter(utf8Yaml.AsMemory(), keysOnly: true);
                     try
                     {
                         hasHints = TryReadRootStructuralHints(ref hintReader, out hasJobs, out hasRuns);

@@ -67,6 +67,18 @@ public sealed class DocumentKindClassificationTests
         await Assert.That(result.ParseResult.Diagnostics.Any(d => d.Message.Contains("path hint suggests action-metadata", StringComparison.Ordinal))).IsTrue();
     }
 
+    // The keys behind a value that is an alias or has an anchor are still read.
+    [Test]
+    [Arguments("name: &n x\nfoo: *n\nbar: [*n, {a: *n}]\non: push\njobs: &j\n  a: {runs-on: x, steps: [{run: x}]}\nbaz: *j\n", DocumentKind.Workflow)]
+    [Arguments("name: &n x\ndescription: *n\nfoo: &f [*n]\nbar: *f\nruns:\n  using: composite\n  steps: []\n", DocumentKind.ActionMetadata)]
+    public async Task ParseClassified_AnchorsAndAliases_KeysBehindThemAreFound(string yaml, DocumentKind expected)
+    {
+        var result = WorkflowParser.ParseClassified(Encoding.UTF8.GetBytes(yaml), "unknown.yml", out var arena);
+        arena?.Dispose();
+
+        await Assert.That(result.Classification.FinalKind).IsEqualTo(expected);
+    }
+
     [Test]
     public async Task ParseClassified_JobsAndRuns_ReportsAmbiguity()
     {
