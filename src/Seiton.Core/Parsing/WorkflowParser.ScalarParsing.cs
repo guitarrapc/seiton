@@ -388,7 +388,8 @@ public static partial class WorkflowParser
             EndColumn: baseLocation.StartColumn + relativeOffset + safeLength - 1);
     }
 
-    private static TextRange BuildLocationFromSourceSlice(ReadOnlySpan<byte> source, int startOffset, int length)
+    private static TextRange BuildLocationFromSourceSlice<TReader>(ref TReader reader, ReadOnlySpan<byte> source, int startOffset, int length)
+        where TReader : IYamlStreamReader, allows ref struct
     {
         var safeLength = length <= 0 ? 1 : length;
         if ((uint)startOffset >= (uint)source.Length)
@@ -402,8 +403,8 @@ public static partial class WorkflowParser
             endOffset = source.Length - 1;
         }
 
-        var start = ComputeLineColumn(source, startOffset);
-        var end = ComputeLineColumn(source, endOffset);
+        var start = reader.ComputePositionFromOffset(startOffset);
+        var end = reader.ComputePositionFromOffset(endOffset);
         return new TextRange(
             Start: startOffset,
             Length: safeLength,

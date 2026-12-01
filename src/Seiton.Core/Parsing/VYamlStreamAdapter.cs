@@ -10,6 +10,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     private YamlParser _parser;
     private readonly Memory<byte> _source;
     private int _scalarSliceCursor;
+    private TextPositionCursor _positionCursor;
 
     // What was found for the scalar of the current event. The parser may ask for its slice, quoting
     // and start in any order and more than once, and a second search would start behind the scalar.
@@ -105,17 +106,17 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
                 {
                     // Implicit null ? backward-scan from next token.
                     var correctedOffset = ResolveEmptyScalarStart(mark.Position);
-                    return ComputeTextPositionFromOffset(_source.Span, correctedOffset);
+                    return ComputePositionFromOffset(correctedOffset);
                 }
 
                 if (_parser.GetScalarAsUtf8().Length == 0)
                 {
                     var correctedOffset = ResolveEmptyScalarStart(mark.Position);
-                    return ComputeTextPositionFromOffset(_source.Span, correctedOffset);
+                    return ComputePositionFromOffset(correctedOffset);
                 }
 
                 ResolveCurrentScalar();
-                return ComputeTextPositionFromOffset(_source.Span, _resolvedStart);
+                return ComputePositionFromOffset(_resolvedStart);
             }
 
             // VYaml's CurrentMark for aliases may advance past the *alias token.
@@ -690,7 +691,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     /// VYaml's <see cref="YamlParser.CurrentMark"/> (which advances to the next token for scalars).
     /// </summary>
     public TextPosition ComputePositionFromOffset(int offset)
-        => ComputeTextPositionFromOffset(_source.Span, offset);
+        => _positionCursor.Locate(_source.Span, offset);
 
     /// <summary>
     /// Locates the `&amp;name` anchor tag in the source bytes by searching forward from the
@@ -712,7 +713,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         {
             if (source[i] == (byte)'&' && source.Slice(i, anchorSpan.Length).SequenceEqual(anchorSpan))
             {
-                return ComputeTextPositionFromOffset(source, i);
+                return ComputePositionFromOffset(i);
             }
         }
 
@@ -728,21 +729,21 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     {
         var source = _source.Span;
         if (markPosition <= 0 || markPosition > source.Length)
-            return ComputeTextPositionFromOffset(source, Math.Max(0, Math.Min(markPosition, source.Length - 1)));
+            return ComputePositionFromOffset(Math.Max(0, Math.Min(markPosition, source.Length - 1)));
 
         // If already at '*', position is correct.
         if (markPosition < source.Length && source[markPosition] == (byte)'*')
-            return ComputeTextPositionFromOffset(source, markPosition);
+            return ComputePositionFromOffset(markPosition);
 
         // Scan backward for '*' (alias indicator), limiting to 120 bytes.
         for (var i = markPosition - 1; i >= 0 && i > markPosition - 120; i--)
         {
             if (source[i] == (byte)'*')
-                return ComputeTextPositionFromOffset(source, i);
+                return ComputePositionFromOffset(i);
         }
 
         // Fallback: use the original mark position.
-        return ComputeTextPositionFromOffset(source, markPosition);
+        return ComputePositionFromOffset(markPosition);
     }
 
     /// <summary>
@@ -900,28 +901,6 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         }
 
         return pos;
-    }
-
-    private static TextPosition ComputeTextPositionFromOffset(ReadOnlySpan<byte> source, int offset)
-    {
-        var end = offset;
-        if (end > source.Length)
-        {
-            end = source.Length;
-        }
-
-        var line = 1;
-        var lineStart = 0;
-        for (var i = 0; i < end; i++)
-        {
-            if (source[i] == (byte)'\n')
-            {
-                line++;
-                lineStart = i + 1;
-            }
-        }
-
-        return new TextPosition(offset, line, (end - lineStart) + 1);
     }
 
     private static YamlEventKind MapEventKind(ParseEventType vt)

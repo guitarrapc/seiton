@@ -246,6 +246,18 @@ Rules that keep this consistent:
 - **Every scalar moves the search position**: when the reader leaves a scalar whose slice was not read, it finds the scalar first. `SkipCurrentNode` does the same for each scalar that it skips. Two kinds of scalar are left unread: a known key, which the parser matches by its decoded bytes, and a skipped node. Without this step the next scalar is searched from before them.
 - **A null or an empty scalar does not move the search position**: it has no text of its own in the events, so the read skips its spelling.
 
+**Line and column**: the parser asks for a position of every scalar, often more than once, and VYaml has no line for an offset. `TextPositionCursor` keeps the last offset and its line, and continues the count from there. Most offsets are in document order. An alias goes back, because its scalars are at the anchor. The count then goes back from the kept line or starts again at the start of the document, whichever is nearer. Only `\n` ends a line, the column counts bytes, and an offset behind the end of the source has the line and column of the end.
+
+Measured variants that are not used (fastest of 2 process runs, 2026-12-01):
+
+| Variant | Document | Variant | Used |
+|---|---|---|---|
+| Starts again at the start each time it goes back | 226 KB, an anchor and two aliases in each of 1,200 jobs | 12.3 ms | 10.1 ms |
+| Never starts again at the start | 86 KB, one anchor at the top and 1,500 aliases | 4.0 ms | 3.6 ms |
+| Counts byte by byte | 86 KB, one anchor at the top and 1,500 aliases | 17.7 ms | 3.6 ms |
+
+On a 9 KB workflow without anchors, every variant took 176 to 186 us.
+
 **Lesson learned**: the cost of a search step must be measured on a long document, not only on a normal workflow. Parse time with 16,000 values (best of 3 runs, 2026-12-01), before and after the search was replaced:
 
 | Document | Before | After |
@@ -255,9 +267,28 @@ Rules that keep this consistent:
 | `env` values on one line | 1,057 ms | 1,035 ms |
 | One name of 16,000 lines | 2.1 ms | 1.4 ms |
 
-The time that is left grows with the square of the number of scalars, because `ComputeTextPositionFromOffset` counts the lines from the start of the document for each position.
+The time that was left grew with the square of the number of scalars, because each position counted the lines from the start of the document. The same documents, and others, before and after `TextPositionCursor` (best of 3 runs or more, 2026-12-01):
 
-Measured against the commit before, on one machine with a 10.2 KB workflow, in 8 alternating process runs (2026-12-01): parse, fastest run 553 us before and 528 us after, median 557 us before and 539 us after (-3%). Parse and lint: fastest run 652 us before and 620 us after, median 656 us before and 628 us after (-4%). The runs after the change show two speeds, about 530 us and 585 us for parse. `Allocated` is unchanged: 248 B, 848 B, and 2608 B for `WorkflowParser.Parse`, and the six `CoreLintBenchmark` values.
+| Document | Before | After |
+|---|---|---|
+| `env` values on two lines, 16,000 keys | 1,455 ms | 177 ms |
+| `env` values on one line, 16,000 keys | 1,060 ms | 176 ms |
+| Flow sequence of 16,000 values on one line | 176 ms | 22 ms |
+| Block sequence of 16,000 `null` | 325 ms | 9 ms |
+| Workflow of 9 KB | 0.72 ms | 0.18 ms |
+| Workflow of 58 KB | 24.0 ms | 1.1 ms |
+| Workflow of 469 KB | 1,524 ms | 9.1 ms |
+| Workflow of 6 KB with 120 job secrets | 0.44 ms | 0.11 ms |
+
+| Benchmark (mean of a short run) | Small | Medium | Large |
+|---|---|---|---|
+| `WorkflowParser.Parse` | 37.5 to 27.7 us | 947 to 214 us | 15.8 to 0.96 ms |
+| `LintEngine.Check` | 52.8 to 42.2 us | 1,057 to 339 us | 16.4 to 1.55 ms |
+| `LintEngine.Check` with fixes | 58.2 to 55.3 us | 1,591 to 799 us | 25.7 to 10.7 ms |
+
+`Allocated` of the benchmarks is unchanged. A sequence now grows with its length. A mapping still grows with the square of the number of its keys, because `TryRegisterDynamicKey` compares a key with all keys before it. Without that check, the two `env` documents parse in less than 50 ms.
+
+The search alone, measured against the commit before it, on one machine with a 10.2 KB workflow, in 8 alternating process runs (2026-12-01): parse, fastest run 553 us before and 528 us after, median 557 us before and 539 us after (-3%). Parse and lint: fastest run 652 us before and 620 us after, median 656 us before and 628 us after (-4%). The runs after the change show two speeds, about 530 us and 585 us for parse. `Allocated` is unchanged: 248 B, 848 B, and 2608 B for `WorkflowParser.Parse`, and the six `CoreLintBenchmark` values.
 
 **Unescaped value storage** (parser spec §2.6): `AstArena` holds two pooled `NodeTable`s, one row per kept value (string index, first byte, length) and one byte store. Both stay empty for a document without escaped quoted scalars, so such a document pays one count check per read. Rows are appended in string index order, and a read finds its row by binary search. `WorkflowParser.AddStringValue` is the single place that keeps a value. It compares the slice with the decoded bytes only for a quoted scalar. `QuotedScalarText.TryMatch` is the one walk over quoted source text. The reader uses it to locate a scalar, the arena uses it to accept a value, and `SourceIndexOf` uses it to map an index. The map is computed on demand and is not stored: only a scalar with escapes needs it, and such scalars are few.
 

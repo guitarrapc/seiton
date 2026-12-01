@@ -1204,7 +1204,7 @@ public static partial class WorkflowParser
             if (valueNode.HasValue)
             {
                 var valueUtf8 = arena.GetStringValue(valueNode);
-                var valueLocation = BuildLocationFromSourceSlice(source, arena.GetStringSlice(valueNode).Offset, valueUtf8.Length);
+                var valueLocation = BuildLocationFromSourceSlice(ref reader, source, arena.GetStringSlice(valueNode).Offset, valueUtf8.Length);
                 ValidateExpressionText(valueUtf8, valueLocation, ExpressionValidationContext.JobSecrets, ref diagnostics, parseWholeValueIfNoEmbedded: false);
             }
 
