@@ -1394,7 +1394,6 @@ public static partial class WorkflowParser
             return default;
         }
 
-        // IsScalarQuoted must be called before GetScalarSlice (see ParseFloatOrExpression).
         var isQuoted = reader.IsScalarQuoted();
         var slice = reader.GetScalarSlice();
 
@@ -1458,7 +1457,6 @@ public static partial class WorkflowParser
             return default;
         }
 
-        // IsScalarQuoted must be called BEFORE GetScalarSlice (see ParseFloatOrExpression).
         var isQuoted = reader.IsScalarQuoted();
         var slice = reader.GetScalarSlice();
         var valueUtf8 = reader.GetScalarUtf8();

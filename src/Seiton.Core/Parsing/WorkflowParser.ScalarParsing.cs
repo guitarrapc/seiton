@@ -81,9 +81,8 @@ public static partial class WorkflowParser
             return default;
         }
 
-        // Use GetScalarSlice().Offset to derive position for non-empty scalars: the slice offset is
-        // computed by searching the source bytes and is reliable, whereas reader.CurrentStart for some
-        // YAML adapters (e.g. VYaml) may have already advanced past the scalar to the next token.
+        // Use GetScalarSlice().Offset to derive position for non-empty scalars: the slice starts at the
+        // text, whereas reader.CurrentStart is the opening quote of a quoted scalar.
         // For empty scalars, CurrentStart uses a backward-scan heuristic that is more accurate than
         // the cursor-based Slice.Offset GetScalarSlice() returns for the empty case.
         var isQuoted = reader.IsScalarQuoted();
@@ -431,7 +430,7 @@ public static partial class WorkflowParser
     /// Returns true if the key IS a merge key (caller should skip key+value).
     /// <paramref name="keyMark"/> must already point at the key text: callers pass the
     /// reader's <c>CurrentStart</c>, which corrects VYaml's past-the-token scalar mark
-    /// by backward-scanning to the scalar start (see <c>VYamlStreamAdapter.CurrentStart</c>).
+    /// (see <c>VYamlStreamAdapter.CurrentStart</c>).
     /// </summary>
     private static bool IsMergeKey(ReadOnlySpan<byte> keyUtf8, TextPosition keyMark, ref PooledBuffer<Diagnostic> diagnostics, SectionText mappingName)
     {

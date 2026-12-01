@@ -269,7 +269,7 @@ WorkflowCallEventOutput: `Name`, `Description?`, `Value` (required)
 | **IntNode** | Value, Expression?, Range | Integer literal or expression |
 | **FloatNode** | Value, Expression?, Range | Floating-point literal or expression |
 
-**A string value is a slice of the source.** `Value` is text from the document, so no copy is made, and an offset inside `Value` is an offset in the document. For most scalars the source text and the decoded YAML value are the same bytes. They differ for a quoted scalar with escapes and for a block scalar.
+**A string value is a slice of the source.** `Value` is text from the document, so no copy is made, and an offset inside `Value` is an offset in the document. For most scalars the source text and the decoded YAML value are the same bytes. They differ for a quoted scalar with escapes, for a block scalar, and for a scalar that continues on the next line.
 
 | Scalar | `Value` | Decoded YAML value |
 |---|---|---|
@@ -278,10 +278,11 @@ WorkflowCallEventOutput: `Name`, `Description?`, `Value` (required)
 | Single-quoted scalar with a doubled quote: `'it''s'` | `it''s` (the source text) | `it's` |
 | Quoted scalar whose source text holds the decoded value: `"feature\\"` | `feature\` (that part of the source text) | `feature\` |
 | Block scalar | the lines with their indentation | the lines without it |
+| Plain scalar on several lines | the lines with their indentation | the lines joined: one line break is a space |
 
 Parse-time validation (expressions, numbers, closed value sets) reads the decoded value. Lint rules read `Value`, except for expressions (see "The unescaped value" below).
 
-**The unescaped value.** A string node of a value also gives its decoded YAML value as `UnescapedValue`. For a quoted scalar with escapes, the AST keeps the decoded bytes beside the source slice. For every other scalar, `UnescapedValue` is `Value`. A block scalar is one of these: its `Value` already is what rules read, and it keeps that meaning. `SourceIndexOf` maps an index in `UnescapedValue` to the index in `Value` where that byte is written, so a position found in the decoded value is reported where the text is in the document. An index inside one escape maps to the start of the escape.
+**The unescaped value.** A string node of a value also gives its decoded YAML value as `UnescapedValue`. For a quoted scalar with escapes, the AST keeps the decoded bytes beside the source slice. For every other scalar, `UnescapedValue` is `Value`. A block scalar and a plain scalar on several lines are among these: their `Value` already is what rules read, and it keeps that meaning. `SourceIndexOf` maps an index in `UnescapedValue` to the index in `Value` where that byte is written, so a position found in the decoded value is reported where the text is in the document. An index inside one escape maps to the start of the escape.
 
 | Read | Use it for |
 |---|---|
@@ -296,25 +297,26 @@ Parse-time validation (expressions, numbers, closed value sets) reads the decode
 
 Not kept: a node made from a key (a job ID, an input name), and an event name written as a value (`on: "pu\x73h"`). They are listed under "Still open".
 
-**Why a quoted scalar with escapes needs its own search**: the YAML reader reports a scalar's decoded value and not its position. The position is found by searching the source for the decoded bytes. A quoted scalar with escapes does not hold those bytes. The search then landed on the token that follows, or on later text that happens to equal the decoded value, and the following scalars were searched from the wrong place. One escaped scalar gave unrelated text to itself and to its neighbours:
+**How a scalar is located**: the YAML reader reports a scalar's decoded value and not its position. The scalar is the next token behind the previous scalar. The source is read up to that token, the token is decoded, and the result is compared with the value from the YAML reader. The comparison uses the reader's own decoded value, so a spelling that is not understood fails to match and is not located at a wrong place.
 
-- `run: "echo \"${{ github.event.issue.title }}\""` was not seen by `template-injection`.
+**Why the source is read and not searched**: before, the document was searched for the decoded bytes, with a search of its own for each kind of scalar that does not hold them. Escapes, removed indentation, and line breaks that are a space in the value are such kinds. The search landed on the token that follows, or on later or earlier text that happens to equal the value, and the following scalars were searched from the wrong place. One such scalar gave unrelated text to itself and to its neighbours:
+
+- `run: "echo \"${{ github.event.issue.title }}\""` was not seen by `template-injection`. The same was true for a plain `run:` that continues on the next line, for a `run: |` with an empty first line, and for a `run: >` with an empty line.
 - `shell: 'ba''sh'` moved the `run:` of the same step to the text of the next step.
 - A `cache-mode` value written as `"\x77rite"` was reported with text from a later line (§2.17).
-
-Such a scalar is now found by reading the quoted text in the source, decoding it, and comparing the result with the value from the YAML reader. The comparison uses the reader's own decoded value, so a spelling the search does not understand fails to match and is not located at a wrong place.
+- A valid plain `if:` on two lines was reported by `if-cond` with the text of the step behind it.
+- A `name:` value on two lines in one workflow placed the `uses:` behind it 6 KB later, at another step with the same `uses:`.
 
 **Why the value part is preferred when the source text holds it**: `branches: ["feature\\"]` has the value `feature\`, and `glob-pattern` must report its trailing backslash. The source text `feature\\` would read as an escaped backslash and pass. The first eight bytes of the source text are the value, so the node is those bytes. This also keeps the result that the plain byte search gave for these scalars before.
 
 **Lessons learned**:
 
-- The decoded value can occur inside its own source text: `''a` holds `'a`, and `\\` begins with `\`. A match for the decoded bytes is therefore not proof that the scalar is unescaped. The check for an escaped scalar must cover the bytes before the match and the first two bytes of the match. A scalar that only begins with its decoded value needs no check, because the match is then the value.
-- The check runs for every scalar. A first version scanned the whole length of each scalar and cost about 7% of parse time. Limiting it to the bytes before the match removed most of that (C# spec §0.4.5).
+- The decoded value can occur inside the source text of its scalar (`''a` holds `'a`), and elsewhere in the document. A match for the decoded bytes is therefore not proof of a position. Each case that was added to the search left another one open.
 - Using the source text for every escaped scalar looked simpler and failed an existing `glob-pattern` test. A rule that interprets the content needs the decoded value.
 - The escapes that the YAML reader accepts are not the YAML 1.2 list. VYaml rejects `\/` and `\<TAB>` with a parse failure, and it reads `\'` as `'`. The source match must follow the reader, not the YAML specification, so it knows `\'` too. A first version used the YAML 1.2 list only and did not locate `"it\'s"`.
+- The line folding is not the one of YAML 1.2 either. Of several empty lines in a plain scalar the reader keeps one line break. It keeps CRLF in the value. A CR alone is a line break in a plain or quoted scalar and not in a block scalar. A tab before a plain value stays in the value when it starts the line or follows `- `. The match follows the reader for all of these except the tab, which the search for the bytes of the value finds (C# spec §0.4.5).
 - The update from VYaml 1.4.0 to 1.6.1 did not change this. The escapes are the same, and there is still no API for the start position of a scalar, so the source match stays. The update added two behaviours: a nesting limit of 64 (§3.1), and anchors that end with their document.
 
-- The last scalar of a document was still mislocated after the first fix. When the search for the decoded bytes finds nothing, it returns a guessed offset near the end of the source. That offset was read as a match, and the check for escapes stopped before the first escape. A guess is now reported as "not found".
 - A field that takes a number or a boolean or an expression (`timeout-minutes`, `continue-on-error`) read its scalar twice: once to try the literal, and once more as a string. The second read starts behind the scalar. A plain scalar is still found there, and an escaped one is not: `timeout-minutes: '${{ fromJSON(''10'') }}'` was reported as "must be number or expression" with text from the next line. The scalar is now read once and passed on.
 - Parse-time expression errors were positioned by an index in the decoded value. Behind an escape they pointed too far left, by one column for each escape before them. They are now mapped like the lint positions.
 - The comparison "escaped spelling against plain spelling of the same value, with every default rule" found all of the above. A test for one rule would not have shown that thirteen rules skipped the expression without a report.
@@ -331,6 +333,7 @@ Such a scalar is now found by reading the quoted text in the source, decoding it
 
 **Still open**:
 
+- **Parse-time expression errors in a block scalar or a plain scalar on several lines**: they are positioned by an index in the decoded value, counted from the first line. The errors that lint rules report are at the right line.
 - **Closed value sets and names in rules**: `shell`, `runs-on` labels and similar values are compared as written, so `shell: "\x62ash"` is not recognised as `bash`. Parse-time validation reads the decoded value already. These spellings are possible and not usual.
 - **Keys and permission scope values**: they are source slices without a string node. Known keys are matched by their decoded bytes at parse time. A user-defined key (an `env` name, a job ID) shows its escapes. A string node that is made from a key, and an event name written as a value (`on: "pu\x73h"`), do not keep a decoded value either.
 - **Alias of an escaped scalar**: a scalar replayed for `*alias` is not marked as quoted, so its decoded value is not kept, and rules read its source text.- **Shell text of a `run:` script outside expressions**: the shell quoting around an expression is read from the decoded value (linter spec §5.8.13). Other shell analysis still reads the source text: the heredoc check reads the document, and `unredacted-secrets` reads the script as written when it looks for a printed variable.

@@ -11,25 +11,14 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     private readonly Memory<byte> _source;
     private int _scalarSliceCursor;
 
-    // The slice found for the scalar of the current event, and the search position before and
-    // after it. The parser may ask for the slice and the quoting of one scalar in any order and
-    // more than once, and a second search would start behind the scalar. Cleared when the reader
-    // moves to another event.
+    // What was found for the scalar of the current event. The parser may ask for its slice, quoting
+    // and start in any order and more than once, and a second search would start behind the scalar.
+    // Cleared when the reader moves to another event.
     private bool _sliceResolved;
     private Utf8Slice _resolvedSlice;
-    private int _resolvedCursorBefore;
     private int _resolvedCursorAfter;
-    private bool _resolvedEscaped;
-
-    // The line that the last comment check read, and where its comment starts. Both checks keep
-    // their line, so that many scalars on one long line do not each read the line again.
-    // `IsInsideYamlComment` takes the first '#'. `TryFindEscapedQuotedScalar` follows the quotes.
-    private int _commentLineStart;
-    private int _commentLineEnd;
-    private int _commentLineFirstHash;
-    private int _quotedLineStart;
-    private int _quotedLineEnd;
-    private int _quotedLineComment;
+    private bool _resolvedQuoted;
+    private int _resolvedStart; // the opening quote of a quoted scalar
 
     // Anchor/alias resolution state (all null/false until first anchor is encountered)
     private Dictionary<int, List<AnchorEvent>>? _anchorStore;    // anchor id �� recorded events
@@ -53,8 +42,6 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     {
         _source = bytes;
         _scalarSliceCursor = 0;
-        _commentLineEnd = -1;
-        _quotedLineEnd = -1;
         _parser = YamlParser.FromBytes(bytes);
     }
 
@@ -110,8 +97,8 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             var mark = _parser.CurrentMark;
             // VYaml's CurrentMark for scalars advances past the token to the next token's
             // position rather than staying at the scalar itself. For empty/null scalars, use
-            // the backward-scan helper. For non-empty scalars, locate the content in source
-            // bytes by searching backward from the mark position.
+            // the backward-scan helper. A non-empty scalar is found in the source, and starts at
+            // its opening quote when it has one.
             if (_parser.CurrentEventType == ParseEventType.Scalar)
             {
                 if (_parser.IsNullScalar())
@@ -127,8 +114,8 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
                     return ComputeTextPositionFromOffset(_source.Span, correctedOffset);
                 }
 
-                // Non-empty scalar: mark may point past the scalar. Search backward for the content.
-                return ResolveNonEmptyScalarStart(mark.Position);
+                ResolveCurrentScalar();
+                return ComputeTextPositionFromOffset(_source.Span, _resolvedStart);
             }
 
             // VYaml's CurrentMark for aliases may advance past the *alias token.
@@ -147,8 +134,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     /// <summary>
     /// Moves the search position behind the scalar of the current event before the reader leaves
     /// it. The parser matches a known key by its value and does not read its slice. Without this
-    /// step, the value after the key is searched from before the key, and a value whose text
-    /// occurs in the key (<c>shell: sh</c>) is found there.
+    /// step, the scalar after the key is looked for at the key.
     /// </summary>
     private void LeaveCurrentScalar()
     {
@@ -319,7 +305,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     public void SkipCurrentNode()
     {
         // A skipped scalar still moves the search position. Otherwise the scalar after it is
-        // searched from before the skipped one, and may be found inside it.
+        // looked for at the skipped one.
         LeaveCurrentScalar();
 
         if (_isReplaying)
@@ -431,432 +417,56 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             return new Utf8Slice(emptyStart, 0);
         }
 
+        ResolveCurrentScalar();
+        _scalarSliceCursor = _resolvedCursorAfter;
+        return _resolvedSlice;
+    }
+
+    /// <summary>Finds the scalar of the current event. The search position does not move.</summary>
+    private void ResolveCurrentScalar()
+    {
         if (_sliceResolved)
         {
-            _scalarSliceCursor = _resolvedCursorAfter;
-            return _resolvedSlice;
-        }
-
-        var utf8 = _parser.GetScalarAsUtf8();
-        var cursor = _scalarSliceCursor;
-        var slice = ResolveScalarSliceByValue(utf8, out var found);
-        var escaped = false;
-
-        // The search above looks for the decoded bytes. A quoted scalar written with escapes does
-        // not hold them, so the search lands on later text or on the next token. Such a scalar
-        // starts before that position, and is found by matching its source text instead. When the
-        // search found nothing, its offset is a guess and says nothing about where the scalar is.
-        if (utf8.Length > 0 && TryResolveEscapedQuotedScalar(utf8, cursor, found ? slice.Offset : -1, out var escapedStart, out var escapedLength))
-        {
-            _scalarSliceCursor = escapedStart + escapedLength;
-            escaped = true;
-
-            // A slice can only show bytes that are in the source. When the scalar's own text
-            // holds the decoded value ("feature\\" holds `feature\`), that part is the slice.
-            // Otherwise the slice is the source text, escapes included.
-            var valueInText = _source.Span.Slice(escapedStart, escapedLength).IndexOf(utf8);
-            slice = valueInText >= 0
-                ? new Utf8Slice(escapedStart + valueInText, utf8.Length)
-                : new Utf8Slice(escapedStart, escapedLength);
+            return;
         }
 
         _sliceResolved = true;
-        _resolvedSlice = slice;
-        _resolvedCursorBefore = cursor;
-        _resolvedCursorAfter = _scalarSliceCursor;
-        _resolvedEscaped = escaped;
-        return slice;
-    }
-
-    private Utf8Slice ResolveScalarSliceByValue(ReadOnlySpan<byte> utf8, out bool found)
-    {
-        found = true;
-        if (utf8.IndexOf((byte)'\n') >= 0
-            && TryResolveNormalizedSlice(utf8, out var normalizedStart, out var normalizedLength))
+        var utf8 = _parser.GetScalarAsUtf8();
+        var cursor = _scalarSliceCursor;
+        if (ScalarSourceText.TryFindNext(_source.Span, cursor, utf8, out var textStart, out var textLength, out _resolvedQuoted))
         {
-            _scalarSliceCursor = normalizedStart + normalizedLength;
-            return new Utf8Slice(normalizedStart, normalizedLength);
+            _resolvedStart = _resolvedQuoted ? textStart - 1 : textStart;
+            _resolvedSlice = _resolvedQuoted ? SliceQuotedText(textStart, textLength, utf8) : new Utf8Slice(textStart, textLength);
+            _resolvedCursorAfter = _resolvedQuoted ? textStart + textLength + 1 : textStart + textLength;
+            return;
         }
 
-        if (_parser.TryGetScalarAsSpan(out var raw) && TryResolveRawStart(raw, out var rawStart))
-        {
-            _scalarSliceCursor = rawStart + raw.Length;
-            return new Utf8Slice(rawStart, raw.Length);
-        }
-
-        if (utf8.Length == 0)
-        {
-            // For empty scalars, return the current cursor position without advancing it.
-            // CurrentStart handles the backward-scan for accurate position reporting of empty scalars.
-            var emptyStart = _scalarSliceCursor <= _source.Length ? _scalarSliceCursor : _source.Length;
-            return new Utf8Slice(emptyStart, 0);
-        }
-
+        // The bytes of the value are searched when its spelling is not understood. The mark of the tokenizer is never
+        // before the end of the scalar.
         var source = _source.Span;
-        var start = -1;
-        if (_scalarSliceCursor <= source.Length - utf8.Length)
+        var mark = Math.Clamp(_parser.CurrentMark.Position, cursor, source.Length);
+        var index = source[cursor..mark].IndexOf(utf8);
+        if (index >= 0)
         {
-            var searchStart = _scalarSliceCursor;
-            while (searchStart <= source.Length - utf8.Length)
-            {
-                var idx = source[searchStart..].IndexOf(utf8);
-                if (idx < 0) break;
-                var candidate = searchStart + idx;
-                if (!IsInsideYamlComment(source, candidate))
-                {
-                    start = candidate;
-                    break;
-                }
-                searchStart = candidate + 1;
-            }
+            _resolvedStart = cursor + index;
+            _resolvedSlice = new Utf8Slice(_resolvedStart, utf8.Length);
+            _resolvedCursorAfter = _resolvedStart + utf8.Length;
+            return;
         }
 
-        if (start < 0)
-        {
-            // Last resort before mark fallback: try normalized-slice resolution for folded
-            // block scalars with strip chomping (>-) where normalized value has no \n but
-            // source does (fold points produce spaces in normalized, newlines in source).
-            if (utf8.Length > 0 && TryResolveNormalizedSlice(utf8, out var foldedStart, out var foldedLength))
-            {
-                _scalarSliceCursor = foldedStart + foldedLength;
-                return new Utf8Slice(foldedStart, foldedLength);
-            }
-
-            // Brute-force scan: when anchor-based resolution fails (fold point within
-            // anchor window makes anchor unmatchable), scan forward from cursor trying
-            // TryMeasureSourceLength at each candidate matching the first byte.
-            if (utf8.Length > 0 && TryBruteForceScan(utf8, source, out var bfStart, out var bfLength))
-            {
-                _scalarSliceCursor = bfStart + bfLength;
-                return new Utf8Slice(bfStart, bfLength);
-            }
-
-            found = false;
-            var mark = _parser.CurrentMark;
-            var maxStart = source.Length - utf8.Length;
-            if (maxStart < 0)
-            {
-                maxStart = 0;
-            }
-
-            start = mark.Position;
-            if (start < 0)
-            {
-                start = 0;
-            }
-            else if (start > maxStart)
-            {
-                start = maxStart;
-            }
-        }
-
-        _scalarSliceCursor = start + utf8.Length;
-        return new Utf8Slice(start, utf8.Length);
+        // This is a guess. The next scalar is not before the line of the mark in most documents.
+        _resolvedStart = Math.Min(mark, Math.Max(0, source.Length - utf8.Length));
+        _resolvedSlice = new Utf8Slice(_resolvedStart, Math.Min(utf8.Length, source.Length));
+        _resolvedCursorAfter = Math.Max(cursor, source[..mark].LastIndexOfAny((byte)'\r', (byte)'\n') + 1);
     }
 
-    private bool TryResolveNormalizedSlice(ReadOnlySpan<byte> utf8, out int start, out int length)
+    private Utf8Slice SliceQuotedText(int start, int length, ReadOnlySpan<byte> utf8)
     {
-        start = 0;
-        length = 0;
-
-        var source = _source.Span;
-        if (utf8.Length == 0 || source.Length < utf8.Length)
-        {
-            return false;
-        }
-
-        var anchorLength = utf8.IndexOf((byte)'\n');
-        if (anchorLength < 0)
-        {
-            anchorLength = utf8.Length;
-        }
-
-        if (anchorLength == 0)
-        {
-            anchorLength = Math.Min(utf8.Length, 32);
-        }
-
-        anchorLength = Math.Min(anchorLength, 32);
-        var anchor = utf8[..anchorLength];
-
-        if (TryResolveNormalizedSliceFrom(_scalarSliceCursor, source, anchor, utf8, out start, out length))
-        {
-            return true;
-        }
-
-        return _scalarSliceCursor > 0
-            && TryResolveNormalizedSliceFrom(0, source, anchor, utf8, out start, out length);
-    }
-
-    private bool TryResolveNormalizedSliceFrom(int searchStart, ReadOnlySpan<byte> source, ReadOnlySpan<byte> anchor, ReadOnlySpan<byte> utf8, out int start, out int length)
-    {
-        start = 0;
-        length = 0;
-
-        if (anchor.Length == 0 || searchStart < 0 || searchStart > source.Length - anchor.Length)
-        {
-            return false;
-        }
-
-        var relativeStart = 0;
-        var searchSpan = source[searchStart..];
-        while (relativeStart <= searchSpan.Length - anchor.Length)
-        {
-            var next = searchSpan[relativeStart..].IndexOf(anchor);
-            if (next < 0)
-            {
-                return false;
-            }
-
-            var candidate = searchStart + relativeStart + next;
-            var lineIndentWidth = CountLineIndent(source, candidate);
-            if (TryMeasureSourceLength(candidate, utf8, lineIndentWidth, out length))
-            {
-                start = candidate;
-                return true;
-            }
-
-            relativeStart += next + 1;
-        }
-
-        return false;
-    }
-
-    private bool TryBruteForceScan(ReadOnlySpan<byte> utf8, ReadOnlySpan<byte> source, out int start, out int length)
-    {
-        start = 0;
-        length = 0;
-
-        var firstByte = utf8[0];
-        var searchStart = _scalarSliceCursor;
-        if (searchStart < 0) searchStart = 0;
-
-        for (var pos = searchStart; pos <= source.Length - utf8.Length; pos++)
-        {
-            if (source[pos] != firstByte) continue;
-            if (IsInsideYamlComment(source, pos)) continue;
-
-            var lineIndentWidth = CountLineIndent(source, pos);
-            if (TryMeasureSourceLength(pos, utf8, lineIndentWidth, out length))
-            {
-                start = pos;
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static int CountLineIndent(ReadOnlySpan<byte> source, int contentStart)
-    {
-        var lineStart = contentStart;
-        while (lineStart > 0)
-        {
-            var b = source[lineStart - 1];
-            if (b is (byte)'\n' or (byte)'\r')
-            {
-                break;
-            }
-
-            lineStart--;
-        }
-
-        var indentWidth = 0;
-        for (var index = lineStart; index < contentStart; index++)
-        {
-            var b = source[index];
-            if (b is not ((byte)' ' or (byte)'\t'))
-            {
-                return 0;
-            }
-
-            indentWidth++;
-        }
-
-        return indentWidth;
-    }
-
-    private bool TryMeasureSourceLength(int start, ReadOnlySpan<byte> utf8, int lineIndentWidth, out int length)
-    {
-        length = 0;
-
-        var source = _source.Span;
-        if ((uint)start >= (uint)source.Length)
-        {
-            return false;
-        }
-
-        var sourceIndex = start;
-        var atLineStart = false;
-        for (var valueIndex = 0; valueIndex < utf8.Length; valueIndex++)
-        {
-            if (atLineStart)
-            {
-                var skipped = 0;
-                while (skipped < lineIndentWidth
-                    && sourceIndex < source.Length
-                    && (source[sourceIndex] == (byte)' ' || source[sourceIndex] == (byte)'\t'))
-                {
-                    sourceIndex++;
-                    skipped++;
-                }
-
-                atLineStart = false;
-            }
-
-            if (sourceIndex >= source.Length)
-            {
-                // At source EOF, trailing newlines from block scalar clip chomping are allowed.
-                for (var k = valueIndex; k < utf8.Length; k++)
-                {
-                    if (utf8[k] != (byte)'\n') return false;
-                }
-
-                length = sourceIndex - start;
-                return true;
-            }
-
-            var valueByte = utf8[valueIndex];
-            if (valueByte == (byte)'\n')
-            {
-                if (source[sourceIndex] == (byte)'\r')
-                {
-                    if (sourceIndex + 1 >= source.Length || source[sourceIndex + 1] != (byte)'\n')
-                    {
-                        return false;
-                    }
-
-                    sourceIndex += 2;
-                    atLineStart = true;
-                    continue;
-                }
-
-                if (source[sourceIndex] != (byte)'\n')
-                {
-                    return false;
-                }
-
-                sourceIndex++;
-                atLineStart = true;
-                continue;
-            }
-
-            if (source[sourceIndex] != valueByte)
-            {
-                // Folded block scalar: space in normalized value corresponds to \n + indent in source
-                if (valueByte == (byte)' '
-                    && (source[sourceIndex] == (byte)'\n' || source[sourceIndex] == (byte)'\r'))
-                {
-                    // Skip CRLF or LF
-                    if (source[sourceIndex] == (byte)'\r'
-                        && sourceIndex + 1 < source.Length
-                        && source[sourceIndex + 1] == (byte)'\n')
-                    {
-                        sourceIndex += 2;
-                    }
-                    else
-                    {
-                        sourceIndex++;
-                    }
-
-                    // Skip indentation
-                    var skipped = 0;
-                    while (skipped < lineIndentWidth
-                        && sourceIndex < source.Length
-                        && (source[sourceIndex] == (byte)' ' || source[sourceIndex] == (byte)'\t'))
-                    {
-                        sourceIndex++;
-                        skipped++;
-                    }
-
-                    atLineStart = false;
-                    continue;
-                }
-
-                return false;
-            }
-
-            sourceIndex++;
-        }
-
-        length = sourceIndex - start;
-        return true;
-    }
-
-    private bool TryResolveRawStart(ReadOnlySpan<byte> raw, out int start)
-    {
-        if (raw.Length == 0)
-        {
-            start = _scalarSliceCursor <= _source.Length ? _scalarSliceCursor : _source.Length;
-            return true;
-        }
-
-        var source = _source.Span;
-        if (source.Length < raw.Length)
-        {
-            start = 0;
-            return false;
-        }
-
-        if (_scalarSliceCursor <= source.Length - raw.Length)
-        {
-            var searchStart = _scalarSliceCursor;
-            while (searchStart <= source.Length - raw.Length)
-            {
-                var offsetFromCursor = source[searchStart..].IndexOf(raw);
-                if (offsetFromCursor < 0) break;
-                var candidate = searchStart + offsetFromCursor;
-                if (!IsInsideYamlComment(source, candidate))
-                {
-                    start = candidate;
-                    return true;
-                }
-                searchStart = candidate + 1;
-            }
-        }
-
-        var searchFromStart = 0;
-        while (searchFromStart <= source.Length - raw.Length)
-        {
-            var offsetFromStart = source[searchFromStart..].IndexOf(raw);
-            if (offsetFromStart < 0) break;
-            var candidate = searchFromStart + offsetFromStart;
-            if (!IsInsideYamlComment(source, candidate))
-            {
-                start = candidate;
-                return true;
-            }
-            searchFromStart = candidate + 1;
-        }
-
-        start = 0;
-        return false;
-    }
-
-    /// <summary>
-    /// Returns true when the byte at <paramref name="offset"/> is inside a YAML comment
-    /// (i.e. preceded by an unquoted '#' on the same line).
-    /// </summary>
-    private bool IsInsideYamlComment(ReadOnlySpan<byte> source, int offset)
-    {
-        // The byte is in a comment when a '#' is before it on its line.
-        // This is a simplified heuristic: it does not track quoted regions, but YAML comments
-        // cannot appear inside quoted scalars so this is accurate for the fallback search path
-        // (which only runs when TryGetScalarAsSpan and TryResolveNormalizedSlice both failed).
-        //
-        // The first '#' of the line is found once and kept. Every scalar asks this question, and
-        // a walk back to the start of the line for each of them takes quadratic time when many
-        // scalars are on one long line (a flow sequence).
-        if (offset < _commentLineStart || offset > _commentLineEnd)
-        {
-            _commentLineStart = source[..offset].LastIndexOf((byte)'\n') + 1;
-            var lineLength = source[offset..].IndexOf((byte)'\n');
-            _commentLineEnd = lineLength < 0 ? source.Length : offset + lineLength;
-            var hash = source[_commentLineStart.._commentLineEnd].IndexOf((byte)'#');
-            _commentLineFirstHash = hash < 0 ? int.MaxValue : _commentLineStart + hash;
-        }
-
-        return _commentLineFirstHash < offset;
+        // A slice can only show bytes that are in the source. When the scalar's own text
+        // holds the decoded value ("feature\\" holds `feature\`), that part is the slice.
+        // Otherwise the slice is the source text, escapes included.
+        var valueInText = length == utf8.Length ? -1 : _source.Span.Slice(start, length).IndexOf(utf8);
+        return valueInText >= 0 ? new Utf8Slice(start + valueInText, utf8.Length) : new Utf8Slice(start, length);
     }
 
     public string? GetScalarString()
@@ -924,218 +534,11 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         if (_isReplaying)
             return _virtualCurrent.IsQuoted;
 
-        // Detect quoted scalars by checking the source byte before the scalar value offset.
-        // VYaml strips quotes from the scalar content, so GetScalarSlice() returns the
-        // content inside the quotes. The byte immediately before the content is the opening
-        // quote character (' or ") for quoted scalars.
         if (_parser.CurrentEventType != ParseEventType.Scalar || _parser.IsNullScalar())
             return false;
 
-        if (!_sliceResolved)
-        {
-            return ResolveScalarQuoted();
-        }
-
-        // Asked after the slice: answer for the same scalar, from where its search started.
-        if (_resolvedEscaped)
-        {
-            return true;
-        }
-
-        var cursorAfter = _scalarSliceCursor;
-        _scalarSliceCursor = _resolvedCursorBefore;
-        var quoted = ResolveScalarQuoted();
-        _scalarSliceCursor = cursorAfter;
-        return quoted;
-    }
-
-    private bool ResolveScalarQuoted()
-    {
-        var utf8 = _parser.GetScalarAsUtf8();
-        if (utf8.Length == 0)
-            return false;
-
-        if (_parser.TryGetScalarAsSpan(out var raw) && TryResolveRawStart(raw, out var rawStart))
-        {
-            // A scalar written with escapes is quoted by definition (see GetScalarSlice).
-            if (TryResolveEscapedQuotedScalar(utf8, _scalarSliceCursor, rawStart, out _, out _))
-            {
-                return true;
-            }
-
-            if (rawStart > 0)
-            {
-                var c = _source.Span[rawStart - 1];
-                return c == (byte)'\'' || c == (byte)'"';
-            }
-
-            return false;
-        }
-
-        return TryResolveEscapedQuotedScalar(utf8, _scalarSliceCursor, -1, out _, out _);
-    }
-
-    // Quoted scalars whose source text is not the decoded value
-
-    /// <summary>
-    /// Finds the current scalar when it is a quoted scalar whose source text differs from its
-    /// decoded bytes: a double-quoted scalar with <c>\</c> escapes, or a single-quoted scalar with
-    /// a doubled <c>''</c>. <paramref name="valueStart"/> is where the search for the decoded bytes
-    /// landed, or negative when it found nothing. On success, <paramref name="start"/> and
-    /// <paramref name="length"/> cover the text between the quotes.
-    /// </summary>
-    private bool TryResolveEscapedQuotedScalar(ReadOnlySpan<byte> decoded, int cursor, int valueStart, out int start, out int length)
-    {
-        start = 0;
-        length = 0;
-
-        // The scalar lies between the cursor and the tokenizer mark. When the decoded bytes were
-        // found after the cursor, an escaped scalar opens at or before that position: the match is
-        // then later text, or text inside the scalar itself (`''a` holds its decoded value `'a`).
-        // Its first escape then lies before the match, or in the two bytes at its start (`"\""`).
-        // A scalar that only begins with its decoded value (`"feature\\"`) is not caught here, and
-        // does not need to be: the match is already the value.
-        //
-        var source = _source.Span;
-        var found = valueStart >= cursor;
-        var last = found ? valueStart : _parser.CurrentMark.Position;
-        var quoteEnd = Math.Min(last + 1, source.Length);
-        var escapeEnd = Math.Min(last + 2, source.Length);
-        if (cursor < 0 || cursor >= quoteEnd)
-        {
-            return false;
-        }
-
-        var region = source[cursor..escapeEnd];
-        if (HasQuotedScalarEscape(region))
-        {
-            return TryFindEscapedQuotedScalar(source, cursor, quoteEnd, decoded, out start, out length);
-        }
-
-        if (found)
-        {
-            return false;
-        }
-
-        // The decoded bytes were not found, and there is no escape. The scalar can still be a
-        // quoted scalar that continues on the next line: its line break is a space in the decoded
-        // value. Such a scalar opens at the first quote behind the cursor, so only that quote is
-        // tried. A block scalar also comes here, and its text can hold many quotes.
-        var firstQuote = region.IndexOfAny((byte)'"', (byte)'\'');
-        return firstQuote >= 0
-            && cursor + firstQuote < quoteEnd
-            && TryFindEscapedQuotedScalar(source, cursor + firstQuote, cursor + firstQuote + 1, decoded, out start, out length);
-    }
-
-    // Every scalar passes through this check, so it must stay cheap: one scan over the few bytes
-    // between two scalars, and more only when those bytes hold a backslash or a single quote.
-    private static bool HasQuotedScalarEscape(ReadOnlySpan<byte> text)
-    {
-        var first = text.IndexOfAny((byte)'\\', (byte)'\'');
-        if (first < 0)
-        {
-            return false;
-        }
-
-        var rest = text[first..];
-        return rest[0] == (byte)'\\' || rest.IndexOf((byte)'\\') >= 0 || rest.IndexOf("''"u8) >= 0;
-    }
-
-    private bool TryFindEscapedQuotedScalar(ReadOnlySpan<byte> source, int from, int to, ReadOnlySpan<byte> decoded, out int start, out int length)
-    {
-        start = 0;
-        length = 0;
-
-        var pos = from;
-        while (pos < to)
-        {
-            var next = source[pos..to].IndexOfAny((byte)'"', (byte)'\'');
-            if (next < 0)
-            {
-                return false;
-            }
-
-            pos += next;
-
-            // The comment of a line is found once for the line, and kept for the scalars that
-            // follow on the same line.
-            if (pos < _quotedLineStart || pos > _quotedLineEnd)
-            {
-                _quotedLineStart = source[..pos].LastIndexOf((byte)'\n') + 1;
-                var lineLength = source[pos..].IndexOf((byte)'\n');
-                _quotedLineEnd = lineLength < 0 ? source.Length : pos + lineLength;
-                var comment = FindLineComment(source[_quotedLineStart.._quotedLineEnd]);
-                _quotedLineComment = comment < 0 ? int.MaxValue : _quotedLineStart + comment;
-            }
-
-            if (pos < _quotedLineComment && CanOpenQuotedScalar(source, pos) && QuotedScalarText.TryMatch(source, pos, decoded, out var closingQuote))
-            {
-                start = pos + 1;
-                length = closingQuote - start;
-                return true;
-            }
-
-            pos++;
-        }
-
-        return false;
-    }
-
-    // A quoted scalar starts a token: it follows white space or a flow or mapping indicator.
-    private static bool CanOpenQuotedScalar(ReadOnlySpan<byte> source, int quote) =>
-        quote == 0
-        || source[quote - 1] is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r' or (byte)'[' or (byte)'{' or (byte)',' or (byte)':';
-
-    /// <summary>
-    /// Finds the <c>#</c> that starts the comment of one line, or returns -1. A <c>#</c> inside a
-    /// quoted scalar is text, so the quotes on the line are followed. A quoted scalar that began
-    /// on an earlier line is not known here, and the line is then read as if it began outside one.
-    /// </summary>
-    private static int FindLineComment(ReadOnlySpan<byte> line)
-    {
-        var quote = (byte)0;
-        for (var i = 0; i < line.Length; i++)
-        {
-            var b = line[i];
-            if (quote == (byte)'\'')
-            {
-                if (b == (byte)'\'')
-                {
-                    if (i + 1 < line.Length && line[i + 1] == (byte)'\'')
-                    {
-                        i++;
-                    }
-                    else
-                    {
-                        quote = 0;
-                    }
-                }
-            }
-            else if (quote == (byte)'"')
-            {
-                if (b == (byte)'\\')
-                {
-                    i++;
-                }
-                else if (b == (byte)'"')
-                {
-                    quote = 0;
-                }
-            }
-            else if (b == (byte)'#')
-            {
-                if (i == 0 || line[i - 1] is (byte)' ' or (byte)'\t')
-                {
-                    return i;
-                }
-            }
-            else if (b is (byte)'\'' or (byte)'"' && CanOpenQuotedScalar(line, i))
-            {
-                quote = b;
-            }
-        }
-
-        return -1;
+        ResolveCurrentScalar();
+        return _resolvedQuoted;
     }
 
     // Anchor / alias resolution helpers
@@ -1314,86 +717,6 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         }
 
         return CurrentStart;
-    }
-
-    /// <summary>
-    /// For non-empty scalars, VYaml's <see cref="YamlParser.CurrentMark"/> may point past the
-    /// scalar content to the next token. This helper locates the scalar content in the source
-    /// by searching backward from <paramref name="markPosition"/> for the scalar bytes.
-    /// For quoted scalars, the position is set to the opening quote character.
-    /// </summary>
-    private TextPosition ResolveNonEmptyScalarStart(int markPosition)
-    {
-        var source = _source.Span;
-        var utf8 = _parser.GetScalarAsUtf8();
-
-        if (utf8.Length == 0)
-        {
-            return ComputeTextPositionFromOffset(source, markPosition);
-        }
-
-        // Search forward from _scalarSliceCursor for the scalar content.
-        var searchEnd = markPosition;
-        if (searchEnd > source.Length) searchEnd = source.Length;
-        var maxStart = searchEnd - utf8.Length;
-        if (maxStart < 0) maxStart = 0;
-
-        var searchFrom = _scalarSliceCursor;
-        if (searchFrom > maxStart) searchFrom = 0;
-
-        var bestStart = -1;
-        for (var i = searchFrom; i <= maxStart; i++)
-        {
-            if (source[i] == utf8[0] && source.Slice(i, utf8.Length).SequenceEqual(utf8))
-            {
-                if (!IsInsideYamlComment(source, i))
-                {
-                    bestStart = i;
-                }
-            }
-        }
-
-        if (bestStart < 0)
-        {
-            // A quoted scalar written with escapes does not hold its decoded bytes. Take the last
-            // one in the window, as the loop above does, and report its opening quote.
-            var escapedQuote = -1;
-            var escapedFrom = searchFrom;
-            while (escapedFrom < searchEnd
-                && HasQuotedScalarEscape(source[escapedFrom..searchEnd])
-                && TryFindEscapedQuotedScalar(source, escapedFrom, searchEnd, utf8, out var escapedStart, out var escapedLength))
-            {
-                escapedQuote = escapedStart - 1;
-                escapedFrom = escapedStart + escapedLength + 1;
-            }
-
-            if (escapedQuote >= 0)
-            {
-                return ComputeTextPositionFromOffset(source, escapedQuote);
-            }
-
-            return new TextPosition(markPosition, _parser.CurrentMark.Line, _parser.CurrentMark.Col);
-        }
-
-        // The decoded bytes can occur inside the source text of the scalar itself: `"\\"` holds
-        // `\`. The match is then not the start of the scalar, and its opening quote is reported.
-        // When the search above ran over the whole source, only the line of the match is read.
-        var ownFrom = _scalarSliceCursor > maxStart
-            ? source[..bestStart].LastIndexOf((byte)'\n') + 1
-            : searchFrom;
-        if (TryResolveEscapedQuotedScalar(utf8, ownFrom, bestStart, out var ownStart, out var ownLength)
-            && bestStart <= ownStart + ownLength)
-        {
-            return ComputeTextPositionFromOffset(source, ownStart - 1);
-        }
-
-        // Check for a leading quote character
-        if (bestStart > 0 && source[bestStart - 1] is (byte)'\'' or (byte)'"')
-        {
-            bestStart--;
-        }
-
-        return ComputeTextPositionFromOffset(source, bestStart);
     }
 
     /// <summary>
