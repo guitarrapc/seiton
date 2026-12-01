@@ -374,11 +374,11 @@ Alias resolution is a current-contract feature owned entirely by the adapter lay
 - **Mechanism**: `VYamlStreamAdapter` implements event-buffering alias resolution. When a YAML anchor event (`&name`) is encountered, the associated node's event sequence is recorded in an in-memory store keyed by VYaml's internal anchor ID. When a YAML alias event (`*name`) is encountered, the stored event sequence is replayed to the parser core as if the aliased node appeared inline.
 - **Parser core contract**: The parser core receives alias-normalized events. It never sees raw `Alias` events on a success path.
 - **Supported anchor targets**: scalar, sequence, mapping, step mapping, job mapping (see Spec §3.1.1).
-- **Known VYaml behavior**: VYaml's `TryGetCurrentAnchor()` continues to return the last-seen anchor ID for all events following the anchored node (including `MappingEnd`, `SequenceEnd`, etc.). The adapter guards against this by restricting new anchor recordings to opener events (Scalar, MappingStart, SequenceStart) and by skipping anchors that are already stored.
+- **Known VYaml behavior**: `TryGetCurrentAnchor()` keeps the last anchor for events that are not a node in the source: the end of a collection, and the null of an item without a value (`-`). The adapter looks only at scalars and starts of collections, and only the first event with an anchor ID has the anchor. Each anchor has an ID of its own, also when its name is used again.
 - **Skipped nodes**: the parser skips a node that it reports, for example the value of an unknown key or of a duplicate. `SkipCurrentNode` reads the events of the node with `Read()`, so that an anchored node around it records them, an anchor in it can be used later, and an alias in it counts as a use of its anchor.
-- **Nested anchors**: an anchor in an anchored node has a recording of its own. Each event goes to the recordings that are open before it, then a new recording starts with it. An alias gives all its events to every open recording, also the first one. A recursive alias gives one `Alias` event with the position of the alias.
+- **Recording**: the events of all anchored nodes are in one list, each one once. An anchor is the index of its first event. An alias in an anchored node is one event with the index of its anchor, and is expanded each time it is replayed, so the list does not grow faster than the source. Replays are a stack of positions in the list. A recursive alias is an `Alias` event with the position of the alias.
 - **Classification**: `ParseClassified` first reads the keys of the root to find `jobs` and `runs`, and skips all values. This read is `keysOnly`: it does not resolve anchors and does not locate scalars.
-- **Growth**: an alias in an anchored node is expanded into its recording, so aliases of aliases grow exponentially. Ten aliases in each of five levels (404 bytes in a matrix) allocate 36 MB. There is no limit.
+- **Limits** (parser spec §3.1.1): `Read()` counts events, levels, and the text of replayed scalars. It checks the limits for replayed events only. The depth limit is `YamlParser.MaxDepth`.
 
 - **Position of an anchor**: VYaml has no position for an anchor. The adapter searches for `&name` from the end of the last scalar or the last anchor, whichever is later, to the mark of the current event, and skips comments.
 - **Root anchor**: `SkipHeader` moves to the root without `Read()`, so it records the name and position of a root anchor itself. The root has no event recording, because an alias of the root is in the root. The anchor counts as used, so a workflow gets no unused-anchor warning for it.
@@ -390,6 +390,21 @@ Until 2026-12-02 `SkipCurrentNode` read the events without recording them. A dup
 Measured against the commit before (fastest of 4 alternating process runs, 2026-12-02): parse of a 9 KB workflow 162 us before and 151 us after, 58 KB 1,032 us and 975 us, 86 KB with 1,500 aliases 3.29 ms and 3.12 ms, 154 KB of jobs with large unknown keys 6.39 ms and 6.52 ms. The classification read takes less time than before, and the read that records takes more. `Allocated` is unchanged for a document without anchors (360 B, 960 B, and 2,720 B for the benchmark workflows with PGO off). A document with 1,200 anchors went from 5.30 MB to 4.55 MB, because the classification read no longer records them.
 
 **Lesson learned**: the position of an anchor was the first `&name` after the last scalar, also in a comment, in a longer name, or of an anchor with the same name that was found before. An anchored collection has no scalar, so several anchors can follow one scalar. The names and positions were compared with those of YamlDotNet for 178,765 random action files with 908,852 anchors (2026-12-02), and none was different. YamlDotNet could not read another 21,235 of the random files.
+
+**Lesson learned**: the events of an alias were copied into each open recording. That grew exponentially for aliases of aliases, and each event was in as many lists as anchors were open. The number of nodes alone is not enough as a limit. Worst cases found (2026-12-02, process start included):
+
+| Document | Before | After |
+|---|---|---|
+| 7 levels of 10 aliases in a matrix (538 B) | Out of memory with a 4 GB heap | Error, 12 MB |
+| 50 open anchors around 45,000 nodes without aliases (90 KB) | 252 MB | 8 MB |
+| 50 open anchors around 51,494 nodes, mostly from aliases (666 B) | 252 MB | Error, 0.2 MB |
+| 28 anchors with 50 levels each around the one before, in a matrix (3.5 KB, about 40,000 nodes) | Stack overflow, the process ends | Error for the depth |
+| 1,000 aliases of a 100 KB `run` (123 KB, 4,023 nodes) | 68 s of lint | Error for the text |
+| 157 aliases of a 100 KB `run`, just below the limit for text (109 KB) | Not measured | 11 s of lint |
+
+The last document is slow because the time of lint grows faster than the length of a script, also without aliases.
+
+An independent replay that counts like GitHub gave the same limit at the same line for 34,993 random documents, with 2,382 over the limit for depth, 1,292 for nodes, and 2,361 for text. The comparison with copies found no difference in 200,000 random workflows, and the diagnostics of 2,154 real files and 20,000 random documents did not change. Parse time of a 47 KB workflow without anchors is the same (1,522 us before, 1,507 us after, fastest of 10 process runs), and so is `Allocated` (14,264 B). A document with 1,200 anchors went from 3.30 MB to 2.63 MB.
 
 - **Adapter alias failures** are normalized into fatal parse diagnostics at the `WorkflowParser.Parse` entrypoint.
 - **Parser core** does not directly manipulate anchor/alias graph structures.

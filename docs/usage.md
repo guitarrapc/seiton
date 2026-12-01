@@ -629,6 +629,8 @@ seiton action.yml .github/actions/my-action/action.yml
 
 YAML anchors (`&name`) are supported in workflow files only. The runner fails to load an action metadata file that has an anchor, even when no alias uses it, so seiton reports each anchor as a `syntax-check` error.
 
+In workflow files, aliases that expand the file to more than 50,000 YAML nodes, 15 MB of text, or 64 levels are a `syntax-check` error, and the file is not linted. GitHub has limits of 50,000 nodes, 10 MB, and 50 levels.
+
 ---
 
 ## Docker

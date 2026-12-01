@@ -24,19 +24,25 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     private int _resolvedStart; // the opening quote of a quoted scalar
 
     // Anchor/alias resolution state (all null/false until first anchor is encountered)
-    private Dictionary<int, List<AnchorEvent>>? _anchorStore;    // anchor id �� recorded events
-    private List<AnchorEvent>? _currentRecording;                // non-null while inside an anchor
-    private int _recordingId;                                    // anchor id being recorded
-    private int _recordingDepth;                                 // nesting depth inside anchor
-    private Queue<AnchorEvent>? _pendingReplays;                 // events queued for alias replay
-    private bool _isReplaying;                                   // true when serving a virtual event
-    private AnchorEvent _virtualCurrent;                         // current event when _isReplaying
+    private List<AnchorEvent>? _recordedEvents;                          // the events of all anchored nodes, each one once
+    private Dictionary<int, int>? _anchorStarts;                         // id of a complete anchor, index of its first event
+    private List<(int Id, int Start, int Depth)>? _openAnchors;          // anchored collections that are being read, outermost first
+    private int _recordingDepth;                                         // collections that are open in the outermost anchor
+    private List<(int Index, int Depth)>? _replays;                      // aliases that are being replayed, outermost first
+    private bool _isReplaying;                                           // true when serving a virtual event
+    private AnchorEvent _virtualCurrent;                                 // current event when _isReplaying
+
+    // Limits for aliases. Each event counts as a node, as for GitHub, but only an event of an alias can be over a limit.
+    private const int MaxNodes = 50_000;
+    private const int MaxReplayedTextBytes = 15 * 1024 * 1024;
+    private int _nodeCount;
+    private int _depth;
+    private int _replayedTextBytes;
 
     // Anchor usage tracking for unused-anchor detection
     private Dictionary<int, (string Name, TextPosition Position)>? _definedAnchors;  // anchor id �� (name, position)
     private HashSet<int>? _referencedAnchorIds;                                       // anchor ids used by aliases
     private List<(string Name, TextPosition Position, TextPosition AnchorPosition)>? _recursiveAliases;            // recursive alias occurrences
-    private List<(int Id, List<AnchorEvent> Events, int Depth)>? _nestedRecordings;  // nested anchors inside outer recording
 
     private bool _poolReturned;
 
@@ -94,7 +100,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         _isReplaying ? _virtualCurrent.Kind : MapEventKind(_parser.CurrentEventType);
 
     public bool End =>
-        (_pendingReplays == null || _pendingReplays.Count == 0) && !_isReplaying && _parser.End;
+        !_isReplaying && _parser.End;
 
     public TextPosition CurrentStart
     {
@@ -170,18 +176,9 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
         LeaveCurrentScalar();
 
-        // Case 1: Pending replay events from alias resolution ? serve the next one.
-        if (_pendingReplays is { Count: > 0 })
+        if (_replays is { Count: > 0 })
         {
-            _virtualCurrent = _pendingReplays.Dequeue();
-            _isReplaying = true;
-            // If inside a recording (alias-within-anchor), track depth.
-            if (_currentRecording != null)
-            {
-                _currentRecording.Add(_virtualCurrent);
-                ForwardToNestedRecordings(_virtualCurrent);
-                TrackAnchorDepth(_virtualCurrent.Kind);
-            }
+            ReplayNext();
             return true;
         }
         _isReplaying = false;
@@ -190,134 +187,197 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             return false;
 
         var eventType = _parser.CurrentEventType;
-
-        // Case 2: Alias event ? resolve and replay anchor events.
         if (eventType == ParseEventType.Alias)
         {
-            if (_parser.TryGetCurrentAnchor(out var aliasAnchor)
-                && _anchorStore != null
-                && _anchorStore.TryGetValue(aliasAnchor.Id, out var snapshots)
-                && snapshots.Count > 0)
-            {
-                // Track alias reference for unused-anchor detection
-                _referencedAnchorIds ??= new HashSet<int>();
-                _referencedAnchorIds.Add(aliasAnchor.Id);
-
-                _pendingReplays ??= new Queue<AnchorEvent>();
-                for (int i = 1; i < snapshots.Count; i++)
-                    _pendingReplays.Enqueue(snapshots[i]);
-                _virtualCurrent = snapshots[0];
-                _isReplaying = true;
-                // Record snap[0] if inside a recording.
-                // snap[1..n] will be recorded individually in Case 1 as they are dequeued,
-                // so we must NOT bulk-add them here (that would double-add them).
-                if (_currentRecording != null)
-                {
-                    _currentRecording.Add(_virtualCurrent);
-                    ForwardToNestedRecordings(_virtualCurrent);
-                    TrackAnchorDepth(_virtualCurrent.Kind);
-                }
-                return true;
-            }
-            // Unresolvable alias: surface as-is so the parser can emit an error.
-            // When we reach this path and _currentRecording is active, the alias references an
-            // anchor that hasn't finished recording ? this is a recursive self-reference.
-            // (Truly undefined anchors cause VYaml to throw before reaching here.)
-            if (_currentRecording != null && _parser.TryGetCurrentAnchor(out var unresolvableAnchor))
-            {
-                _recursiveAliases ??= new List<(string, TextPosition, TextPosition)>();
-                var mark = _parser.CurrentMark;
-                var anchorPos = _definedAnchors != null && _definedAnchors.TryGetValue(unresolvableAnchor.Id, out var anchorEntry)
-                    ? anchorEntry.Position
-                    : default;
-                // VYaml's CurrentMark for aliases may advance past the *alias token.
-                // Scan backward in source bytes for the '*' alias indicator to get the correct position.
-                var aliasPos = ResolveAliasStart(mark.Position);
-                _recursiveAliases.Add((unresolvableAnchor.Name.ToString(), aliasPos, anchorPos));
-
-                // Mark the anchor as referenced so it's not reported as unused
-                _referencedAnchorIds ??= new HashSet<int>();
-                _referencedAnchorIds.Add(unresolvableAnchor.Id);
-            }
-            // Record an Alias placeholder into the current recording (if any) so that the
-            // stored event sequence remains structurally complete and can be replayed correctly.
-            if (_currentRecording != null)
-            {
-                var placeholder = new AnchorEvent { Kind = YamlEventKind.Alias, Start = CurrentStart };
-                _currentRecording.Add(placeholder);
-                ForwardToNestedRecordings(placeholder);
-                // Alias is a leaf node ? _recordingDepth does not change.
-            }
+            ReadAlias();
             return true;
         }
 
-        // Case 3: Normal non-alias event.
-        // Start recording if:
-        //   1. This event carries an anchor that we have not yet recorded.
-        //   2. No recording is already in progress.
-        //   3. The event is an "opener" (Scalar, MappingStart, SequenceStart).
-        //      VYaml keeps TryGetCurrentAnchor() returning the LAST seen anchor ID for ALL
-        //      subsequent events (including MappingEnd, SequenceEnd, etc.), so we must
-        //      restrict new recordings to opener events only to avoid mis-attributing anchor
-        //      IDs to closer events and producing broken/overwritten recordings.
-        bool hasAnchor = _parser.TryGetCurrentAnchor(out var currentAnchor);
-        var currentKind = MapEventKind(eventType);
-        bool isAnchorOpener = currentKind is YamlEventKind.Scalar
-            or YamlEventKind.MappingStart or YamlEventKind.SequenceStart;
-        if (hasAnchor && _currentRecording == null && isAnchorOpener
-            && (_anchorStore == null || !_anchorStore.ContainsKey(currentAnchor.Id)))
+        _nodeCount++;
+        var kind = MapEventKind(eventType);
+        var isCollectionStart = kind is YamlEventKind.MappingStart or YamlEventKind.SequenceStart;
+        if (isCollectionStart)
         {
-            _currentRecording = new List<AnchorEvent>(16);
-            _recordingId = currentAnchor.Id;
-            _recordingDepth = 0;
-
-            // Track anchor definition for unused-anchor detection
-            _definedAnchors ??= new Dictionary<int, (string Name, TextPosition Position)>();
-            var anchorPos = ResolveAnchorPosition(currentAnchor.Name.ToString());
-            _definedAnchors[currentAnchor.Id] = (currentAnchor.Name.ToString(), anchorPos);
+            _depth++;
+        }
+        else if (kind is YamlEventKind.MappingEnd or YamlEventKind.SequenceEnd)
+        {
+            _depth--;
         }
 
-        if (_currentRecording != null)
+        var isRecorded = _openAnchors is { Count: > 0 };
+
+        // VYaml keeps the last anchor for events that are not a node in the source, which are the end of a collection and the
+        // null of an item without a value. Each anchor has an id of its own, also when its name is used again.
+        if ((isCollectionStart || kind == YamlEventKind.Scalar)
+            && _parser.TryGetCurrentAnchor(out var anchor)
+            && (_definedAnchors is null || !_definedAnchors.ContainsKey(anchor.Id)))
         {
-            var snapshot = SnapshotCurrentEvent(eventType);
-            _currentRecording.Add(snapshot);
+            // Track anchor definition for unused-anchor detection
+            _definedAnchors ??= new Dictionary<int, (string Name, TextPosition Position)>();
+            _definedAnchors[anchor.Id] = (anchor.Name, ResolveAnchorPosition(anchor.Name));
 
-            // Before a nested recording starts, because that one already holds this event.
-            ForwardToNestedRecordings(snapshot);
-
-            // Nested anchor inside existing recording: store independently so aliases
-            // to it can resolve within the same or later recordings.
-            if (hasAnchor && isAnchorOpener && currentAnchor.Id != _recordingId
-                && (_anchorStore == null || !_anchorStore.ContainsKey(currentAnchor.Id)))
+            _recordedEvents ??= new List<AnchorEvent>(16);
+            if (isCollectionStart)
             {
-                _anchorStore ??= new Dictionary<int, List<AnchorEvent>>();
-                _definedAnchors ??= new Dictionary<int, (string Name, TextPosition Position)>();
-                var nestedAnchorPos = ResolveAnchorPosition(currentAnchor.Name.ToString());
-                _definedAnchors[currentAnchor.Id] = (currentAnchor.Name.ToString(), nestedAnchorPos);
-
-                if (currentKind == YamlEventKind.Scalar)
-                {
-                    // Scalar: single event ? store immediately.
-                    _anchorStore[currentAnchor.Id] = new List<AnchorEvent> { snapshot };
-                }
-                else
-                {
-                    // Mapping/Sequence: start nested recording to capture all child events.
-                    _nestedRecordings ??= new List<(int Id, List<AnchorEvent> Events, int Depth)>();
-                    _nestedRecordings.Add((currentAnchor.Id, new List<AnchorEvent> { snapshot }, 1));
-                }
+                _openAnchors ??= [];
+                _openAnchors.Add((anchor.Id, _recordedEvents.Count, _recordingDepth));
+            }
+            else
+            {
+                _anchorStarts ??= [];
+                _anchorStarts[anchor.Id] = _recordedEvents.Count;
             }
 
-            TrackAnchorDepth(currentKind);
+            isRecorded = true;
+        }
+
+        if (isRecorded)
+        {
+            _recordedEvents!.Add(SnapshotCurrentEvent());
+            if (isCollectionStart)
+            {
+                _recordingDepth++;
+            }
+            else if (kind is YamlEventKind.MappingEnd or YamlEventKind.SequenceEnd)
+            {
+                _recordingDepth--;
+                var innermost = _openAnchors![^1];
+                if (innermost.Depth == _recordingDepth)
+                {
+                    _openAnchors.RemoveAt(_openAnchors.Count - 1);
+                    _anchorStarts ??= [];
+                    _anchorStarts[innermost.Id] = innermost.Start;
+                }
+            }
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Moves to the first event of the node that the alias stands for. An alias of an anchor that is not complete is
+    /// recursive, and stays an alias.
+    /// </summary>
+    private void ReadAlias()
+    {
+        // VYaml throws for an alias without an anchor.
+        _parser.TryGetCurrentAnchor(out var anchor);
+        var isInAnchor = _openAnchors is { Count: > 0 };
+        if (_anchorStarts is not null && _anchorStarts.TryGetValue(anchor.Id, out var start))
+        {
+            // Track alias reference for unused-anchor detection
+            _referencedAnchorIds ??= [];
+            _referencedAnchorIds.Add(anchor.Id);
+
+            if (isInAnchor)
+            {
+                // Not the events of its node, because aliases of aliases would grow exponentially.
+                _recordedEvents!.Add(new AnchorEvent { Kind = YamlEventKind.Alias, AliasedIndex = start });
+            }
+
+            _replays ??= [];
+            _replays.Add((start, 0));
+            ReplayNext();
+            return;
+        }
+
+        _nodeCount++;
+        if (isInAnchor)
+        {
+            _recursiveAliases ??= [];
+            var anchorPos = _definedAnchors != null && _definedAnchors.TryGetValue(anchor.Id, out var anchorEntry)
+                ? anchorEntry.Position
+                : default;
+            // VYaml's CurrentMark for aliases may advance past the *alias token.
+            // Scan backward in source bytes for the '*' alias indicator to get the correct position.
+            var aliasPos = ResolveAliasStart(_parser.CurrentMark.Position);
+            _recursiveAliases.Add((anchor.Name, aliasPos, anchorPos));
+
+            // Mark the anchor as referenced so it's not reported as unused
+            _referencedAnchorIds ??= [];
+            _referencedAnchorIds.Add(anchor.Id);
+
+            // The alias stays an alias in each copy.
+            _recordedEvents!.Add(new AnchorEvent { Kind = YamlEventKind.Alias, AliasedIndex = -1, Start = aliasPos });
+        }
+    }
+
+    /// <summary>Moves to the next event of the innermost alias that is being replayed. There is one.</summary>
+    private void ReplayNext()
+    {
+        while (true)
+        {
+            var (index, depth) = _replays![^1];
+            var replayed = _recordedEvents![index];
+            if (replayed.Kind is YamlEventKind.MappingStart or YamlEventKind.SequenceStart)
+            {
+                depth++;
+                _depth++;
+            }
+            else if (replayed.Kind is YamlEventKind.MappingEnd or YamlEventKind.SequenceEnd)
+            {
+                depth--;
+                _depth--;
+            }
+
+            if (depth == 0)
+            {
+                _replays.RemoveAt(_replays.Count - 1);
+            }
+            else
+            {
+                _replays[^1] = (index + 1, depth);
+            }
+
+            if (replayed is { Kind: YamlEventKind.Alias, AliasedIndex: >= 0 })
+            {
+                _replays.Add((replayed.AliasedIndex, 0));
+                continue;
+            }
+
+            _nodeCount++;
+            _replayedTextBytes += replayed.ScalarBytes?.Length ?? 0;
+            ThrowIfOverLimit();
+
+            _virtualCurrent = replayed;
+            _isReplaying = true;
+            return;
+        }
+    }
+
+    private void ThrowIfOverLimit()
+    {
+        string message;
+        if (_nodeCount > MaxNodes)
+        {
+            message = $"The alias expansion exceeds the maximum allowed {MaxNodes} YAML nodes";
+        }
+        else if (_replayedTextBytes > MaxReplayedTextBytes)
+        {
+            message = "The alias expansion exceeds the maximum allowed 15 MB of text";
+        }
+        else if (_depth > _parser.MaxDepth)
+        {
+            // The message of VYaml for the document with a copy for each alias. The parser is recursive, so its stack needs this limit.
+            message = $"The nesting depth exceeds the maximum allowed depth of {_parser.MaxDepth}";
+        }
+        else
+        {
+            return;
+        }
+
+        // The parser is at the outermost alias. VYaml counts columns from 0.
+        var alias = ResolveAliasStart(_parser.CurrentMark.Position);
+        throw new YamlParserException(new Marker(alias.Position, alias.Line, alias.Col - 1), message);
     }
 
     public void SkipHeader()
     {
         _sliceResolved = false;
         _parser.SkipAfter(ParseEventType.DocumentStart);
+        _nodeCount = 3; // the starts of the stream and of the document, and the root
+        _depth = 1;
 
         // The root is not read with Read(), so its anchor is not seen there. It counts as used, because an alias of the root
         // is in the root and is not resolved.
@@ -518,9 +578,9 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     /// afterwards.  When replayed, positions point to the anchor definition site, which is
     /// acceptable for our diagnostic ranges.
     /// </summary>
-    private AnchorEvent SnapshotCurrentEvent(ParseEventType eventType)
+    private AnchorEvent SnapshotCurrentEvent()
     {
-        var kind = MapEventKind(eventType);
+        var kind = CurrentKind;
         if (kind == YamlEventKind.Scalar)
         {
             // Peek the slice (save/restore cursor) so the subsequent GetScalarSlice() call
@@ -543,69 +603,6 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             };
         }
         return new AnchorEvent { Kind = kind, Start = CurrentStart };
-    }
-
-    /// <summary>
-    /// Updates <see cref="_recordingDepth"/> and completes the current anchor recording when
-    /// the anchor's top-level node is fully consumed.
-    /// </summary>
-    private void TrackAnchorDepth(YamlEventKind kind)
-    {
-        if (kind is YamlEventKind.SequenceStart or YamlEventKind.MappingStart)
-        {
-            _recordingDepth++;
-        }
-        else if (kind is YamlEventKind.SequenceEnd or YamlEventKind.MappingEnd)
-        {
-            _recordingDepth--;
-            if (_recordingDepth == 0)
-                CompleteAnchorRecording();
-        }
-        else if (kind == YamlEventKind.Scalar && _recordingDepth == 0)
-        {
-            CompleteAnchorRecording();
-        }
-    }
-
-    private void CompleteAnchorRecording()
-    {
-        _anchorStore ??= new Dictionary<int, List<AnchorEvent>>();
-        _anchorStore[_recordingId] = _currentRecording!;
-        _currentRecording = null;
-        _recordingDepth = 0;
-
-        // Discard any nested recordings that weren't completed (shouldn't happen in well-formed YAML).
-        _nestedRecordings?.Clear();
-    }
-
-    /// <summary>
-    /// Forwards an event to any active nested recordings (mapping/sequence anchors inside outer recording).
-    /// Completes a nested recording when its depth reaches zero.
-    /// </summary>
-    private void ForwardToNestedRecordings(AnchorEvent snapshot)
-    {
-        if (_nestedRecordings is not { Count: > 0 })
-            return;
-
-        for (var i = _nestedRecordings.Count - 1; i >= 0; i--)
-        {
-            var (nId, nEvents, nDepth) = _nestedRecordings[i];
-            nEvents.Add(snapshot);
-            if (snapshot.Kind is YamlEventKind.SequenceStart or YamlEventKind.MappingStart)
-                nDepth++;
-            else if (snapshot.Kind is YamlEventKind.SequenceEnd or YamlEventKind.MappingEnd)
-            {
-                nDepth--;
-                if (nDepth == 0)
-                {
-                    _anchorStore ??= new Dictionary<int, List<AnchorEvent>>();
-                    _anchorStore[nId] = nEvents;
-                    _nestedRecordings.RemoveAt(i);
-                    continue;
-                }
-            }
-            _nestedRecordings[i] = (nId, nEvents, nDepth);
-        }
     }
 
     /// <summary>The name and position of each anchor that was read, in document order. <c>null</c> when there is none.</summary>
@@ -928,4 +925,6 @@ internal struct AnchorEvent
     public bool ExplicitNull;
     // Source position (from the anchor definition site)
     public TextPosition Start;
+    // Alias only: the index of the first event of its node, or -1 for a recursive alias
+    public int AliasedIndex;
 }

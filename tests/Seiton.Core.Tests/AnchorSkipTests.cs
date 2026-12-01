@@ -427,6 +427,41 @@ public sealed partial class AnchorSkipTests
             strategy: {matrix: {os: [a], obj: [[[x], [y]]]}}
             steps: [{run: x}]
         """)]
+    // An item without a value is not a node for VYaml, and still has the anchor of the node before it.
+    [Arguments("item without a value behind an anchor",
+        """
+        on: push
+        jobs:
+          d:
+            runs-on: &r
+              - &a x
+              -
+              - y
+            name: *a
+            steps: [{run: *a }]
+          e:
+            runs-on: *r
+            name: *a
+            steps: [{run: *a }]
+        """,
+        """
+        on: push
+        jobs:
+          d:
+            runs-on:
+              - x
+              -
+              - y
+            name: x
+            steps: [{run: x}]
+          e:
+            runs-on:
+              - x
+              -
+              - y
+            name: x
+            steps: [{run: x}]
+        """)]
     public async Task Parse_AnchorsAndAliases_AreAsIfCopied(string name, string withAnchors, string copied)
     {
         await Assert.That(Describe(withAnchors)).IsEqualTo(Describe(copied)).Because(name);

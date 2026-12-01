@@ -476,6 +476,18 @@ Supported anchor targets:
 - **Anchors in action metadata** are an error at the `&`, one for each anchor: `anchor "name" is not allowed in action metadata. the runner does not support YAML anchors there`. The document kind decides (§1.1.2). It makes no difference whether the anchor is used, what it is on (a value, a key, the root, a null), or whether the parser skips its node. An alias has no error of its own, because it cannot exist without an anchor. The error replaces the warning for an unused anchor. Aliases are still expanded, so the other diagnostics are those of the expanded document.
   - **Why**: GitHub supports anchors in workflows since 2025-09-18, but the runner reads action metadata with anchors turned off. It fails the job before the first step with `Anchors are not currently supported. Remove the anchor 'name'`. This is the source of runner 2.338.2 (2026-10-26, `ActionManifestManager` and `YamlObjectReader`), and a job with runner 2.338.0 failed this way on 2026-10-25.
   - The `yaml_anchor_in_action` project of the actionlint test data has anchors in an `action.yaml`, and expects no error for a workflow that uses it. The runner rejects it.
+- **Limits**: aliases of aliases grow exponentially, so a small file can need any amount of memory, time, and stack. An event of an alias over a limit is a fatal `yaml parse failure` at the alias in the source that is being expanded. Documents without aliases have only the nesting limit (§3.1).
+
+  | Limit | Value | What counts | Message |
+  |---|---|---|---|
+  | Nodes | 50,000 | Each event of the document up to this one, with a copy for each alias | `The alias expansion exceeds the maximum allowed 50000 YAML nodes` |
+  | Text | 15 MB | The UTF-8 bytes of the scalars that aliases stand for | `The alias expansion exceeds the maximum allowed 15 MB of text` |
+  | Depth | 64 levels | The levels around the event, with a copy for each alias | `The nesting depth exceeds the maximum allowed depth of 64` |
+
+  - **Why 50,000**: it is the limit of GitHub (`c_maxYamlNodes` in `YamlObjectReader` of `actions/runner`, read on 2026-12-02), and both count the same events. A workflow over it does not run on GitHub. The largest of 2,154 workflow and action files had 5,038, and aliases made a file at most 3.26 times as large. A limit for the number of aliases would reject valid files.
+  - **Why 15 MB**: the number of nodes does not limit the size of a scalar that is used again. GitHub allows 10 MB, with two bytes for a UTF-16 code unit (`MaxResultSize`, a default that can be changed). A code unit has at most three bytes in UTF-8, so text over 15 MB is also over the limit of GitHub.
+  - **Why 64**: the document with a copy for each alias has this limit from the YAML reader. GitHub allows 50.
+  - The limits of GitHub are from its source. They are not in its documentation, and were not tested on GitHub.
 - **Null scalar anchors** (e.g. `env: &name` with no value) are handled gracefully — the adapter returns empty bytes instead of throwing.
 - Parser core does not directly access anchor/alias graph structures; all resolution is owned by the adapter layer.
 
@@ -487,6 +499,7 @@ Supported anchor targets:
 | Unresolvable alias in adapter | Surface as `Alias` event; parser core reports type-mismatch diagnostic and skips |
 | YAML merge key `<<` | `does not support merge key '<<'` diagnostic; value is skipped |
 | Recursive anchor | Deterministic parse diagnostics (no hang) |
+| Alias over a limit | `yaml parse failure` fatal diagnostic at the alias |
 | Anchor in action metadata | Error at the anchor; aliases are still expanded |
 | Null scalar with anchor (`key: &name`) | Adapter returns empty span; parser reports structural error (e.g. "env must be mapping") |
 
