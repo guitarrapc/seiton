@@ -627,6 +627,8 @@ Action metadata files are always accepted when passed explicitly:
 seiton action.yml .github/actions/my-action/action.yml
 ```
 
+YAML anchors (`&name`) are supported in workflow files only. The runner fails to load an action metadata file that has an anchor, even when no alias uses it, so seiton reports each anchor as a `syntax-check` error.
+
 ---
 
 ## Docker

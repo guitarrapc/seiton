@@ -11,6 +11,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     private readonly Memory<byte> _source;
     private readonly bool _keysOnly;
     private int _scalarSliceCursor;
+    private int _anchorCursor; // the end of the last anchor that was found
     private TextPositionCursor _positionCursor;
 
     // What was found for the scalar of the current event. The parser may ask for its slice, quoting
@@ -317,6 +318,14 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     {
         _sliceResolved = false;
         _parser.SkipAfter(ParseEventType.DocumentStart);
+
+        // The root is not read with Read(), so its anchor is not seen there. It counts as used, because an alias of the root
+        // is in the root and is not resolved.
+        if (!_keysOnly && _parser.TryGetCurrentAnchor(out var anchor))
+        {
+            _definedAnchors = new Dictionary<int, (string Name, TextPosition Position)> { [anchor.Id] = (anchor.Name, ResolveAnchorPosition(anchor.Name)) };
+            _referencedAnchorIds = new HashSet<int> { anchor.Id };
+        }
     }
 
     /// <summary>
@@ -599,6 +608,9 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         }
     }
 
+    /// <summary>The name and position of each anchor that was read, in document order. <c>null</c> when there is none.</summary>
+    public Dictionary<int, (string Name, TextPosition Position)>.ValueCollection? DefinedAnchors => _definedAnchors?.Values;
+
     /// <summary>
     /// Returns anchors that were defined but never referenced by an alias.
     /// Each entry contains the anchor name and the position where it was defined.
@@ -648,7 +660,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
     /// <summary>
     /// Locates the `&amp;name` anchor tag in the source bytes by searching forward from the
-    /// current scalar slice cursor. Returns the position of the `&amp;` character.
+    /// last scalar or the last anchor. Returns the position of the `&amp;` character.
     /// Falls back to <see cref="CurrentStart"/> if not found.
     /// </summary>
     private TextPosition ResolveAnchorPosition(string anchorName)
@@ -658,14 +670,22 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         var searchEnd = mark.Position;
         if (searchEnd > source.Length) searchEnd = source.Length;
 
-        // Search for &anchorName in source from _scalarSliceCursor
+        // Search for &anchorName in source. A collection has no scalar that moves _scalarSliceCursor, so the search also
+        // starts behind the last anchor, which can have the same name or a longer one.
         var anchorBytes = System.Text.Encoding.UTF8.GetBytes("&" + anchorName);
         var anchorSpan = anchorBytes.AsSpan();
 
-        for (var i = _scalarSliceCursor; i <= searchEnd - anchorSpan.Length; i++)
+        for (var i = Math.Max(_scalarSliceCursor, _anchorCursor); i <= searchEnd - anchorSpan.Length; i++)
         {
-            if (source[i] == (byte)'&' && source.Slice(i, anchorSpan.Length).SequenceEqual(anchorSpan))
+            if (source[i] == (byte)'#')
             {
+                // A comment can hold the same text.
+                var lineEnd = source[i..].IndexOfAny((byte)'\r', (byte)'\n');
+                i = lineEnd < 0 ? source.Length : i + lineEnd;
+            }
+            else if (source[i] == (byte)'&' && source.Slice(i, anchorSpan.Length).SequenceEqual(anchorSpan))
+            {
+                _anchorCursor = i + anchorSpan.Length;
                 return ComputePositionFromOffset(i);
             }
         }

@@ -131,16 +131,30 @@ public static partial class WorkflowParser
 
                 if (!coreResult.HasFatalError)
                 {
-                    // Check for unused anchors and recursive aliases after parsing while the adapter is still alive
-                    var unusedBuf = threadstaticUnusedAnchorBuf ??= new (string, TextPosition)[32];
-                    var unusedAnchors = parseReader.GetUnusedAnchors(unusedBuf);
+                    // Check for anchors and recursive aliases after parsing while the adapter is still alive
                     var recursiveBuf = threadstaticRecursiveAliasBuf ??= new (string, TextPosition, TextPosition)[32];
                     var recursiveAliases = parseReader.GetRecursiveAliases(recursiveBuf);
 
-                    for (var i = 0; i < unusedAnchors.Length; i++)
+                    if (parseMode == ParseMode.ActionMetadata)
                     {
-                        var (name, pos) = unusedAnchors[i];
-                        AddWarning(ref diagnostics, $"anchor \"{name}\" is defined but not used", pos);
+                        // The runner rejects the file for any anchor, so it makes no difference whether an anchor is used.
+                        if (parseReader.DefinedAnchors is { } anchors)
+                        {
+                            foreach (var (name, pos) in anchors)
+                            {
+                                AddError(ref diagnostics, $"anchor \"{name}\" is not allowed in action metadata. the runner does not support YAML anchors there", pos);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        var unusedBuf = threadstaticUnusedAnchorBuf ??= new (string, TextPosition)[32];
+                        var unusedAnchors = parseReader.GetUnusedAnchors(unusedBuf);
+                        for (var i = 0; i < unusedAnchors.Length; i++)
+                        {
+                            var (name, pos) = unusedAnchors[i];
+                            AddWarning(ref diagnostics, $"anchor \"{name}\" is defined but not used", pos);
+                        }
                     }
 
                     for (var i = 0; i < recursiveAliases.Length; i++)

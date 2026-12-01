@@ -409,6 +409,8 @@ Credentials: `username` + `password` (both required), or expression.
 
 Required-key validation: When parsing in action-metadata mode, the parser checks that `description` and `runs` are present at the root level. Missing keys emit error diagnostics with position `1:1`.
 
+YAML anchors are an error in action metadata (§3.1.1).
+
 ---
 
 ### 2.17 CacheMode
@@ -446,7 +448,7 @@ Required-key validation: When parsing in action-metadata mode, the parser checks
 
 ### 3.1.1 YAML Anchor and Alias Support
 
-YAML anchors (`&name`) and aliases (`*name`) are supported as a current contract feature.
+YAML anchors (`&name`) and aliases (`*name`) are supported as a current contract feature. In action metadata, each anchor is an error.
 
 #### Scope
 
@@ -471,6 +473,9 @@ Supported anchor targets:
 - **Recursive anchors** (an alias that directly or indirectly references itself) produce parser diagnostics rather than a hang or fatal error.
 - **Undefined aliases** (aliases for which no anchor was defined) produce a `yaml parse failure` fatal error.
 - **Alias as a copy**: an alias has the same effect as a copy of its node at the place of the alias. This includes nodes that the parser reports and skips (unknown keys, duplicate keys, nodes of a wrong type): an anchor in such a node can be used, and an alias in it uses its anchor. Diagnostics of the copy are at the anchored node.
+- **Anchors in action metadata** are an error at the `&`, one for each anchor: `anchor "name" is not allowed in action metadata. the runner does not support YAML anchors there`. The document kind decides (§1.1.2). It makes no difference whether the anchor is used, what it is on (a value, a key, the root, a null), or whether the parser skips its node. An alias has no error of its own, because it cannot exist without an anchor. The error replaces the warning for an unused anchor. Aliases are still expanded, so the other diagnostics are those of the expanded document.
+  - **Why**: GitHub supports anchors in workflows since 2025-09-18, but the runner reads action metadata with anchors turned off. It fails the job before the first step with `Anchors are not currently supported. Remove the anchor 'name'`. This is the source of runner 2.338.2 (2026-10-26, `ActionManifestManager` and `YamlObjectReader`), and a job with runner 2.338.0 failed this way on 2026-10-25.
+  - The `yaml_anchor_in_action` project of the actionlint test data has anchors in an `action.yaml`, and expects no error for a workflow that uses it. The runner rejects it.
 - **Null scalar anchors** (e.g. `env: &name` with no value) are handled gracefully — the adapter returns empty bytes instead of throwing.
 - Parser core does not directly access anchor/alias graph structures; all resolution is owned by the adapter layer.
 
@@ -482,6 +487,7 @@ Supported anchor targets:
 | Unresolvable alias in adapter | Surface as `Alias` event; parser core reports type-mismatch diagnostic and skips |
 | YAML merge key `<<` | `does not support merge key '<<'` diagnostic; value is skipped |
 | Recursive anchor | Deterministic parse diagnostics (no hang) |
+| Anchor in action metadata | Error at the anchor; aliases are still expanded |
 | Null scalar with anchor (`key: &name`) | Adapter returns empty span; parser reports structural error (e.g. "env must be mapping") |
 
 #### Fatal Parse Explanatory Hints
