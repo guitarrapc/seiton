@@ -146,7 +146,7 @@ public interface IYamlStreamReader
     void SkipAfter(YamlEventKind kind);
 
     // --- Scalar value retrieval ---
-    ReadOnlySpan<byte> GetScalarUtf8();
+    ReadOnlySpan<byte> GetScalarUtf8();  // valid only until the reader moves
     Utf8Slice GetScalarSlice();
     string? GetScalarString();       // for diagnostics / fallback only
     ScalarTag GetScalarTag();        // !!str, !!bool, !!int, !!float, !!null
@@ -785,7 +785,9 @@ private void ParseMappingInline(
 }
 ```
 
-**Key design:** The caller reads `reader.GetScalarUtf8()` to get the key as `ReadOnlySpan<byte>`, performs `SequenceEqual` comparisons against UTF-8 literal constants (`"name"u8`, `"jobs"u8`, etc.), and never materializes `System.String`.
+**Key design:** The caller reads `reader.GetScalarUtf8()` to get the key as `ReadOnlySpan<byte>`, performs `SequenceEqual` comparisons against UTF-8 literal constants (`"name"u8`, `"jobs"u8`, etc.), and never materializes `System.String`. The span is valid only until the reader moves, because VYaml uses the buffer of a scalar again. A message that is written behind the value takes the key from the source (`DecodeUtf8(source, keySlice)`).
+
+**Lesson learned**: the messages `outputs.K must be string`, `with.K must be string` (of a job and of a step), and `secrets.K must be string` read the span of the key behind the value, and had a part of the value in the key: `outputs.def` for `outputs: {abc: [defgh]}`. It was right only when the value had no text or when its buffer was another one. In 2,154 real files and 25 changed copies of each, 132 of 330 such messages were wrong (2026-12-02). No other use was found with a reader that overwrites the bytes of a scalar when it moves. `ScalarSpanLifetimeTests` keeps this check, and runs it on each fixture with each value replaced by a sequence.
 
 ### 3.3 Workflow Parse (Spec §3.2)
 

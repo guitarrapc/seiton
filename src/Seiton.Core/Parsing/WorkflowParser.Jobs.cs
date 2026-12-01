@@ -1032,7 +1032,7 @@ public static partial class WorkflowParser
             }
 
             var value = ParseStringAndValidateExpression(ref reader, arena, ref diagnostics, ExpressionValidationContext.JobOutputs, out var outErr, out var outMark, parseWholeValueIfNoEmbedded: false);
-            if (outErr) AddError(ref diagnostics, $"jobs.'{DecodeUtf8(source, jobId)}'.outputs.{Encoding.UTF8.GetString(keyUtf8)} must be string", outMark);
+            if (outErr) AddError(ref diagnostics, $"jobs.'{DecodeUtf8(source, jobId)}'.outputs.{DecodeUtf8(source, keySlice)} must be string", outMark);
             arena.AddJobOutput(new JobOutputData { Key = keySlice, Value = value.HasValue ? value : keyNode });
             outputCount++;
         }
@@ -1099,11 +1099,11 @@ public static partial class WorkflowParser
             try
             {
                 valueNode = ParseStringAndValidateExpression(ref reader, arena, ref diagnostics, ExpressionValidationContext.JobWith, out var withErr, out var withMark, parseWholeValueIfNoEmbedded: false);
-                if (withErr) AddError(ref diagnostics, $"jobs.'{DecodeUtf8(source, jobId)}'.with.{Encoding.UTF8.GetString(nameUtf8)} must be string", withMark);
+                if (withErr) AddError(ref diagnostics, $"jobs.'{DecodeUtf8(source, jobId)}'.with.{DecodeUtf8(source, nameSlice)} must be string", withMark);
             }
             catch
             {
-                AddError(ref diagnostics, $"jobs.'{DecodeUtf8(source, jobId)}'.with.{Encoding.UTF8.GetString(nameUtf8)} must be string", reader.CurrentStart);
+                AddError(ref diagnostics, $"jobs.'{DecodeUtf8(source, jobId)}'.with.{DecodeUtf8(source, nameSlice)} must be string", reader.CurrentStart);
                 reader.SkipCurrentNode();
                 valueNode = default;
             }
@@ -1196,7 +1196,7 @@ public static partial class WorkflowParser
             }
 
             var valueNode = ParseString(ref reader, arena, out var secErr, out var secMark, allowEmpty: false);
-            if (secErr) AddError(ref diagnostics, $"jobs.'{DecodeUtf8(source, jobId)}'.secrets.{Encoding.UTF8.GetString(nameUtf8)} must be string", secMark);
+            if (secErr) AddError(ref diagnostics, $"jobs.'{DecodeUtf8(source, jobId)}'.secrets.{DecodeUtf8(source, nameSlice)} must be string", secMark);
             if (valueNode.HasValue)
             {
                 var valueUtf8 = arena.GetStringValue(valueNode);

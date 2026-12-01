@@ -909,7 +909,7 @@ public static partial class WorkflowParser
                 out var withErr,
                 out var withMark,
                 parseWholeValueIfNoEmbedded: false);
-            if (withErr) AddError(ref diagnostics, $"{stepPrefix} with.{Encoding.UTF8.GetString(keyUtf8)} must be string", withMark);
+            if (withErr) AddError(ref diagnostics, $"{stepPrefix} with.{DecodeUtf8(source, keySlice)} must be string", withMark);
 
             if (!value.HasValue)
             {
