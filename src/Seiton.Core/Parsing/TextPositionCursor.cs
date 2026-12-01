@@ -11,6 +11,14 @@ internal struct TextPositionCursor
     private int _line; // 0-based, so that a default cursor is at the start of the document
     private int _lineStart;
 
+    /// <summary>Starts at a position that <see cref="Locate"/> returned for the same source.</summary>
+    public TextPositionCursor(ReadOnlySpan<byte> source, TextPosition known)
+    {
+        _offset = Math.Min(known.Offset, source.Length);
+        _line = known.Line - 1;
+        _lineStart = _offset - (known.Column - 1);
+    }
+
     public TextPosition Locate(ReadOnlySpan<byte> source, int offset)
     {
         var end = Math.Min(offset, source.Length);

@@ -136,6 +136,62 @@ public sealed partial class ParserTests
             [$"key \"name\" is duplicated in \"env\" section. previously defined at line:{otherKeys + 3},col:3. note that this key is case insensitive"]);
     }
 
+    [Test]
+    [Arguments("\n")]
+    [Arguments("\r\n")]
+    public async Task Parse_DuplicateKeys_ReportThePositionOfTheFirstKey(string lineEnding)
+    {
+        // The first keys are asked for backwards, forwards and again, in mappings on many lines and on one line.
+        var yaml = """
+            # あ
+            on: push
+            jobs:
+              a:
+                runs-on: x
+                env:
+                  First: v
+                  "Quoted": v
+
+                  Third: v
+                  third: w
+                  first: w
+                  quoted: w
+                  FIRST: w
+                steps: [{run: x}]
+              b:
+                runs-on: x
+                env: {Left: v, あ: v, Right: v, right: w, left: w, あ: w}
+                steps: [{run: x}]
+              c:
+                runs-on: x
+                outputs:
+                  あ: あ
+                  Out: v
+                  OUT: w
+                steps: [{run: x}]
+              A:
+                runs-on: x
+            """.ReplaceLineEndings(lineEnding);
+
+        var utf8 = Encoding.UTF8.GetBytes(yaml);
+        string At(string text)
+        {
+            var before = utf8.AsSpan(0, utf8.AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)));
+            return $"line:{before.Count((byte)'\n') + 1},col:{before.Length - before.LastIndexOf((byte)'\n')}";
+        }
+
+        string[] expected =
+        [
+            At("Third: v"), At("First: v"), At("Quoted\": v"), At("First: v"),
+            At("Right: v"), At("Left: v"), At("あ: v"),
+            At("Out: v"),
+            At("a:" + lineEnding),
+        ];
+        var positions = DuplicateMessages(yaml).Select(message => message.Split("previously defined at ")[1].Split('.')[0]);
+
+        await Assert.That(positions).IsEquivalentTo(expected, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
     private static List<string> DuplicateMessages(string yaml)
     {
         using var result = WorkflowParser.Parse(Encoding.UTF8.GetBytes(yaml), "wf.yml");

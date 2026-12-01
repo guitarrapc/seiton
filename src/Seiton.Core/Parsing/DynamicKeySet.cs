@@ -12,6 +12,8 @@ internal ref struct DynamicKeySet(Span<long> initialKeys)
     private Span<long> _keys = initialKeys;
     private Span<int> _buckets;
     private int _count;
+    private TextPositionCursor _cursor;
+    private bool _hasCursor;
 
     /// <summary>
     /// Adds a key. Returns false when the set has an equal key, with the offset of the first one.
@@ -38,6 +40,20 @@ internal ref struct DynamicKeySet(Span<long> initialKeys)
 
         _count++;
         return true;
+    }
+
+    /// <summary>Finds the position of a key that <see cref="TryAdd"/> returned, from the position of its duplicate.</summary>
+    public TextPosition LocatePrevious(ReadOnlySpan<byte> source, int previousOffset, TextPosition duplicate)
+    {
+        // A count from the start of the document for each duplicate makes the time grow with the number of
+        // duplicates times the size of the document.
+        if (!_hasCursor)
+        {
+            _cursor = new TextPositionCursor(source, duplicate);
+            _hasCursor = true;
+        }
+
+        return _cursor.Locate(source, previousOffset);
     }
 
     private readonly bool TryFind(ReadOnlySpan<byte> source, ReadOnlySpan<byte> keyUtf8, out int offset)

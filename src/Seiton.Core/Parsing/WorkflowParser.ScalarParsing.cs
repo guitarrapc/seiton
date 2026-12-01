@@ -467,8 +467,8 @@ public static partial class WorkflowParser
         {
             var keyText = Encoding.UTF8.GetString(keyUtf8);
             var sectionName = ExtractSectionDisplayName(mappingName.ToString());
-            var (prevLine, prevCol) = ComputeLineColumn(source, prevOffset);
-            AddError(ref diagnostics, $"key \"{keyText}\" is duplicated in \"{sectionName}\" section. previously defined at line:{prevLine},col:{prevCol}. note that this key is case insensitive", keyMark);
+            var prev = keySet.LocatePrevious(source, prevOffset, keyMark);
+            AddError(ref diagnostics, $"key \"{keyText}\" is duplicated in \"{sectionName}\" section. previously defined at line:{prev.Line},col:{prev.Col}. note that this key is case insensitive", keyMark);
             return false;
         }
 

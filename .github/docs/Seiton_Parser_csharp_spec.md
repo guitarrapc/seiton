@@ -302,9 +302,21 @@ Parse time before and after the table (best of 3 runs or more, 2026-12-01):
 | 8,000 jobs | 61 ms | 16 ms |
 | 2,000 jobs, 64 `env` keys in each | 80 ms | 76 ms |
 | 2,000 jobs, 130 `env` keys in each | 177 ms | 136 ms |
-| 8,000 `env` keys, each of them twice | 177 ms | 75 ms |
 
-The table costs an allocation for a mapping with more than 64 keys: 2,296 B instead of 1,248 B for 65 keys. None of 1,818 real files has such a mapping. The last row of the table still grows with the square, because each duplicate counts the line of the first key from the start of the document. This is only on the error path.
+The table costs an allocation for a mapping with more than 64 keys: 2,296 B instead of 1,248 B for 65 keys. None of 1,818 real files has such a mapping.
+
+The diagnostic of a duplicate shows the line and column of the first key. `DynamicKeySet` has a `TextPositionCursor` of its own for them. It starts at the first duplicate, because the first key is in the same mapping, and the start of the document can be far away. The cursor of the reader is not used: it would go back to the first key and forward again for each duplicate. Parse time when each position was counted from the start of the document, and with the cursor (PGO off, fastest of 4 process runs or more, 2026-12-01 and 2026-12-02):
+
+| Document | Before | After |
+|---|---|---|
+| 16,000 `env` keys, then all of them again | 573 ms | 17 ms |
+| The same, the second time in reverse order | 578 ms | 18 ms |
+| The same, the second time in random order | 575 ms | 24 ms |
+| The same on one line, the second time in random order | 517 ms | 25 ms |
+| 4,000 jobs, one duplicate in each | 286 ms | 17 ms |
+| 2,000 jobs, one duplicate in each, 100 keys after its first key | 1,227 ms | 167 ms |
+
+A document with 16,000 keys and no duplicate took 7.9 ms before and after. `Allocated` is unchanged. A random order still reads a part of the mapping for each duplicate. A table of line starts would avoid that, but it allocates, and C# does not let the reader be passed to `TryRegisterDynamicKey` together with a `DynamicKeySet` that holds stack memory.
 
 The search alone, measured against the commit before it, on one machine with a 10.2 KB workflow, in 8 alternating process runs (2026-12-01): parse, fastest run 553 us before and 528 us after, median 557 us before and 539 us after (-3%). Parse and lint: fastest run 652 us before and 620 us after, median 656 us before and 628 us after (-4%). The runs after the change show two speeds, about 530 us and 585 us for parse. `Allocated` is unchanged: 248 B, 848 B, and 2608 B for `WorkflowParser.Parse`, and the six `CoreLintBenchmark` values.
 

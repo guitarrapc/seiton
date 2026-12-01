@@ -47,6 +47,28 @@ public sealed class TextPositionCursorTests
     }
 
     [Test]
+    [MethodDataSource(nameof(Documents))]
+    public async Task Locate_FromAnyKnownPosition_EqualsCountFromStart(string document)
+    {
+        var source = Encoding.UTF8.GetBytes(document);
+        var wrong = new List<string>();
+        for (var known = 0; known <= source.Length + 2; known++)
+        {
+            for (var offset = 0; offset <= source.Length + 2; offset++)
+            {
+                var cursor = new TextPositionCursor(source, CountFromStart(source, known));
+                var actual = cursor.Locate(source, offset);
+                if (actual != CountFromStart(source, offset))
+                {
+                    wrong.Add($"{known} -> {offset}: {actual}");
+                }
+            }
+        }
+
+        await Assert.That(wrong).IsEmpty();
+    }
+
+    [Test]
     public async Task Locate_OffsetsInRandomOrder_EqualsCountFromStart()
     {
         var random = new Random(20261201);
