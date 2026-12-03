@@ -65,6 +65,7 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
         if (!FixFormatting.TryInferIndentation(
                 utf8Yaml,
                 lineStarts,
+                Config.GetIndentationUnit(),
                 firstChildLine,
                 parentLineNumber: jobLine,
                 scopeStartLine: scopeStartLine,

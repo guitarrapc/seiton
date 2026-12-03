@@ -288,7 +288,7 @@ The current default rule scope in C# is:
 | `deprecated-permissions` | Retired-scope notes come from `PermissionScopes.GetDeprecationNote` (generated from `data/sources/permissions/github/permissions.json`); lookup is UTF-8 span based so active scopes materialize no strings. |
 | `popular-action-inputs` | Catalog-driven via `PopularActions` generated code. Edit-distance uses `EditDistance` helper. |
 | `outdated-action-runner` | Reads `GetRunsUsing()` from `PopularActions` generated catalog. |
-| `unpinned-uses` | Local action existence checks use `ActionRefHelpers.ResolveLocalReferenceBaseDirectory` / `NormalizeFullPath`; on GitHub.com valid `$/` resolves from the repository root and is excluded from remote pinning checks. Invalid containment and configured-GHES cases receive explicit diagnostics. `LintConfig.GetWorkflowLock()` resolves lockfile state on demand from a fully qualified `FilePath`, also for in-memory YAML. Set `LintConfig.ReadWorkflowLockfile` to `false` to lint without the lockfile. Local action checks still use the path. `ActionsLockfileStore` keeps one parsed lockfile per repository root per `LintEngine` and reads it again when its size or last write time changes. For a repository with a lockfile it also keeps the file names of `.github/workflows` until the directory changes. Read errors are not kept. After lockfile resolution, matching a covered ref requires no allocation. |
+| `unpinned-uses` | Local action existence checks use `ActionRefHelpers.ResolveLocalReferenceBaseDirectory` / `NormalizeFullPath`; on GitHub.com valid `$/` resolves from the repository root and is excluded from remote pinning checks. Invalid containment and configured-GHES cases receive explicit diagnostics. `LintConfig.GetWorkflowLock()` resolves lockfile state on demand from a fully qualified `FilePath`, also for in-memory YAML. Set `LintConfig.ReadWorkflowLockfile` to `false` to lint without the lockfile. Local action checks still use the path. `ActionsLockfileStore` keeps one parsed lockfile per repository root per `LintEngine` and reads it again when its size or last write time changes. For a repository with a lockfile it also keeps the file names of `.github/workflows`, and lists them again when the last write time of the directory changes. Whether that directory is missing or has exactly this spelling on disk is checked once per repository root for each `LintEngine`, so a later rename is not seen. Read errors are not kept. After lockfile resolution, matching a covered ref requires no allocation. A step `uses:` is classified by `StringRef.UnescapedValue`. The uses-ref of a pin fix is the source text, which `PinFixFormatter` finds in the document. |
 | `unpinned-image` | — |
 | `dangerous-triggers` | — |
 | `job-permissions-required` | Auto-fix uses `supplemental-required-permissions.json`. |
@@ -302,8 +302,9 @@ The current default rule scope in C# is:
 | `credentials` | — |
 | `template-injection` | — |
 | `unsound-contains` | — |
+| `fake-ternary` | Visits the operands of a chain of `\|\|` in order and checks each `cond && a` with the operand after it as `b`. `a` is the last operand of the chain of `&&`. Before 2026-12-02 the rule looked for a `\|\|` node with a `&&` node as its left operand, so it found the idiom only in the first operand of a chain (`a \|\| c && 'x' \|\| 'y'` was not reported), and a long chain gave results that depended on its grouping. A `&&` or `\|\|` of booleans counts as a boolean `a` or `b`. The type inference takes `&&` and `\|\|` as any type, so before 2026-12-04 a condition such as `e == 'push' && r == 'main' \|\| e == 'dispatch' && i == 'true'` was reported, against the rule's own contract. |
 | `bot-conditions` | Uses `BotActors` generated dataset. `!=` exclusion checks are gated by `strict-detection` rule config (default `false`). |
-| `expr-undefined-var` | `CheckTemplateType`/`CheckTemplateTypeWithOverrides` for `${{ }}` type checks. `CheckEnvMappingType` for `env: ${{ expr }}`. `ValidateIndexAccess`/`ValidateIndexAccessWithOverrides` for index type checks. Uses `LocalActionOutputResolver` and `LocalReusableWorkflowOutputResolver`. |
+| `expr-undefined-var` | The line and column of each `${{ }}` of a value are counted from the one before (`ExpressionLocator`), not from the start of the value, which took 0.1 to 0.2 s for a 160 KB value. `CheckTemplateType`/`CheckTemplateTypeWithOverrides` for `${{ }}` type checks. `CheckEnvMappingType` for `env: ${{ expr }}`. `ValidateIndexAccess`/`ValidateIndexAccessWithOverrides` for index type checks. Uses `LocalActionOutputResolver` and `LocalReusableWorkflowOutputResolver`. |
 | `run-env-context-direct-use` | `RunEnvContextDirectUseRule`: simple `${{ env.* }}` is fixable to shell variable form. Diagnostics are suppressed in no-expand contexts by default (single-quoted shell strings and single-quoted heredocs). `rules.run-env-context-direct-use.strict: true` re-enables shell single-quoted diagnostics; no-expand heredoc suppression remains. Shared diagnostic/fix matrix: `Seiton_Linter_spec.md` §5.8.13. |
 | `run-secrets-context-direct-use` | `RunSecretsContextDirectUseRule`: keeps diagnostics in shell single-quoted no-expand contexts and emits shell no-expand specific manual-refactor guidance when fix is unavailable. Shared diagnostic/fix matrix: `Seiton_Linter_spec.md` §5.8.13. |
 | `run-inputs-context-direct-use` | Suppresses diagnostics in no-expand contexts by default (single-quoted shell strings and single-quoted heredocs). `rules.run-inputs-context-direct-use.strict: true` re-enables shell single-quoted diagnostics without auto-fix; no-expand heredoc suppression remains. Shared diagnostic/fix matrix: `Seiton_Linter_spec.md` §5.8.13. |
@@ -498,8 +499,12 @@ C# fix-engine implementation must enforce the following preservation policies:
 - Indentation: infer from sibling keys in same mapping scope; fallback to parent + one YAML level.
 - Line endings: preserve dominant file style (`LF`/`CRLF`) and use it for inserted lines.
 - A document can have a fix for each step, so a fix must not scan the document. Line positions come from `LintConfig.GetLineStarts()`, and `LintConfig` keeps the dominant line ending and the indentation unit for the run.
+- Quote style: preserve existing quote form for scalar-to-scalar replacement when valid.
+- YAML context safety: keep node kind unless rule contract explicitly defines a kind transition.
+- Whitespace stability: avoid churn outside edit ranges and never introduce trailing spaces.
+- Fallback: when style-safe edit synthesis is ambiguous, do not emit fix.
 
-Time of one `LintEngine.Check` with fixes, before and after these values were kept for the run (best run, 2026-12-01). Without fixes, the first three documents took about 1.6, 6.2 and 1.9 ms both before and after. The last two took 17.7 and 22.4 ms before, and 1.6 and 2.0 ms after, because their diagnostics need the heredocs too:
+Time of one `LintEngine.Check` with fixes, before and after the values of the document were kept in `LintConfig` for the run (best run, 2026-12-01). Without fixes, the first three documents took about 1.6, 6.2 and 1.9 ms both before and after. The last two took 17.7 and 22.4 ms before, and 1.6 and 2.0 ms after, because their diagnostics need the heredocs too:
 
 | Document | Fixes | Before | After |
 |---|---|---|---|
@@ -508,10 +513,6 @@ Time of one `LintEngine.Check` with fixes, before and after these values were ke
 | 480 steps with `github.event.issue.title` in `run` (51 KB) | 560 | 60 ms | 2.1 ms |
 | 480 steps with `inputs` in `run` (45 KB) | 560 | 58 ms | 1.8 ms |
 | 480 steps with `env` in `run` (55 KB) | 560 | 30 ms | 2.1 ms |
-- Quote style: preserve existing quote form for scalar-to-scalar replacement when valid.
-- YAML context safety: keep node kind unless rule contract explicitly defines a kind transition.
-- Whitespace stability: avoid churn outside edit ranges and never introduce trailing spaces.
-- Fallback: when style-safe edit synthesis is ambiguous, do not emit fix.
 
 C# implementation note:
 

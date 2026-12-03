@@ -1580,6 +1580,8 @@ The comment must not become part of the value, and it must not hide the rest of 
 
 If the ref is already a 40-hex SHA, it is considered already pinned; no fix is generated.
 
+A quoted step value with escapes or line breaks is reported by its YAML value. The fix still edits the source text, and the SHA is resolved from the owner, repository, and ref written there. It is offered only when they are the owner, repository, and ref of the value, as in `"actions/cache/p\x61th@v4"`, and the escape in the path stays. Otherwise the diagnostic gets no fix, and its message does not say that it is fixable.
+
 **Edit anchor resolution:** Pin fixes replace the full `uses:` reference string (for example `actions/checkout@v6`), but the diagnostic `TextRange` may cover only the `@ref` suffix. When the same reference string appears multiple times in one file, edit offset resolution must use the diagnostic anchor (the `@ref` range start) to select the occurrence whose byte span contains that anchor—not the file's first textual match.
 
 #### 12.5.2 OCI Digest Fix Format

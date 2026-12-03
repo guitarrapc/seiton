@@ -136,6 +136,26 @@ public sealed partial class ParserTests
             [$"key \"name\" is duplicated in \"env\" section. previously defined at line:{otherKeys + 3},col:3. note that this key is case insensitive"]);
     }
 
+    // The first key has escapes, so its source text is not its value. The plain key with that source text is another value.
+    [Test]
+    [Arguments(0)]
+    [Arguments(64)]
+    [Arguments(200)]
+    public async Task Parse_EnvKeyAfterKeyWithEscape_IsComparedWithItsValue(int otherKeys)
+    {
+        var sb = new StringBuilder();
+        sb.Append("on: push\nenv:\n");
+        for (var i = 0; i < otherKeys; i++)
+        {
+            sb.Append("  VAR_").Append(i).Append(": v\n");
+        }
+
+        sb.Append("  \"n\\x61me\": 1\n  n\\x61me: 2\n  NAME: 3\njobs: {}\n");
+
+        await Assert.That(DuplicateMessages(sb.ToString())).IsEquivalentTo(
+            [$"key \"NAME\" is duplicated in \"env\" section. previously defined at line:{otherKeys + 3},col:4. note that this key is case insensitive"]);
+    }
+
     [Test]
     [Arguments("\n")]
     [Arguments("\r\n")]
@@ -190,6 +210,17 @@ public sealed partial class ParserTests
         var positions = DuplicateMessages(yaml).Select(message => message.Split("previously defined at ")[1].Split('.')[0]);
 
         await Assert.That(positions).IsEquivalentTo(expected, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    // The plain key and the quoted key have the same text in the source and different values, so both are kept. The
+    // duplicate comes after the 64th key, when the keys are in the hash table.
+    [Test]
+    public async Task Parse_DuplicateOfTheFirstOfTwoKeysWithTheSameText_AfterTheTableGrows_ShowsTheFirst()
+    {
+        var filler = string.Concat(Enumerable.Range(0, 70).Select(i => $"  F{i}: v\n"));
+        var yaml = $"on: push\nenv:\n  a\\x62: v\n  \"a\\x62\": v\n{filler}  a\\x62: v\njobs: {{d: {{runs-on: x, steps: [{{run: x}}]}}}}\n";
+
+        await Assert.That(DuplicateMessages(yaml)).IsEquivalentTo(["key \"a\\x62\" is duplicated in \"env\" section. previously defined at line:3,col:3. note that this key is case insensitive"]);
     }
 
     private static List<string> DuplicateMessages(string yaml)

@@ -669,7 +669,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
             return;
         }
 
-        var nodeRange = node.Range;
+        var locator = new ExpressionLocator(node.Range);
         var searchStart = 0;
         while (TryFindEmbeddedExpression(value, searchStart, out var bodyStart, out var bodyLength, out var nextSearchStart))
         {
@@ -680,7 +680,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
                 continue;
             }
 
-            var exprLocation = ComputeExpressionLocation(nodeRange, node.Value, node.SourceIndexOf(bodyStart - 3));
+            var exprLocation = locator.Locate(node.Value, node.SourceIndexOf(bodyStart - 3));
             ValidateExpression(expression, context, exprLocation, report, target);
 
             // Template type check: object/array/null interpolated in ${{ }} outside if conditions
@@ -706,7 +706,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
         var value = node.UnescapedValue;
         if (value.Length == 0) return;
 
-        var nodeRange = node.Range;
+        var locator = new ExpressionLocator(node.Range);
         var searchStart = 0;
         while (TryFindEmbeddedExpression(value, searchStart, out var bodyStart, out var bodyLength, out var nextSearchStart))
         {
@@ -714,7 +714,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
             var expression = TrimAsciiWhiteSpace(value.Slice(bodyStart, bodyLength));
             if (expression.Length == 0) continue;
 
-            var exprLocation = ComputeExpressionLocation(nodeRange, node.Value, node.SourceIndexOf(bodyStart - 3));
+            var exprLocation = locator.Locate(node.Value, node.SourceIndexOf(bodyStart - 3));
             ValidateExpression(expression, context, exprLocation, report, target);
         }
     }
@@ -781,7 +781,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
             return;
         }
 
-        var nodeRange = node.Range;
+        var locator = new ExpressionLocator(node.Range);
         var searchStart = 0;
         while (TryFindEmbeddedExpression(value, searchStart, out var bodyStart, out var bodyLength, out var nextSearchStart))
         {
@@ -798,7 +798,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
                 continue;
             }
 
-            var location = ComputeExpressionLocation(nodeRange, node.Value, node.SourceIndexOf(bodyStart - 3));
+            var location = locator.Locate(node.Value, node.SourceIndexOf(bodyStart - 3));
 
             // Context availability check
             VisitExpressionNode(
@@ -1098,33 +1098,43 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
     /// <summary>
     /// Computes a per-expression <see cref="TextRange"/> from the YAML node range and the byte offset
     /// of the <c>$</c> character within the string value. For single-line strings this is a simple
-    /// column addition; for multi-line strings newlines in the prefix are counted.
+    /// column addition; for multi-line strings newlines in the prefix are counted. The count continues
+    /// from the last expression of the value, because a count from its start for each expression takes
+    /// time for the square of the length.
     /// </summary>
-    private static TextRange ComputeExpressionLocation(TextRange nodeRange, ReadOnlySpan<byte> value, int dollarOffset)
+    private struct ExpressionLocator(TextRange nodeRange)
     {
-        var line = nodeRange.StartLine;
-        var col = nodeRange.StartColumn;
+        private int _offset;
+        private int _line = nodeRange.StartLine;
+        private int _col = nodeRange.StartColumn;
 
-        for (var i = 0; i < dollarOffset && i < value.Length; i++)
+        public TextRange Locate(ReadOnlySpan<byte> value, int dollarOffset)
         {
-            if (value[i] == (byte)'\n')
+            // The expressions of a value are found from its start to its end.
+            System.Diagnostics.Debug.Assert(dollarOffset >= _offset);
+            var i = _offset;
+            for (; i < dollarOffset && i < value.Length; i++)
             {
-                line++;
-                col = 1;
+                if (value[i] == (byte)'\n')
+                {
+                    _line++;
+                    _col = 1;
+                }
+                else
+                {
+                    _col++;
+                }
             }
-            else
-            {
-                col++;
-            }
-        }
 
-        return new TextRange(
-            nodeRange.Start + dollarOffset,
-            0,
-            line,
-            col,
-            line,
-            col);
+            _offset = i;
+            return new TextRange(
+                nodeRange.Start + dollarOffset,
+                0,
+                _line,
+                _col,
+                _line,
+                _col);
+        }
     }
 
     private void CheckStrategy(StrategyRef strategy, JobRef job)

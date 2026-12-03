@@ -18,9 +18,6 @@ public interface IYamlStreamReader
     /// <summary>Skips the current node and all of its children.</summary>
     public void SkipCurrentNode();
 
-    /// <summary>Reads and discards events until a matching <paramref name="kind"/> end event is consumed.</summary>
-    public void SkipAfter(YamlEventKind kind);
-
     /// <summary>Returns the current scalar value as a UTF-8 byte span. Valid only when <see cref="CurrentKind"/> is <see cref="YamlEventKind.Scalar"/>, and only until the reader moves, because its buffer is used again.</summary>
     public ReadOnlySpan<byte> GetScalarUtf8();
 

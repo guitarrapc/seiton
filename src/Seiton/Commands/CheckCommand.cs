@@ -816,8 +816,8 @@ internal static class CheckCommand
     }
 
     /// <summary>
-    /// Names the lockfile commands for each repository with remaining action refs. Workflows that pinning can also
-    /// fix get a line of their own, and none when pinning was chosen.
+    /// Names the lockfile commands for each repository with remaining action refs. Workflows with a ref that only the
+    /// lockfile can fix are named on the first line. The others get an <c>or</c> line, and none when pinning was chosen.
     /// </summary>
     internal static void WriteLockfileHint(TextWriter writer, List<Diagnostic> diagnostics, bool enablePinNetwork)
     {
@@ -860,6 +860,8 @@ internal static class CheckCommand
         const string Install = "install: gh extension install github/gh-actions-lock";
         foreach (var (root, (lockOnly, pinOrLock)) in repositories)
         {
+            // A workflow with a ref that pinning cannot fix is named on the first line, whose command also locks its other refs.
+            pinOrLock.RemoveAll(lockOnly.Contains);
             if (lockOnly.Count > 0)
             {
                 writer.WriteLine($"hint: run '{LockfileCommand.Build(lockOnly)}' from the repository root '{root}' to lock actions in {LockfileCommand.LockfilePath} ({Install})");

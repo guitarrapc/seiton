@@ -133,7 +133,14 @@ public static partial class WorkflowParser
                 {
                     // Check for anchors and recursive aliases after parsing while the adapter is still alive
                     var recursiveBuf = threadstaticRecursiveAliasBuf ??= new (string, TextPosition, TextPosition)[32];
-                    var recursiveAliases = parseReader.GetRecursiveAliases(recursiveBuf);
+                    var recursiveCount = parseReader.GetRecursiveAliases(recursiveBuf);
+                    if (recursiveCount > recursiveBuf.Length)
+                    {
+                        recursiveBuf = threadstaticRecursiveAliasBuf = new (string, TextPosition, TextPosition)[recursiveCount];
+                        parseReader.GetRecursiveAliases(recursiveBuf);
+                    }
+
+                    var recursiveAliases = recursiveBuf.AsSpan(0, recursiveCount);
 
                     if (parseMode == ParseMode.ActionMetadata)
                     {
@@ -149,7 +156,14 @@ public static partial class WorkflowParser
                     else
                     {
                         var unusedBuf = threadstaticUnusedAnchorBuf ??= new (string, TextPosition)[32];
-                        var unusedAnchors = parseReader.GetUnusedAnchors(unusedBuf);
+                        var unusedCount = parseReader.GetUnusedAnchors(unusedBuf);
+                        if (unusedCount > unusedBuf.Length)
+                        {
+                            unusedBuf = threadstaticUnusedAnchorBuf = new (string, TextPosition)[unusedCount];
+                            parseReader.GetUnusedAnchors(unusedBuf);
+                        }
+
+                        var unusedAnchors = unusedBuf.AsSpan(0, unusedCount);
                         for (var i = 0; i < unusedAnchors.Length; i++)
                         {
                             var (name, pos) = unusedAnchors[i];

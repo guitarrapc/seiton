@@ -954,6 +954,8 @@ jobs:
 
 Warns when `cond && a || b` fake ternary idioms are used in expression-bearing fields. This pattern has different semantics from a true ternary when `a` is falsy.
 
+The idiom is found at any operand of a chain of `||`: `inputs.a || inputs.c && 'x' || 'y'` is reported like `inputs.c && 'x' || 'y'`. Nothing is reported when `a` and `b` are both booleans, such as comparisons, `!x`, `success()`, `github.ref_protected`, and `&&` or `||` of booleans. An input of type `boolean` is not seen as a boolean, so `cond && true || inputs.deploy` is still reported.
+
 **Why:** Fake ternary patterns are easy to misread and produce incorrect branches when the middle value can be falsy.
 
 **Example trigger:**
@@ -2902,6 +2904,7 @@ gh actions-lock .github/workflows/ci.yml   # one workflow
 - Network remediation requires connectivity/API quota and is more reliable with `GITHUB_TOKEN` set. Verify that resolved SHAs match the intended release line and policy before merge.
 - When the same unpinned action appears in multiple steps or jobs, `--fix --enable-pin-network` pins each occurrence independently.
 - The version comment is left out where it would break the YAML or become part of the value, such as in `{uses: actions/checkout@v6}` on one line or in a block scalar (`uses: >-`).
+- A quoted step `uses:` with an escape or a line break in its owner, repository, `@`, or ref, such as `"actions/cache@v\x34"`, is reported as its YAML value (`actions/cache@v4`) and is not pinned. Write the reference on one line without escapes to pin it.
 - If fix edits from different rules overlap, Seiton applies non-conflicting fixes first and retries remaining fixes on the updated file. If a fix still cannot be applied, the command reports conflicting `rule-id` values and stops on that file.
 - `gh actions-lock` can also rewrite `uses:` refs, for example `v4` to a full version tag. Review its changes to workflow files.
 - Keep exceptions explicit via `ignore-actions` so mutable-ref usage remains auditable.
