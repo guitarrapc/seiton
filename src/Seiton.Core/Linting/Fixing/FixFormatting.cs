@@ -120,10 +120,14 @@ public static class FixFormatting
         return count == 0 ? string.Empty : new string(line[..count]);
     }
 
-    /// <summary>Returns the leading whitespace of the specified 1-based <paramref name="lineNumber"/> from UTF-8 bytes and their line starts.</summary>
+    /// <summary>
+    /// Returns the leading whitespace of the specified 1-based <paramref name="lineNumber"/> from UTF-8 bytes and their
+    /// line starts, which come from <c>LintConfig.GetLineStarts()</c> for the same bytes.
+    /// </summary>
     public static string GetLineIndentation(byte[] utf8Yaml, int[] lineStarts, int lineNumber)
     {
         ArgumentNullException.ThrowIfNull(utf8Yaml);
+        ArgumentNullException.ThrowIfNull(lineStarts);
         ArgumentOutOfRangeException.ThrowIfLessThan(lineNumber, 1);
 
         var line = GetByteLine(utf8Yaml, lineStarts, lineNumber);
@@ -402,10 +406,15 @@ public static class FixFormatting
         return true;
     }
 
-    /// <summary>Tries to infer indentation within a scope from UTF-8 bytes and their line starts, returning <c>false</c> if mixed indentation is detected.</summary>
+    /// <summary>
+    /// Tries to infer indentation within a scope from UTF-8 bytes and their line starts, returning <c>false</c> if mixed
+    /// indentation is detected. The line starts and <paramref name="indentationUnit"/> come from
+    /// <c>LintConfig.GetLineStarts()</c> and <see cref="InferIndentationUnit(byte[])"/> for the same bytes.
+    /// </summary>
     public static bool TryInferIndentation(
         byte[] utf8Yaml,
         int[] lineStarts,
+        string indentationUnit,
         int? siblingLineNumber,
         int parentLineNumber,
         int scopeStartLine,
@@ -413,6 +422,8 @@ public static class FixFormatting
         out string indentation)
     {
         ArgumentNullException.ThrowIfNull(utf8Yaml);
+        ArgumentNullException.ThrowIfNull(lineStarts);
+        ArgumentNullException.ThrowIfNull(indentationUnit);
         ArgumentOutOfRangeException.ThrowIfLessThan(parentLineNumber, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(scopeStartLine, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(scopeEndLine, scopeStartLine);
@@ -435,7 +446,6 @@ public static class FixFormatting
             }
         }
 
-        var indentationUnit = InferIndentationUnit(utf8Yaml);
         if (IsSpaceOnlyIndentation(parentIndentation) && indentationUnit == "\t")
         {
             indentation = string.Empty;

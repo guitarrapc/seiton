@@ -175,11 +175,7 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
 
         var actionExec = step.Exec.AsAction();
         var usesRef = actionExec.Uses;
-        // The lockfile stores the YAML value. Keep source spelling for existing pin edits.
-        var workflowLock = usesRef.HasEscapes ? Config.GetWorkflowLock(_isWorkflow) : default;
-        var isLockedValue = IsManagedByLockfile(workflowLock)
-            && (workflowLock.Status != WorkflowLockStatus.ActionMetadata || workflowLock.Covers(usesRef.UnescapedValue));
-        var uses = isLockedValue ? usesRef.UnescapedValue : usesRef.Value;
+        var uses = usesRef.UnescapedValue;
         if (uses.Length == 0)
         {
             // Empty uses value: the parser already reported an error for this step.
@@ -195,7 +191,7 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
             else if (uses[^1] == (byte)':')
             {
                 // Tag portion is empty: "docker://image:" → flag it
-                var imageDisplay = actionExec.Uses.Decode();
+                var imageDisplay = Encoding.UTF8.GetString(uses);
                 // Remove trailing colon for display (matches actionlint format)
                 if (imageDisplay.EndsWith(':'))
                 {
@@ -222,8 +218,7 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
 
             if (uses.IndexOf((byte)'@') >= 0)
             {
-                var localRefLocation = BuildRefLocation(usesRef.Slice, usesRef.Value, Config.Utf8Yaml, usesLocation);
-                AddStepWarning(step, "local action uses must not contain '@ref'", localRefLocation);
+                AddStepWarning(step, "local action uses must not contain '@ref'", BuildRefLocation(usesRef, uses, usesLocation));
                 return;
             }
 
@@ -233,7 +228,7 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
 
         if (!TryParseRemoteUses(uses, out var parsedStep))
         {
-            var invalidUsesText = actionExec.Uses.Decode();
+            var invalidUsesText = Encoding.UTF8.GetString(uses);
             AddStepError(
                 step,
                 $"'{invalidUsesText}' has invalid reference format; expected owner/repo[/path]@ref",
@@ -250,32 +245,39 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         {
             if (Config.Verbose)
             {
-                var ignoredUsesText = actionExec.Uses.Decode();
+                var ignoredUsesText = Encoding.UTF8.GetString(uses);
                 AddStepInfo(step, $"ignored '{ignoredUsesText}' (matched ignore-actions pattern)", usesLocation);
             }
 
             return;
         }
 
-        workflowLock = Config.GetWorkflowLock(_isWorkflow);
+        var workflowLock = Config.GetWorkflowLock(_isWorkflow);
         if (IsManagedByLockfile(workflowLock) && TryCheckLockedStep(step, actionExec.Uses, uses, parsedStep, workflowLock, usesLocation))
         {
             return;
         }
 
-        var usesSlice = actionExec.Uses.Slice;
-        var message = GetUnpinnedStepMessage(usesSlice, out var decodedUsesText);
+        var message = GetUnpinnedStepMessage(usesRef, uses, parsedStep, out var sourceText);
         var help = BuildOwnerHintOnce(parsedStep.ActionPath);
-        var usesRefLocation = BuildRefLocation(usesSlice, uses, Config.Utf8Yaml, usesLocation);
-        if (workflowLock.Status is not (WorkflowLockStatus.NoLockfile or WorkflowLockStatus.NotOnboarded) || !WorkflowLock.CanCover(usesRef.UnescapedValue))
+        var usesRefLocation = BuildRefLocation(usesRef, uses, usesLocation);
+        if (workflowLock.Status is not (WorkflowLockStatus.NoLockfile or WorkflowLockStatus.NotOnboarded) || !WorkflowLock.CanCover(uses))
         {
-            AddStepWarning(step, message, usesRefLocation, PinDiagnosticMetadata.ForUsesRef(decodedUsesText), help);
+            if (sourceText is not null)
+            {
+                AddStepWarning(step, message, usesRefLocation, PinDiagnosticMetadata.ForUsesRef(sourceText), help);
+            }
+            else
+            {
+                AddStepWarning(step, message, usesRefLocation, help);
+            }
+
             return;
         }
 
         // Without a lockfile the command locks every workflow, so it names none.
         var lockTarget = workflowLock.Status == WorkflowLockStatus.NotOnboarded ? workflowLock.WorkflowPath! : string.Empty;
-        var metadata = PinDiagnosticMetadata.ForUsesRefAndLockfile(decodedUsesText, lockTarget);
+        var metadata = sourceText is not null ? PinDiagnosticMetadata.ForUsesRefAndLockfile(sourceText, lockTarget) : PinDiagnosticMetadata.ForLockfile(lockTarget);
         if (_lockfileHelpEmitted)
         {
             AddStepWarning(step, message, usesRefLocation, metadata, help);
@@ -321,7 +323,7 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         }
 
         // The help is on every report, because suppression can remove any of them.
-        var message = GetLockedStepMessage(uses.Slice, usesValue, workflowLock.Status);
+        var message = GetLockedStepMessage(uses, usesValue, workflowLock.Status);
         var location = BuildRefLocation(uses.Slice, uses.SourceIndexOf(parsed.ActionPath.Length), Config.Utf8Yaml!, usesLocation);
         if (workflowLock.Status == WorkflowLockStatus.Onboarded && !WorkflowLock.CanCover(usesValue))
         {
@@ -359,9 +361,12 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         _ => "From the repository root, run 'gh actions-lock --verify' to check it",
     };
 
-    private string GetLockedStepMessage(Utf8Slice usesSlice, ReadOnlySpan<byte> usesValue, WorkflowLockStatus status)
+    private string GetLockedStepMessage(StringRef uses, ReadOnlySpan<byte> usesValue, WorkflowLockStatus status)
     {
-        if (_lastLockedStepMessage is not null
+        // A value with escapes is not kept, because another scalar with the same source text can be another value.
+        var usesSlice = uses.Slice;
+        if (!uses.HasEscapes
+            && _lastLockedStepMessage is not null
             && usesSlice.Length == _lastLockedStepUsesSlice.Length
             && usesSlice.AsSpan(Config.Utf8Yaml!).SequenceEqual(_lastLockedStepUsesSlice.AsSpan(Config.Utf8Yaml!)))
         {
@@ -377,9 +382,14 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
             WorkflowLockStatus.Unusable => $" and {ActionsLockfile.RelativePath} cannot be used",
             _ => $" but is recorded in {ActionsLockfile.RelativePath}",
         };
-        _lastLockedStepUsesSlice = usesSlice;
-        _lastLockedStepMessage = $"'{usesText}' is not pinned to a full-length commit SHA{lockState}{urlSuffix}";
-        return _lastLockedStepMessage;
+        var message = $"'{usesText}' is not pinned to a full-length commit SHA{lockState}{urlSuffix}";
+        if (!uses.HasEscapes)
+        {
+            _lastLockedStepUsesSlice = usesSlice;
+            _lastLockedStepMessage = message;
+        }
+
+        return message;
     }
 
     /// <summary>
@@ -417,13 +427,36 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         return $"to ignore this owner, add to .github/seiton.yaml: rules: {{ unpinned-uses: {{ ignore-actions: [{{ owner: \"{owner}/*\" }}] }} }}";
     }
 
-    private string GetUnpinnedStepMessage(Utf8Slice usesSlice, out string decodedUsesText)
+    private static bool HasSameOwnerRepoAndRef(ReadOnlySpan<byte> source, ParsedActionRef value)
+        => TryParseRemoteUses(source, out var parsed)
+            && parsed.Ref.SequenceEqual(value.Ref)
+            && TryParseOwnerRepoSegments(parsed.ActionPath, out var owner, out var repo)
+            && TryParseOwnerRepoSegments(value.ActionPath, out var valueOwner, out var valueRepo)
+            && owner.SequenceEqual(valueOwner)
+            && repo.SequenceEqual(valueRepo);
+
+    /// <summary>
+    /// Returns the message, which names the YAML value, and in <paramref name="sourceText"/> the source text that a pin fix
+    /// edits, or null when the value has no pin fix.
+    /// </summary>
+    private string GetUnpinnedStepMessage(StringRef usesRef, ReadOnlySpan<byte> uses, ParsedActionRef parsed, out string? sourceText)
     {
+        // A message is kept for equal source text. A value with escapes is not kept, because another scalar with the same
+        // source text can be another value.
+        if (usesRef.HasEscapes)
+        {
+            // A pin fix edits the source text and resolves the owner, repository and ref written there. They must be the
+            // owner, repository and ref of the value.
+            sourceText = HasSameOwnerRepoAndRef(usesRef.Value, parsed) ? Decode(usesRef.Slice) : null;
+            return FormatUnpinnedStepMessage(Encoding.UTF8.GetString(uses), isPinnable: sourceText is not null);
+        }
+
+        var usesSlice = usesRef.Slice;
         if (_lastUnpinnedStepMessage is not null
             && usesSlice.Offset == _lastUnpinnedStepUsesSlice.Offset
             && usesSlice.Length == _lastUnpinnedStepUsesSlice.Length)
         {
-            decodedUsesText = _lastDecodedUsesText!;
+            sourceText = _lastDecodedUsesText!;
             return _lastUnpinnedStepMessage;
         }
 
@@ -434,19 +467,36 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
             && usesSlice.AsSpan(Config.Utf8Yaml).SequenceEqual(_lastUnpinnedStepUsesSlice.AsSpan(Config.Utf8Yaml)))
         {
             _lastUnpinnedStepUsesSlice = usesSlice;
-            decodedUsesText = _lastDecodedUsesText!;
+            sourceText = _lastDecodedUsesText!;
             return _lastUnpinnedStepMessage;
         }
 
-        var usesText = Decode(usesSlice);
-        var url = ActionRefHelpers.BuildGitHubUrl(usesText);
-        var urlSuffix = url is not null ? $". see {url}" : "";
-        var msg = $"'{usesText}' is not pinned to a full-length commit SHA{urlSuffix} (fixable with --fix --enable-pin-network)";
+        sourceText = Decode(usesSlice);
+        var msg = FormatUnpinnedStepMessage(sourceText, isPinnable: true);
         _lastUnpinnedStepUsesSlice = usesSlice;
         _lastUnpinnedStepMessage = msg;
-        _lastDecodedUsesText = usesText;
-        decodedUsesText = usesText;
+        _lastDecodedUsesText = sourceText;
         return msg;
+    }
+
+    private static string FormatUnpinnedStepMessage(string usesText, bool isPinnable)
+    {
+        var url = ActionRefHelpers.BuildGitHubUrl(usesText);
+        var urlSuffix = url is not null ? $". see {url}" : "";
+        var fixable = isPinnable ? " (fixable with --fix --enable-pin-network)" : "";
+        return $"'{usesText}' is not pinned to a full-length commit SHA{urlSuffix}{fixable}";
+    }
+
+    /// <summary>The range from the <c>@</c> of a step's <paramref name="uses"/>, which is its YAML value, to the end of its source text.</summary>
+    private TextRange BuildRefLocation(StringRef usesRef, ReadOnlySpan<byte> uses, TextRange fallback)
+    {
+        var at = uses.LastIndexOf((byte)'@');
+        if (at < 0 || at + 1 >= uses.Length)
+        {
+            return fallback;
+        }
+
+        return BuildRefLocation(usesRef.Slice, usesRef.SourceIndexOf(at), Config.Utf8Yaml!, fallback);
     }
 
     private TextRange BuildRefLocation(Utf8Slice usesValue, ReadOnlySpan<byte> uses, byte[] source, TextRange fallback)

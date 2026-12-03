@@ -442,9 +442,7 @@ public static partial class WorkflowParser
 
     /// <summary>
     /// Registers a dynamic (user-defined) mapping key for duplicate detection.
-    /// <see cref="DynamicKeySet"/> keeps offsets in the caller's stackalloc buffer to avoid heap allocation.
-    /// Duplicate matching is ASCII case-insensitive for every dynamic-key mapping
-    /// (matches actionlint's "note that this key is case insensitive" diagnostics).
+    /// Duplicate matching is ASCII case-insensitive for every dynamic-key mapping.
     /// Returns true if the key is new; false if duplicate or merge key.
     /// </summary>
     private static bool TryRegisterDynamicKey(

@@ -8,6 +8,8 @@ namespace Seiton.Core.Tests;
 public sealed class ActionMetadataAnchorTests
 {
     private const string Message = "is not allowed in action metadata. the runner does not support YAML anchors there";
+    private const string Blanks17 = "                 ";
+    private const string Blanks33 = Blanks17 + "                ";
 
     // A marker «name» is before each anchor that is expected, and is removed from the document.
     [Test]
@@ -144,6 +146,46 @@ public sealed class ActionMetadataAnchorTests
           bar: baz
         runs: {using: composite, steps: [{run: x, shell: bash}]}
         """)]
+    [Arguments("behind a comment right after a flow indicator", """
+        name: a
+        description: a
+        foo: [x,# &f
+          «f»&f y]
+        runs: {using: composite, steps: [{run: x, shell: bash}]}
+        """)]
+    [Arguments("behind a comment right after a closing quote", """
+        name: a
+        description: a
+        foo:
+          - "x"# &f
+          - «f»&f y
+        runs: {using: composite, steps: [{run: x, shell: bash}]}
+        """)]
+    [Arguments("behind a comment right after an empty quoted scalar", """
+        name: a
+        description: a
+        foo:
+          - ""# &f
+          - ''# &f
+          - «f»&f y
+        runs: {using: composite, steps: [{run: x, shell: bash}]}
+        """)]
+    [Arguments("behind a comment right after an empty block scalar", """
+        name: a
+        description: a
+        foo:
+          - |# &f
+          - >-# &f
+          - «f»&f y
+        runs: {using: composite, steps: [{run: x, shell: bash}]}
+        """)]
+    [Arguments("behind a comment right after the colon of a quoted key", """
+        name: a
+        description: a
+        foo: {"k":# &f
+          «f»&f y}
+        runs: {using: composite, steps: [{run: x, shell: bash}]}
+        """)]
     [Arguments("behind text with the same name", """
         name: &d a
         description: a b &d c
@@ -151,6 +193,65 @@ public sealed class ActionMetadataAnchorTests
         foo: ['&e ', «e»&e x]
         runs: {using: composite, steps: [{run: "a &e", shell: bash}]}
         """, "1:7 d")]
+    [Arguments("tag with a number sign", """
+        name: a
+        description: !foo#bar «d»&d a
+        runs: {using: composite, steps: [{run: x, shell: bash}]}
+        """)]
+    [Arguments("verbatim tag with a flow indicator and a number sign", """
+        name: a
+        description: !<x,#y> «d»&d a
+        runs: {using: composite, steps: [{run: x, shell: bash}]}
+        """)]
+    [Arguments("tag that holds the anchor text", """
+        name: a
+        description: !x&d «d»&d a
+        runs: {using: composite, steps: [{run: x, shell: bash}]}
+        """)]
+    [Arguments("tag that ends at a flow indicator", """
+        name: a
+        description: a
+        foo: [!t,«f»&f x]
+        runs: {using: composite, steps: [{run: x, shell: bash}]}
+        """)]
+    [Arguments("behind a value with escapes after a verbatim tag with a flow indicator", """
+        name: a
+        description: a
+        foo: [!<a,b> "x\ty#z", «f»&f w]
+        bar: [!<a,b> "x\t!<y", «g»&g w]
+        runs: {using: composite, steps: [{run: x, shell: bash}]}
+        """)]
+    [Arguments("root behind a directive that holds the anchor text", """
+        %TAG !e! tag:e.com,2000:&r
+        --- «r»&r
+        name: a
+        description: a
+        runs: {using: composite, steps: [{run: x, shell: bash}]}
+        """)]
+    [Arguments("root behind a second directive that holds the anchor text", """
+        %YAML 1.2
+        %TAG !e! tag:e.com,2000:&r
+        --- «r»&r
+        name: a
+        description: a
+        runs: {using: composite, steps: [{run: x, shell: bash}]}
+        """)]
+    [Arguments("root behind a byte order mark and a directive that holds the anchor text",
+        "﻿%TAG !e! tag:e.com,2000:&r\n--- «r»&r\nname: a\ndescription: a\nruns: {using: composite, steps: [{run: x, shell: bash}]}\n")]
+    // The YAML parser drops the blanks after the first word of a line that follows an escaped line break and starts at
+    // column 0, so the quoted scalar is not found, and its text stays in the search for the anchor.
+    [Arguments("behind a scalar that is not found and has a line that starts with a percent sign", """
+        {name: a, description: a, author: ["a\
+        %b c", «f»&f w], runs: {using: composite, steps: [{run: x, shell: bash}]}}
+        """)]
+    [Arguments("behind a scalar that is not found and has a verbatim tag indicator", """
+        {name: a, description: a, author: ["a\
+        x!<b c", «f»&f w], runs: {using: composite, steps: [{run: x, shell: bash}]}}
+        """)]
+    // The YAML parser decodes the runs of blanks in these scalars to NUL bytes and a blank. The number sign is in the text
+    // of the scalar.
+    [Arguments("behind a value with a long run of blanks",
+        "name: a\ndescription: a\nfoo: [x" + Blanks17 + "y#z, «f»&f w]\nbar: [\"x" + Blanks33 + "y#z\", «g»&g w]\nruns: {using: composite, steps: [{run: x, shell: bash}]}\n")]
     [Arguments("tag before and after", """
         name: a
         description: !!str «d»&d a

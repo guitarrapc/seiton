@@ -1,16 +1,24 @@
-﻿using System.Numerics;
+﻿using System.Buffers.Binary;
+using System.Numerics;
 using static Seiton.Core.Parsing.SpanHelpers;
 
 namespace Seiton.Core.Parsing;
 
 /// <summary>
-/// The user-defined keys of one mapping, compared ASCII case-insensitively to find duplicates.
-/// Each key is its place in the source, so keys are not copied.
+/// The user-defined keys of one mapping, compared by value and ASCII case-insensitively to find duplicates.
+/// A key is its place in the source. Only a key whose source text is not its value is copied.
 /// </summary>
 internal ref struct DynamicKeySet(Span<long> initialKeys)
 {
+    // An entry has the offset of the key in the source in its high half. With this bit clear, the low half is the length of
+    // the source text. With it set, the rest of the low half is the offset in _values of the value's length, and the value
+    // follows the length.
+    private const uint ValueBit = 0x8000_0000;
+
     private Span<long> _keys = initialKeys;
     private Span<int> _buckets;
+    private byte[]? _values;
+    private int _valuesLength;
     private int _count;
     private TextPositionCursor _cursor;
     private bool _hasCursor;
@@ -32,7 +40,13 @@ internal ref struct DynamicKeySet(Span<long> initialKeys)
             Grow(source);
         }
 
-        _keys[_count] = ((long)keyOffset << 32) | (uint)keyLength;
+        var entry = (uint)keyLength;
+        if (keyLength != keyUtf8.Length || !source.Slice(keyOffset, keyLength).SequenceEqual(keyUtf8))
+        {
+            entry = ValueBit | (uint)AddValue(keyUtf8);
+        }
+
+        _keys[_count] = ((long)keyOffset << 32) | entry;
         if (!_buckets.IsEmpty)
         {
             AddToBuckets(source, _count);
@@ -100,7 +114,24 @@ internal ref struct DynamicKeySet(Span<long> initialKeys)
         }
     }
 
-    // Keys are added in order, so of two keys with the same source text the first one is found.
+    // Rare path: a key with escapes or line breaks.
+    private int AddValue(ReadOnlySpan<byte> value)
+    {
+        var start = _valuesLength;
+        var end = start + sizeof(int) + value.Length;
+        if (_values is null || end > _values.Length)
+        {
+            var values = new byte[Math.Max(256, (int)BitOperations.RoundUpToPowerOf2((uint)end))];
+            _values?.AsSpan(0, start).CopyTo(values);
+            _values = values;
+        }
+
+        BinaryPrimitives.WriteInt32LittleEndian(_values.AsSpan(start), value.Length);
+        value.CopyTo(_values.AsSpan(start + sizeof(int)));
+        _valuesLength = end;
+        return start;
+    }
+
     private readonly void AddToBuckets(ReadOnlySpan<byte> source, int index)
     {
         var mask = _buckets.Length - 1;
@@ -116,16 +147,23 @@ internal ref struct DynamicKeySet(Span<long> initialKeys)
     private readonly ReadOnlySpan<byte> KeyAt(ReadOnlySpan<byte> source, int index)
     {
         var key = _keys[index];
-        return source.Slice((int)(key >> 32), (int)(key & 0xFFFFFFFF));
+        var entry = (uint)key;
+        if ((entry & ValueBit) == 0)
+        {
+            return source.Slice((int)(key >> 32), (int)entry);
+        }
+
+        var start = (int)(entry & ~ValueBit);
+        return _values.AsSpan(start + sizeof(int), BinaryPrimitives.ReadInt32LittleEndian(_values.AsSpan(start)));
     }
 
-    /// <summary>FNV-1a. Setting bit 5 gives letters of both cases the same hash.</summary>
+    /// <summary>FNV-1a. Letters of both cases have the same hash. Other bytes keep bit 5, because the comparison keeps it.</summary>
     private static int Hash(ReadOnlySpan<byte> key)
     {
         var hash = 2166136261u;
         foreach (var b in key)
         {
-            hash = (hash ^ (b | 0x20u)) * 16777619u;
+            hash = (hash ^ ((uint)((b | 0x20) - 'a') < 26 ? b | 0x20u : b)) * 16777619u;
         }
 
         return (int)hash;

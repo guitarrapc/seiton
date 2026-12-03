@@ -106,6 +106,7 @@ public sealed class JobTimeoutMinutesRequiredRule() : RuleBase(RuleId.JobTimeout
         if (!FixFormatting.TryInferIndentation(
                 utf8Yaml,
                 lineStarts,
+                Config.GetIndentationUnit(),
                 firstChildLine,
                 parentLineNumber: jobLine,
                 scopeStartLine: scopeStartLine,

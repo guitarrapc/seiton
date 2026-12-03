@@ -49,6 +49,31 @@ public sealed class AliasExpansionLimitTests
         }
     }
 
+    // The reader's mark is behind the comment that follows the alias over the limit. The comment holds other alias indicators,
+    // or is a long line.
+    [Test]
+    [Arguments("  # *a *b")]
+    [Arguments("\n# xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx")]
+    public async Task Parse_NodesOverTheLimit_AreReportedAtTheAlias(string behind)
+    {
+        using var result = Parse($"on: push\n{Jobs}foo: &a [{Repeat("x", 98, ",")}]\nbar: &b [{Repeat("*a", 300, ", ")}]\nbaz: *b{behind}\n");
+
+        await Assert.That(result.Diagnostics[^1].Message).StartsWith(NodeMessage);
+        await Assert.That((result.Diagnostics[^1].Location.StartLine, result.Diagnostics[^1].Location.StartColumn)).IsEqualTo((5, 6));
+    }
+
+    [Test]
+    public async Task Parse_ManyAnchorsAndRecursiveAliases_AreAllReported()
+    {
+        var unused = string.Join(", ", Enumerable.Range(0, 40).Select(i => $"A{i}: &a{i} x"));
+        var recursive = string.Join(", ", Enumerable.Range(0, 40).Select(i => $"A{i}: *j"));
+
+        using var result = Parse($"on: push\nenv: {{{unused}}}\njobs:\n  d: &j\n    runs-on: ubuntu-24.04\n    env: {{{recursive}}}\n    steps: [{{run: x}}]\n");
+
+        await Assert.That(result.Diagnostics.Count(x => x.Message.EndsWith("is defined but not used", StringComparison.Ordinal))).IsEqualTo(40);
+        await Assert.That(result.Diagnostics.Count(x => x.Message.StartsWith("recursive alias", StringComparison.Ordinal))).IsEqualTo(40);
+    }
+
     [Test]
     public async Task Parse_ManyNodesOutsideAliases_AreNotLimited()
     {

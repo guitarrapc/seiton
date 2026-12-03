@@ -88,19 +88,6 @@ internal sealed class FakeYamlStreamReader : IYamlStreamReader
         }
     }
 
-    public void SkipAfter(YamlEventKind kind)
-    {
-        while (IsValidIndex && CurrentKind != kind)
-        {
-            Read();
-        }
-
-        if (CurrentKind == kind)
-        {
-            Read();
-        }
-    }
-
     public ReadOnlySpan<byte> GetScalarUtf8()
     {
         if (!IsValidIndex)

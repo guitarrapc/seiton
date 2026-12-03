@@ -668,6 +668,46 @@ public sealed class WriteSummaryTests
         await Assert.That(hints[1]).Contains("It can also rewrite uses: refs");
     }
 
+    // The workflow has a ref that pinning can fix and a ref that it cannot. Locking the workflow covers both.
+    [Test]
+    [Arguments("", false)]
+    [Arguments("", true)]
+    [Arguments(".github/workflows/a.yml", false)]
+    [Arguments(".github/workflows/a.yml", true)]
+    public async Task WriteLockfileHint_WorkflowWithRefsThatPinningCanAndCannotFix_IsNamedOnce(string workflow, bool lockOnlyFirst)
+    {
+        var canPin = LockfileDiagnostic(PinDiagnosticMetadata.ForUsesRefAndLockfile("actions/checkout@v7", workflow));
+        var cannotPin = LockfileDiagnostic(PinDiagnosticMetadata.ForLockfile(workflow));
+        var diagnostics = lockOnlyFirst ? new List<Diagnostic> { cannotPin, canPin } : [canPin, cannotPin];
+
+        using var writer = new StringWriter();
+        CheckCommand.WriteLockfileHint(writer, diagnostics, enablePinNetwork: false);
+        var hints = writer.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+
+        await Assert.That(hints.Length).IsEqualTo(1);
+        await Assert.That(hints[0]).StartsWith($"hint: run '{("gh actions-lock " + workflow).TrimEnd()}' ");
+    }
+
+    // Both lines would name a.yml, and only the line for pinning names b.yml.
+    [Test]
+    public async Task WriteLockfileHint_WorkflowWithRefsThatPinningCanAndCannotFix_LeavesOtherWorkflowsOnTheOrLine()
+    {
+        var diagnostics = new List<Diagnostic>
+        {
+            LockfileDiagnostic(PinDiagnosticMetadata.ForUsesRefAndLockfile("actions/checkout@v7", ".github/workflows/a.yml")),
+            LockfileDiagnostic(PinDiagnosticMetadata.ForUsesRefAndLockfile("actions/checkout@v7", ".github/workflows/b.yml")),
+            LockfileDiagnostic(PinDiagnosticMetadata.ForLockfile(".github/workflows/a.yml")),
+        };
+
+        using var writer = new StringWriter();
+        CheckCommand.WriteLockfileHint(writer, diagnostics, enablePinNetwork: false);
+        var hints = writer.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+
+        await Assert.That(hints.Length).IsEqualTo(2);
+        await Assert.That(hints[0]).StartsWith("hint: run 'gh actions-lock .github/workflows/a.yml' ");
+        await Assert.That(hints[1]).StartsWith("hint: or run 'gh actions-lock .github/workflows/b.yml' ");
+    }
+
     private static Diagnostic LockfileDiagnostic(IReadOnlyDictionary<string, string> metadata)
         => new(DiagnosticSeverity.Warning, "msg", new TextRange(0, 1, 1, 1, 1, 2), RuleId: "unpinned-uses", FilePath: Path.GetFullPath(".github/workflows/ci.yml"), Metadata: metadata);
 

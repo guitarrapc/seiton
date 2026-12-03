@@ -962,7 +962,19 @@ internal static class RunContextDirectUseAnalyzer
     /// </summary>
     internal static int[] FindNoExpandHereDocBounds(byte[] source)
     {
-        List<int>? bounds = null;
+        var bounds = new PooledBuffer<int>(4);
+        try
+        {
+            return FindNoExpandHereDocBounds(source, ref bounds);
+        }
+        finally
+        {
+            bounds.Dispose();
+        }
+    }
+
+    private static int[] FindNoExpandHereDocBounds(byte[] source, ref PooledBuffer<int> bounds)
+    {
         var hereDoc = default(HereDocState);
         var bodyStart = -1;
         var lineStart = 0;
@@ -1001,14 +1013,13 @@ internal static class RunContextDirectUseAnalyzer
             AddBody(ref bounds, bodyStart, source.Length);
         }
 
-        return bounds is null ? [] : [.. bounds];
+        return bounds.Count == 0 ? [] : bounds.ToArray();
 
-        static void AddBody(ref List<int>? bounds, int start, int end)
+        static void AddBody(ref PooledBuffer<int> bounds, int start, int end)
         {
             // Offsets must increase for the search, so an empty body is left out.
             if (start < end)
             {
-                bounds ??= [];
                 bounds.Add(start);
                 bounds.Add(end);
             }

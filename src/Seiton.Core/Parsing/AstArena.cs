@@ -233,6 +233,15 @@ internal sealed class AstArena : IDisposable
     private NodeTable<UnescapedStringData> _unescapedStringTable;
     private NodeTable<byte> _unescapedBytes;
 
+    // Where the last two walks of GetStringSourceIndex stopped. A walk from the opening quote each time takes time for the
+    // square of the length. The rules map the expressions of a value in order, and can then go back to an index between
+    // the last two.
+    private int _sourceIndexString = -1;
+    private int _sourceIndexStart;
+    private int _sourceIndexDecoded;
+    private int _previousSourceIndexStart;
+    private int _previousSourceIndexDecoded;
+
     // D-1: Pooled diagnostics buffer registered by ParseClassified.
     // Returned to ArrayPool<Diagnostic>.Shared on Dispose.
     private Diagnostic[]? _diagnosticsBuffer;
@@ -690,6 +699,7 @@ internal sealed class AstArena : IDisposable
         _jobOutputTable.Reset();
         _unescapedStringTable.Reset();
         _unescapedBytes.Reset();
+        _sourceIndexString = -1;
         EnsureMinCapacity(ref _strings, Math.Max(64, source.Length / 20));
         EnsureMinCapacity(ref _bools, Math.Max(8, source.Length / 200));
         EnsureMinCapacity(ref _ints, Math.Max(4, source.Length / 500));
@@ -899,9 +909,37 @@ internal sealed class AstArena : IDisposable
 
         var slice = _strings[id.Index].Value;
         var unescaped = _unescapedBytes.AsSpan(row.First, row.Length);
-        return QuotedScalarText.TryMatch(_source, slice.Offset - 1, unescaped, Math.Clamp(unescapedIndex, 0, row.Length), out _, out var sourceOffset)
-            ? sourceOffset - slice.Offset
-            : unescapedIndex;
+        var index = Math.Clamp(unescapedIndex, 0, row.Length);
+        var start = slice.Offset;
+        var decodedStart = 0;
+        if (_sourceIndexString != id.Index)
+        {
+            _sourceIndexString = id.Index;
+            _sourceIndexStart = _previousSourceIndexStart = start;
+            _sourceIndexDecoded = _previousSourceIndexDecoded = 0;
+        }
+
+        if (_sourceIndexDecoded <= index)
+        {
+            start = _sourceIndexStart;
+            decodedStart = _sourceIndexDecoded;
+        }
+        else if (_previousSourceIndexDecoded <= index)
+        {
+            start = _previousSourceIndexStart;
+            decodedStart = _previousSourceIndexDecoded;
+        }
+
+        if (!QuotedScalarText.TryFindSourceOffset(_source, slice.Offset - 1, unescaped, index, ref start, ref decodedStart, out var sourceOffset))
+        {
+            return unescapedIndex;
+        }
+
+        _previousSourceIndexStart = _sourceIndexStart;
+        _previousSourceIndexDecoded = _sourceIndexDecoded;
+        _sourceIndexStart = start;
+        _sourceIndexDecoded = decodedStart;
+        return sourceOffset - slice.Offset;
     }
 
     private bool TryFindUnescapedString(int stringIndex, out UnescapedStringData row)

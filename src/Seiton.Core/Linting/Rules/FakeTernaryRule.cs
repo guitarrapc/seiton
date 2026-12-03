@@ -64,26 +64,10 @@ public sealed class FakeTernaryRule() : RuleBase(RuleId.FakeTernary)
         }
 
         var node = nodes[nodeId];
-        if (node.Kind == ExpressionNodeKind.Binary
-            && node.Operator == ExpressionOperator.Or
-            && node.Left >= 0
-            && node.Left < nodes.Length)
+        if (node.Kind == ExpressionNodeKind.Binary && node.Operator == ExpressionOperator.Or)
         {
-            var left = nodes[node.Left];
-            if (left.Kind == ExpressionNodeKind.Binary
-                && left.Operator == ExpressionOperator.And
-                && left.Right >= 0
-                && left.Right < nodes.Length
-                && node.Right >= 0
-                && node.Right < nodes.Length)
-            {
-                var trueArmType = ExpressionSemanticAnalyzer.InferType(left.Right, nodes, arguments, expression);
-                var falseArmType = ExpressionSemanticAnalyzer.InferType(node.Right, nodes, arguments, expression);
-                if (!IsBooleanType(trueArmType) || !IsBooleanType(falseArmType))
-                {
-                    return true;
-                }
-            }
+            var previous = -1;
+            return ContainsFakeTernaryInChain(nodeId, ref previous, nodes, arguments, expression);
         }
 
         return node.Kind switch
@@ -99,6 +83,76 @@ public sealed class FakeTernaryRule() : RuleBase(RuleId.FakeTernary)
                 || ContainsFakeTernaryInArguments(node, nodes, arguments, expression),
             _ => false,
         };
+    }
+
+    /// <summary>
+    /// Visits the operands of a chain of <c>||</c> in order. The grouping of the chain does not change its value, so an
+    /// operand <c>cond &amp;&amp; a</c> is checked with the operand after it as <c>b</c>, wherever it is in the tree.
+    /// </summary>
+    private static bool ContainsFakeTernaryInChain(int nodeId, ref int previous, ExpressionNode[] nodes, int[] arguments, ReadOnlySpan<byte> expression)
+    {
+        if (nodeId < 0 || nodeId >= nodes.Length)
+        {
+            return false;
+        }
+
+        var node = nodes[nodeId];
+        if (node.Kind == ExpressionNodeKind.Binary && node.Operator == ExpressionOperator.Or)
+        {
+            return ContainsFakeTernaryInChain(node.Left, ref previous, nodes, arguments, expression)
+                || ContainsFakeTernaryInChain(node.Right, ref previous, nodes, arguments, expression);
+        }
+
+        if (previous >= 0 && IsFakeTernary(previous, nodeId, nodes, arguments, expression))
+        {
+            return true;
+        }
+
+        previous = nodeId;
+        return ContainsFakeTernary(nodeId, nodes, arguments, expression);
+    }
+
+    private static bool IsFakeTernary(int operand, int next, ExpressionNode[] nodes, int[] arguments, ReadOnlySpan<byte> expression)
+    {
+        if (nodes[operand].Kind != ExpressionNodeKind.Binary || nodes[operand].Operator != ExpressionOperator.And)
+        {
+            return false;
+        }
+
+        // When the condition is true, the value is the last operand of the chain of &&, in any grouping.
+        var trueArm = nodes[operand].Right;
+        while (trueArm >= 0
+            && trueArm < nodes.Length
+            && nodes[trueArm].Kind == ExpressionNodeKind.Binary
+            && nodes[trueArm].Operator == ExpressionOperator.And)
+        {
+            trueArm = nodes[trueArm].Right;
+        }
+
+        if (trueArm < 0 || trueArm >= nodes.Length)
+        {
+            return false;
+        }
+
+        return !IsBooleanValued(trueArm, nodes, arguments, expression) || !IsBooleanValued(next, nodes, arguments, expression);
+    }
+
+    /// <summary>
+    /// The type inference takes <c>a &amp;&amp; b</c> and <c>a || b</c> as any type, because their value is one of the operands.
+    /// That value is a boolean when both operands are.
+    /// </summary>
+    private static bool IsBooleanValued(int nodeId, ExpressionNode[] nodes, int[] arguments, ReadOnlySpan<byte> expression)
+    {
+        if (nodeId >= 0
+            && nodeId < nodes.Length
+            && nodes[nodeId].Kind == ExpressionNodeKind.Binary
+            && nodes[nodeId].Operator is ExpressionOperator.And or ExpressionOperator.Or)
+        {
+            return IsBooleanValued(nodes[nodeId].Left, nodes, arguments, expression)
+                && IsBooleanValued(nodes[nodeId].Right, nodes, arguments, expression);
+        }
+
+        return IsBooleanType(ExpressionSemanticAnalyzer.InferType(nodeId, nodes, arguments, expression));
     }
 
     private static bool ContainsFakeTernaryInArguments(

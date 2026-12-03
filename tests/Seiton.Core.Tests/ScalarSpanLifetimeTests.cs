@@ -78,6 +78,22 @@ public sealed partial class ScalarSpanLifetimeTests
         await Assert.That(result.Diagnostics.Select(x => x.Message)).Contains("jobs.'d'.with.abc must be string");
     }
 
+    // The message is written after the reader has moved past the key, so it takes the key from the source, as written.
+    [Test]
+    public async Task Parse_EscapedKeyOfAValueThatIsNotAString_MessageHasTheKeyAsWritten()
+    {
+        using var result = Parse("""
+            on: push
+            jobs:
+              a:
+                runs-on: ubuntu-24.04
+                outputs: {"a\x41": [x]}
+                steps: [{run: x}]
+            """, "wf.yml");
+
+        await Assert.That(result.Diagnostics.Select(x => x.Message)).Contains("jobs.'a'.outputs.a\\x41 must be string");
+    }
+
     // Most errors are about a value of the wrong type, so each value of each fixture is replaced by a sequence.
     [Test]
     public async Task Parse_ReaderThatReusesItsBuffer_GivesTheSameDiagnostics()
@@ -179,12 +195,6 @@ public sealed partial class ScalarSpanLifetimeTests
         {
             Move();
             _inner.SkipCurrentNode();
-        }
-
-        public void SkipAfter(YamlEventKind kind)
-        {
-            Move();
-            _inner.SkipAfter(kind);
         }
 
         public Utf8Slice GetScalarSlice() => _inner.GetScalarSlice();

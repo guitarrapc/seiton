@@ -12,7 +12,7 @@ internal static class QuotedScalarText
     /// Walks the quoted scalar that opens at <paramref name="quote"/> and compares what it decodes
     /// to with <paramref name="decoded"/>. The decoded bytes come from the YAML parser, so a
     /// spelling this walk does not understand fails the comparison instead of producing a wrong
-    /// location.
+    /// location. A NUL byte of the decoded bytes can also stand for a blank.
     /// </summary>
     public static bool TryMatch(ReadOnlySpan<byte> source, int quote, ReadOnlySpan<byte> decoded, out int closingQuote) =>
         TryMatch(source, quote, decoded, decodedIndex: -1, out closingQuote, out _);
@@ -25,15 +25,56 @@ internal static class QuotedScalarText
     /// </summary>
     public static bool TryMatch(ReadOnlySpan<byte> source, int quote, ReadOnlySpan<byte> decoded, int decodedIndex, out int closingQuote, out int sourceOffset)
     {
+        var i = quote + 1;
+        var j = 0;
+        return Walk(source, quote, decoded, decodedIndex, stopAtIndex: false, ref i, ref j, out closingQuote, out sourceOffset, blanks: default);
+    }
+
+    /// <summary>
+    /// Writes the blanks of the quoted scalar that opens at <paramref name="quote"/> over the NUL bytes that stand for them in
+    /// <paramref name="value"/>, a copy of the decoded bytes that the scalar matched.
+    /// </summary>
+    public static void RestoreBlanks(ReadOnlySpan<byte> source, int quote, Span<byte> value)
+    {
+        var i = quote + 1;
+        var j = 0;
+        _ = Walk(source, quote, value, decodedIndex: -1, stopAtIndex: false, ref i, ref j, out _, out _, value);
+    }
+
+    /// <summary>
+    /// The offset in <paramref name="source"/> of the byte at <paramref name="decodedIndex"/>, for a scalar that
+    /// <see cref="TryMatch(ReadOnlySpan{byte}, int, ReadOnlySpan{byte}, out int)"/> matched. The walk starts at
+    /// <paramref name="sourceStart"/> and <paramref name="decodedStart"/>, and stops at the index instead of the closing
+    /// quote. They are then the start of the escape, white-space run, or byte that holds the index, so a walk to a later index can continue
+    /// from them. Start with the byte after the quote and 0. They do not change when the index is the closing quote.
+    /// </summary>
+    public static bool TryFindSourceOffset(ReadOnlySpan<byte> source, int quote, ReadOnlySpan<byte> decoded, int decodedIndex, ref int sourceStart, ref int decodedStart, out int sourceOffset) =>
+        Walk(source, quote, decoded, decodedIndex, stopAtIndex: true, ref sourceStart, ref decodedStart, out _, out sourceOffset, blanks: default);
+
+    // blanks: empty, or the decoded bytes, where the walk writes each blank that a NUL byte stands for.
+    private static bool Walk(ReadOnlySpan<byte> source, int quote, ReadOnlySpan<byte> decoded, int decodedIndex, bool stopAtIndex, ref int start, ref int decodedStart, out int closingQuote, out int sourceOffset, Span<byte> blanks)
+    {
         closingQuote = 0;
         sourceOffset = -1;
         var quoteChar = source[quote];
         var doubleQuoted = quoteChar == (byte)'"';
         Span<byte> escaped = stackalloc byte[4];
-        var i = quote + 1;
-        var j = 0;
+        var i = start;
+        var j = decodedStart;
+        var elementStart = i;
+        var elementDecoded = j;
         while (i < source.Length)
         {
+            if (stopAtIndex && sourceOffset >= 0)
+            {
+                // The element before this one has the index.
+                start = elementStart;
+                decodedStart = elementDecoded;
+                return true;
+            }
+
+            elementStart = i;
+            elementDecoded = j;
             var b = source[i];
             if (b == quoteChar)
             {
@@ -161,7 +202,9 @@ internal static class QuotedScalarText
 
                 if (lineBreaks == 0)
                 {
-                    if (!decoded[j..].StartsWith(source[i..runEnd]))
+                    // The byte after the run is compared too, because the blanks of a run of NUL bytes are followed by text.
+                    var runText = source[i..Math.Min(runEnd + 1, source.Length)];
+                    if (ScalarSourceText.MatchedLength(runText, decoded[j..], blanks.IsEmpty ? blanks : blanks[j..]) < runEnd - i)
                     {
                         return false;
                     }
@@ -285,6 +328,16 @@ internal static class QuotedScalarText
                 codePoint = char.ConvertToUtf32((char)parsed, (char)lowParsed);
                 consumed += 6;
             }
+        }
+
+        if (codePoint is >= 0xD800 and <= 0xDFFF)
+        {
+            // A lone surrogate is not a character, so Rune rejects it. The YAML parser writes it as three bytes.
+            destination[0] = (byte)(0xE0 | (codePoint >> 12));
+            destination[1] = (byte)(0x80 | ((codePoint >> 6) & 0x3F));
+            destination[2] = (byte)(0x80 | (codePoint & 0x3F));
+            written = 3;
+            return true;
         }
 
         return System.Text.Rune.TryCreate(codePoint, out var rune) && rune.TryEncodeToUtf8(destination, out written);

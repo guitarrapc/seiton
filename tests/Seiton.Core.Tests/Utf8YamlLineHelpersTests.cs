@@ -137,6 +137,16 @@ public sealed class Utf8YamlLineHelpersTests
         await Assert.That(mismatches).IsEmpty();
     }
 
+    // Line 1 does not read the line starts, so only an argument check reports the missing array there.
+    [Test]
+    public async Task LineMethods_NullLineStarts_Throw()
+    {
+        var utf8 = "a:\n  b: c\n"u8.ToArray();
+
+        await Assert.That(() => FixFormatting.GetLineIndentation(utf8, null!, 1)).Throws<ArgumentNullException>();
+        await Assert.That(() => FixFormatting.TryInferIndentation(utf8, null!, "  ", null, 1, 1, 2, out _)).Throws<ArgumentNullException>();
+    }
+
     [Test]
     public async Task TryInferIndentation_EveryScope_IsTheSameAsForTheText()
     {
@@ -155,7 +165,7 @@ public sealed class Utf8YamlLineHelpersTests
                         {
                             int? siblingLine = sibling == 0 ? null : sibling;
                             var expectedResult = FixFormatting.TryInferIndentation(source, siblingLine, parent, first, last, out var expected);
-                            var result = FixFormatting.TryInferIndentation(utf8, lineStarts, siblingLine, parent, first, last, out var indentation);
+                            var result = FixFormatting.TryInferIndentation(utf8, lineStarts, FixFormatting.InferIndentationUnit(utf8), siblingLine, parent, first, last, out var indentation);
                             if (result != expectedResult || indentation != expected)
                             {
                                 mismatches.Add($"{text} sibling {sibling}, parent {parent}, lines {first}..{last}: {result} '{indentation}', expected {expectedResult} '{expected}'");

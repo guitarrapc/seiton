@@ -462,6 +462,26 @@ public sealed partial class AnchorSkipTests
             name: x
             steps: [{run: x}]
         """)]
+    // A quoted number is a string, so the copy in a number field is an error.
+    [Arguments("quoted scalar in a field of another type",
+        """
+        on: push
+        env: {T: &t "5"}
+        jobs:
+          d:
+            runs-on: ubuntu-24.04
+            timeout-minutes: *t
+            steps: [{run: x}]
+        """,
+        """
+        on: push
+        env: {T: "5"}
+        jobs:
+          d:
+            runs-on: ubuntu-24.04
+            timeout-minutes: "5"
+            steps: [{run: x}]
+        """)]
     public async Task Parse_AnchorsAndAliases_AreAsIfCopied(string name, string withAnchors, string copied)
     {
         await Assert.That(Describe(withAnchors)).IsEqualTo(Describe(copied)).Because(name);
@@ -508,6 +528,45 @@ public sealed partial class AnchorSkipTests
             "4:10 recursive alias \"j\" is found. anchor was declared at line:3, column:6",
         ]);
         await Assert.That(result.Workflow.Jobs.Count).IsEqualTo(2);
+    }
+
+    // The comment holds another alias indicator, which is not the alias.
+    [Test]
+    public async Task Parse_RecursiveAliasWithACommentBehindIt_IsReportedAtTheAlias()
+    {
+        using var result = Parse("""
+            on: push
+            jobs:
+              d: &j
+                env: *j  # *x
+                runs-on: ubuntu-24.04
+                steps: [{run: x}]
+            """);
+
+        var diagnostics = result.Diagnostics.Select(x => $"{x.Location.StartLine}:{x.Location.StartColumn} {x.Message}");
+        await Assert.That(diagnostics).IsEquivalentTo(
+        [
+            "4:10 jobs.'d'.env must be object",
+            "4:10 recursive alias \"j\" is found. anchor was declared at line:3, column:6",
+        ]);
+    }
+
+    // The comment starts right after the comma and holds `*j`.
+    [Test]
+    public async Task Parse_RecursiveAliasBehindACommentAfterAComma_IsReportedAtTheAlias()
+    {
+        using var result = Parse("""
+            on: push
+            jobs:
+              d: &j
+                env: [1,# *j
+                  *j]
+                runs-on: ubuntu-24.04
+                steps: [{run: x}]
+            """);
+
+        var diagnostics = result.Diagnostics.Select(x => $"{x.Location.StartLine}:{x.Location.StartColumn} {x.Message}");
+        await Assert.That(diagnostics).Contains("5:7 recursive alias \"j\" is found. anchor was declared at line:3, column:6");
     }
 
     [Test]

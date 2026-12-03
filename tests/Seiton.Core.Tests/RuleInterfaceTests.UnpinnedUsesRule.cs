@@ -265,6 +265,35 @@ public sealed partial class RuleInterfaceTests
     }
 
 
+    // GitHub reads the YAML value. Its source text gives another message, or none.
+    [Test]
+    [Arguments("\"m\\x79-org/a@v1\"", "Info ignored 'my-org/a@v1' (matched ignore-actions pattern)", null)]
+    [Arguments("\"\\x6Fther-org/a@v1\"", "Warning 'other-org/a@v1' is not pinned to a full-length commit SHA", "@")]
+    [Arguments("\"docker://alpine\\x3a\"", "Error tag of Docker action should not be empty: \"docker://alpine\"", null)]
+    [Arguments("\"a\\x2fb\"", "Error 'a/b' has invalid reference format; expected owner/repo[/path]@ref", null)]
+    [Arguments("\"./a\\x40v1\"", "Warning local action uses must not contain '@ref'", "\\x40")]
+    public async Task UnpinnedUsesRule_EscapedStepUses_IsCheckedByItsValue(string uses, string expected, string? at)
+    {
+        var config = new LintConfig
+        {
+            Verbose = true,
+            Rules = new Dictionary<string, RuleConfig>
+            {
+                ["unpinned-uses"] = new RuleConfig { IgnoreActions = [new IgnoreActionRule("my-org/*")] },
+            },
+        };
+        var yaml = $"on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: {uses}\n";
+
+        using var result = new LintEngine([new UnpinnedUsesRule()]).Check(Encoding.UTF8.GetBytes(yaml), "escaped.yml", config);
+        var diagnostic = result.Diagnostics.Single(x => x.RuleId == "unpinned-uses");
+
+        await Assert.That($"{diagnostic.Severity} {diagnostic.Message}").StartsWith(expected);
+        if (at is not null)
+        {
+            await Assert.That(diagnostic.Location.Start).IsEqualTo(yaml.IndexOf(at, StringComparison.Ordinal));
+        }
+    }
+
     [Test]
     public async Task RuleRegression_UnpinnedUsesRule_IgnoreActions_Verbose_EmitsInfo()
     {
