@@ -6,6 +6,37 @@ namespace Seiton.Playground.Tests;
 [NotInParallel(PlaygroundTestParallelism.AssemblyLockKey)]
 public sealed class PlaygroundLintRunnerTests
 {
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RunToJson_AbsoluteDiagnosticPath_DoesNotUseRepositoryLockfile(bool customConfig)
+    {
+        const string Yaml = """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v7.0.1
+            """;
+        var root = Path.Combine(Path.GetTempPath(), "seiton-playground-lock-" + Guid.NewGuid().ToString("N"));
+        var workflows = Directory.CreateDirectory(Path.Combine(root, ".github", "workflows"));
+        try
+        {
+            File.WriteAllText(Path.Combine(workflows.FullName, "actions.lock"), "version: 'v0.0.3'\nworkflows:\n  .github/workflows/ci.yml: []\n");
+            PlaygroundLintRunner.SetConfig(customConfig ? "rules: {}" : null);
+            var json = Encoding.UTF8.GetString(PlaygroundLintRunner.RunToJsonUtf8(Yaml, Path.Combine(workflows.FullName, "ci.yml")));
+
+            await Assert.That(json).Contains("unpinned-uses");
+            await Assert.That(json).DoesNotContain("actions.lock");
+        }
+        finally
+        {
+            PlaygroundLintRunner.SetConfig(null);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     /// <summary>
     /// Verifies that rapid sequential lint calls produce stable results.
     /// Asserts full diagnostic content (message, line, ruleId) — not just count —

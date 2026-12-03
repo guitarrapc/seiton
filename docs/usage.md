@@ -134,6 +134,8 @@ Use `--enable-pin-network` to allow network requests for resolving action SHA pi
 seiton --fix --enable-pin-network --enable-image-network
 ```
 
+`--fix` does not pin refs that `.github/workflows/actions.lock` manages. When the lockfile needs an entry, it suggests a `gh actions-lock` command, which can also rewrite `uses:` refs. Reusable workflow calls remain eligible for SHA pinning. See [rules.md#unpinned-uses](rules.md#unpinned-uses).
+
 After fixes are applied, a summary is printed to stderr showing per-file fix counts and remaining issues:
 
 ```
@@ -624,6 +626,10 @@ Action metadata files are always accepted when passed explicitly:
 ```sh
 seiton action.yml .github/actions/my-action/action.yml
 ```
+
+YAML anchors (`&name`) are supported in workflow files only. The runner fails to load an action metadata file that has an anchor, even when no alias uses it, so seiton reports each anchor as a `syntax-check` error.
+
+In workflow files, aliases that expand the file to more than 50,000 YAML nodes, 15 MB of text, or 64 levels are a `syntax-check` error, and the file is not linted. GitHub has limits of 50,000 nodes, 10 MB, and 50 levels.
 
 ---
 

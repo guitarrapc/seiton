@@ -125,8 +125,7 @@ public static partial class WorkflowParser
         }
 
         var first = arena.WorkflowCallEventInputCount;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         reader.Read(); // consume MappingStart
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
         {
@@ -151,8 +150,7 @@ public static partial class WorkflowParser
                 idSlice.Length,
                 idMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 "on.workflow_call.inputs"))
             {
                 reader.Read();
@@ -393,8 +391,7 @@ public static partial class WorkflowParser
         }
 
         var first = arena.WorkflowCallEventSecretCount;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         reader.Read(); // consume MappingStart
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
         {
@@ -419,8 +416,7 @@ public static partial class WorkflowParser
                 idSlice.Length,
                 idMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 "on.workflow_call.secrets"))
             {
                 reader.Read();
@@ -578,8 +574,7 @@ public static partial class WorkflowParser
         }
 
         var first = arena.WorkflowCallEventOutputCount;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         reader.Read();
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
         {
@@ -604,8 +599,7 @@ public static partial class WorkflowParser
                 idSlice.Length,
                 idMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 "on.workflow_call.outputs"))
             {
                 reader.Read();

@@ -34,7 +34,7 @@ public abstract class ExprType
 
     /// <summary>Creates an object type with optional known properties and dynamic property type.</summary>
     public static ObjectExprType Object(
-        IReadOnlyDictionary<Utf8String, ExprType>? properties = null,
+        Dictionary<Utf8String, ExprType>? properties = null,
         ExprType? dynamicPropertyType = null,
         bool strict = false)
     {
@@ -108,10 +108,11 @@ public sealed class StringExprType : ExprType
 /// <summary>Object type, optionally with a static property map.</summary>
 public sealed class ObjectExprType : ExprType
 {
-    private readonly IReadOnlyDictionary<Utf8String, ExprType>? properties;
+    // Not the interface: its enumerator is boxed, and each property access in an expression enumerates.
+    private readonly Dictionary<Utf8String, ExprType>? properties;
 
     internal ObjectExprType(
-        IReadOnlyDictionary<Utf8String, ExprType>? properties = null,
+        Dictionary<Utf8String, ExprType>? properties = null,
         ExprType? dynamicPropertyType = null,
         bool strict = false)
     {

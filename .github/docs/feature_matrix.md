@@ -280,7 +280,7 @@ zizmor 監査ID別対応表（実装確認ベース）:
 | `undocumented-permissions` | 🟡 | `permissions` / `job-permissions-required` で部分対応 |
 | `unpinned-images` | ✅ | `unpinned-image` |
 | `unpinned-tools` | ✅ | `unpinned-tools` |
-| `unpinned-uses` | ✅ | `unpinned-uses` |
+| `unpinned-uses` | ✅ | `unpinned-uses`（`.github/workflows/actions.lock` で固定された step は報告しない） |
 | `unredacted-secrets` | ✅ | `unredacted-secrets` |
 | `unsound-condition` | ✅ | `unsound-condition` |
 | `unsound-contains` | ✅ | `unsound-contains` |

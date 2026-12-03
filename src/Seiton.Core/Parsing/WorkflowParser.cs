@@ -89,7 +89,7 @@ public static partial class WorkflowParser
             {
                 try
                 {
-                    var hintReader = new VYamlStreamAdapter(utf8Yaml.AsMemory());
+                    var hintReader = new VYamlStreamAdapter(utf8Yaml.AsMemory(), keysOnly: true);
                     try
                     {
                         hasHints = TryReadRootStructuralHints(ref hintReader, out hasJobs, out hasRuns);
@@ -131,16 +131,30 @@ public static partial class WorkflowParser
 
                 if (!coreResult.HasFatalError)
                 {
-                    // Check for unused anchors and recursive aliases after parsing while the adapter is still alive
-                    var unusedBuf = threadstaticUnusedAnchorBuf ??= new (string, TextPosition)[32];
-                    var unusedAnchors = parseReader.GetUnusedAnchors(unusedBuf);
+                    // Check for anchors and recursive aliases after parsing while the adapter is still alive
                     var recursiveBuf = threadstaticRecursiveAliasBuf ??= new (string, TextPosition, TextPosition)[32];
                     var recursiveAliases = parseReader.GetRecursiveAliases(recursiveBuf);
 
-                    for (var i = 0; i < unusedAnchors.Length; i++)
+                    if (parseMode == ParseMode.ActionMetadata)
                     {
-                        var (name, pos) = unusedAnchors[i];
-                        AddWarning(ref diagnostics, $"anchor \"{name}\" is defined but not used", pos);
+                        // The runner rejects the file for any anchor, so it makes no difference whether an anchor is used.
+                        if (parseReader.DefinedAnchors is { } anchors)
+                        {
+                            foreach (var (name, pos) in anchors)
+                            {
+                                AddError(ref diagnostics, $"anchor \"{name}\" is not allowed in action metadata. the runner does not support YAML anchors there", pos);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        var unusedBuf = threadstaticUnusedAnchorBuf ??= new (string, TextPosition)[32];
+                        var unusedAnchors = parseReader.GetUnusedAnchors(unusedBuf);
+                        for (var i = 0; i < unusedAnchors.Length; i++)
+                        {
+                            var (name, pos) = unusedAnchors[i];
+                            AddWarning(ref diagnostics, $"anchor \"{name}\" is defined but not used", pos);
+                        }
                     }
 
                     for (var i = 0; i < recursiveAliases.Length; i++)
@@ -785,8 +799,7 @@ public static partial class WorkflowParser
         // nested ParseString calls only touch the scalar tables, so the range stays dense.
         var scopesFirst = arena.PermissionScopeCount;
         var scopeCount = 0;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         reader.Read(); // consume MappingStart
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
         {
@@ -811,8 +824,7 @@ public static partial class WorkflowParser
                 keySlice.Length,
                 keyMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 "permissions"))
             {
                 reader.Read();
@@ -907,8 +919,7 @@ public static partial class WorkflowParser
         // value parsing only touches the scalar tables, so the range stays dense.
         var varsFirst = arena.EnvVarCount;
         var varCount = 0;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         reader.Read(); // consume MappingStart
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
         {
@@ -933,8 +944,7 @@ public static partial class WorkflowParser
                 keySlice.Length,
                 keyMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 sectionName.IsEmpty ? error : sectionName))
             {
                 reader.Read();
@@ -1394,7 +1404,6 @@ public static partial class WorkflowParser
             return default;
         }
 
-        // IsScalarQuoted must be called before GetScalarSlice (see ParseFloatOrExpression).
         var isQuoted = reader.IsScalarQuoted();
         var slice = reader.GetScalarSlice();
 
@@ -1458,7 +1467,6 @@ public static partial class WorkflowParser
             return default;
         }
 
-        // IsScalarQuoted must be called BEFORE GetScalarSlice (see ParseFloatOrExpression).
         var isQuoted = reader.IsScalarQuoted();
         var slice = reader.GetScalarSlice();
         var valueUtf8 = reader.GetScalarUtf8();
@@ -1499,8 +1507,7 @@ public static partial class WorkflowParser
         // but never JobEntryData rows, so the range stays dense.
         var entriesFirst = arena.JobEntryCount;
         var entryCount = 0;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         // current is MappingStart
         reader.Read();
 
@@ -1527,8 +1534,7 @@ public static partial class WorkflowParser
                 jobId.Length,
                 jobIdMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 "jobs"))
             {
                 reader.Read(); // consume key

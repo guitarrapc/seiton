@@ -363,6 +363,7 @@ Hot-path rules (per-step or per-expression) must follow:
 |----|-------|
 | `Config.ParseExpression(expr)` | `ExpressionParser.Parse()` directly |
 | `Config.GetLineStarts()` | `BuildLineStarts()` per call |
+| `Config.GetDominantLineEnding()`, `Config.GetIndentationUnit()` in a fix | `FixFormatting.DetectDominantLineEnding(utf8Yaml)` per fix |
 | `pair.Key.ToUtf8StringZeroCopy(utf8Yaml)` | `new Utf8String(span)` in loops |
 | `ReadOnlySpan<byte>` comparisons (`"latest"u8`) | Allocating strings for comparisons |
 | `stackalloc` / `ArrayPool` for scratch buffers | `new byte[]` / `new List<T>` per step |

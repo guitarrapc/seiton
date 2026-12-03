@@ -21,7 +21,7 @@ public interface IYamlStreamReader
     /// <summary>Reads and discards events until a matching <paramref name="kind"/> end event is consumed.</summary>
     public void SkipAfter(YamlEventKind kind);
 
-    /// <summary>Returns the current scalar value as a UTF-8 byte span. Valid only when <see cref="CurrentKind"/> is <see cref="YamlEventKind.Scalar"/>.</summary>
+    /// <summary>Returns the current scalar value as a UTF-8 byte span. Valid only when <see cref="CurrentKind"/> is <see cref="YamlEventKind.Scalar"/>, and only until the reader moves, because its buffer is used again.</summary>
     public ReadOnlySpan<byte> GetScalarUtf8();
 
     /// <summary>Returns the current scalar value as a zero-copy <see cref="Utf8Slice"/> into the source bytes.</summary>

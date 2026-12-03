@@ -84,7 +84,7 @@ These are **default-on** rules that frequently produce many hits on existing rep
 | `if-cond` | warning | Redundant or non-boolean `if:` expressions | Review; exclude only when intentional (not auto-fixed) |
 | `ref-version-mismatch` | warning | Tag/ref drift between caller and reusable workflow | Pin refs or exclude specific call sites |
 | `job-permissions-required` | warning | Missing explicit `permissions:` | `seiton --fix` adds minimal permissions |
-| `unpinned-uses` | mixed | Unpinned action refs | `seiton --fix --dry-run` with `fix.pinning.enable-network: true` or `--enable-pin-network` |
+| `unpinned-uses` | mixed | Unpinned action refs | `seiton --fix --dry-run` with `fix.pinning.enable-network: true` or `--enable-pin-network`; or lock with `gh actions-lock` (never edit `actions.lock` by hand) |
 
 When the user enabled **opt-in** rules (e.g. `impostor-commit`), expect **additional** errors — that is by design.
 

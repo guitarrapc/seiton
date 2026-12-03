@@ -410,7 +410,7 @@ public sealed class TemplateInjectionRule() : RuleBase(RuleId.TemplateInjection)
 
         // Skip fix when expression is inside a no-expand heredoc body (<<'EOF' / <<"EOF")
         // where shell variables won't expand
-        if (IsInsideNoExpandHereDoc(Config.Utf8Yaml, exprAbsoluteOffset))
+        if (IsInsideNoExpandHereDoc(Config, exprAbsoluteOffset))
         {
             return false;
         }
@@ -465,7 +465,7 @@ public sealed class TemplateInjectionRule() : RuleBase(RuleId.TemplateInjection)
             : "${" + envVarName + "}";
 
         // Build env insertion: insert env block after the run value
-        if (!TryBuildStepEnvInsertionEdit(Config.Utf8Yaml, step, envVarName, pathString, out var insertEdit))
+        if (!TryBuildStepEnvInsertionEdit(Config, step, envVarName, pathString, out var insertEdit))
         {
             return false;
         }

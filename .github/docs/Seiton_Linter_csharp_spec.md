@@ -288,7 +288,7 @@ The current default rule scope in C# is:
 | `deprecated-permissions` | Retired-scope notes come from `PermissionScopes.GetDeprecationNote` (generated from `data/sources/permissions/github/permissions.json`); lookup is UTF-8 span based so active scopes materialize no strings. |
 | `popular-action-inputs` | Catalog-driven via `PopularActions` generated code. Edit-distance uses `EditDistance` helper. |
 | `outdated-action-runner` | Reads `GetRunsUsing()` from `PopularActions` generated catalog. |
-| `unpinned-uses` | Local action existence checks use `ActionRefHelpers.ResolveLocalReferenceBaseDirectory` / `NormalizeFullPath`; on GitHub.com valid `$/` resolves from the repository root and is excluded from remote pinning checks. Invalid containment and configured-GHES cases receive explicit diagnostics. |
+| `unpinned-uses` | Local action existence checks use `ActionRefHelpers.ResolveLocalReferenceBaseDirectory` / `NormalizeFullPath`; on GitHub.com valid `$/` resolves from the repository root and is excluded from remote pinning checks. Invalid containment and configured-GHES cases receive explicit diagnostics. `LintConfig.GetWorkflowLock()` resolves lockfile state on demand from a fully qualified `FilePath`, also for in-memory YAML. Set `LintConfig.ReadWorkflowLockfile` to `false` to lint without the lockfile. Local action checks still use the path. `ActionsLockfileStore` keeps one parsed lockfile per repository root per `LintEngine` and reads it again when its size or last write time changes. For a repository with a lockfile it also keeps the file names of `.github/workflows` until the directory changes. Read errors are not kept. After lockfile resolution, matching a covered ref requires no allocation. |
 | `unpinned-image` | — |
 | `dangerous-triggers` | — |
 | `job-permissions-required` | Auto-fix uses `supplemental-required-permissions.json`. |
@@ -326,6 +326,7 @@ Scope notes:
 - `ActionRefResolution` includes `IsReachable` (bool): true when the commit is either the HEAD of at least one branch or is tagged in the repository's own ref namespace. When `IsTaggedCommit` is false, this is determined via the `branches-where-head` API, which establishes branch-HEAD equality rather than ancestry reachability. The `impostor-commit` rule uses this to detect fork-origin commits that exist in the repository's shared object storage but are not the HEAD of any legitimate branch and are not referenced by a tag.
 - Rule ID stability and compatibility policy follow `Seiton_Linter_spec.md` §4.4.
 - Cross-rule guardrail: `RunContextDirectUseAnalyzer.ShouldSuppressNoExpandDirectUseDiagnostic(...)` is the shared suppression gate for env/inputs no-expand context handling. Secrets intentionally diverges to keep diagnostics in shell single-quoted contexts.
+- No-expand heredocs: the bodies are found in one scan of the document and kept in `LintConfig` for the run. A heredoc can start in an earlier step, so the state at one expression depends on all lines before it. A scan for each expression made lint and fix time grow with the square of the number of expressions.
 
 ### 3.5 Rule Catalog Introspection API
 
@@ -496,6 +497,17 @@ C# fix-engine implementation must enforce the following preservation policies:
 
 - Indentation: infer from sibling keys in same mapping scope; fallback to parent + one YAML level.
 - Line endings: preserve dominant file style (`LF`/`CRLF`) and use it for inserted lines.
+- A document can have a fix for each step, so a fix must not scan the document. Line positions come from `LintConfig.GetLineStarts()`, and `LintConfig` keeps the dominant line ending and the indentation unit for the run.
+
+Time of one `LintEngine.Check` with fixes, before and after these values were kept for the run (best run, 2026-12-01). Without fixes, the first three documents took about 1.6, 6.2 and 1.9 ms both before and after. The last two took 17.7 and 22.4 ms before, and 1.6 and 2.0 ms after, because their diagnostics need the heredocs too:
+
+| Document | Fixes | Before | After |
+|---|---|---|---|
+| Benchmark workflow (Large, 45 KB) | 140 | 10.8 ms | 1.6 ms |
+| The same with four times the jobs (179 KB) | 560 | 154 ms | 6.6 ms |
+| 480 steps with `github.event.issue.title` in `run` (51 KB) | 560 | 60 ms | 2.1 ms |
+| 480 steps with `inputs` in `run` (45 KB) | 560 | 58 ms | 1.8 ms |
+| 480 steps with `env` in `run` (55 KB) | 560 | 30 ms | 2.1 ms |
 - Quote style: preserve existing quote form for scalar-to-scalar replacement when valid.
 - YAML context safety: keep node kind unless rule contract explicitly defines a kind transition.
 - Whitespace stability: avoid churn outside edit ranges and never introduce trailing spaces.

@@ -95,7 +95,7 @@ public sealed class RunInputsContextDirectUseRule() : RuleBase(RuleId.RunInputsC
 
             // Skip detection inside no-expand heredoc (<<'EOF') where shell variables don't expand
             var absoluteOffset = runNode.Slice.Offset + runNode.SourceIndexOf(bodyStart - 3);
-            if (ShouldSuppressNoExpandDirectUseDiagnostic(Config.Utf8Yaml, absoluteOffset, runNode, bodyStart - 3, _strict))
+            if (ShouldSuppressNoExpandDirectUseDiagnostic(Config, absoluteOffset, runNode, bodyStart - 3, _strict))
             {
                 continue;
             }
@@ -152,7 +152,7 @@ public sealed class RunInputsContextDirectUseRule() : RuleBase(RuleId.RunInputsC
 
         var absoluteOffset = runNode.Slice.Offset + expressionBodyStart - 3;
 
-        if (IsInsideNoExpandHereDoc(Config.Utf8Yaml, absoluteOffset))
+        if (IsInsideNoExpandHereDoc(Config, absoluteOffset))
         {
             return false;
         }
@@ -208,7 +208,7 @@ public sealed class RunInputsContextDirectUseRule() : RuleBase(RuleId.RunInputsC
             return false;
         }
 
-        if (!TryBuildStepEnvInsertionEdit(Config.Utf8Yaml, step, envVarName, expressionString, out var insertEdit))
+        if (!TryBuildStepEnvInsertionEdit(Config, step, envVarName, expressionString, out var insertEdit))
         {
             return false;
         }
@@ -237,7 +237,7 @@ public sealed class RunInputsContextDirectUseRule() : RuleBase(RuleId.RunInputsC
 
         var absoluteOffset = runNode.Slice.Offset + expressionBodyStart - 3;
 
-        if (IsInsideNoExpandHereDoc(Config.Utf8Yaml, absoluteOffset)
+        if (IsInsideNoExpandHereDoc(Config, absoluteOffset)
             || IsInsideShellSingleQuotes(runNode, expressionBodyStart - 3))
         {
             return false;
@@ -265,7 +265,7 @@ public sealed class RunInputsContextDirectUseRule() : RuleBase(RuleId.RunInputsC
             return false;
         }
 
-        if (!TryBuildStepEnvInsertionEdit(Config.Utf8Yaml, step, envVarName, expressionString, out var insertEdit))
+        if (!TryBuildStepEnvInsertionEdit(Config, step, envVarName, expressionString, out var insertEdit))
         {
             return false;
         }

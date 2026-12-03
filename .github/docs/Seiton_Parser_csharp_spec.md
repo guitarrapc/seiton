@@ -146,7 +146,7 @@ public interface IYamlStreamReader
     void SkipAfter(YamlEventKind kind);
 
     // --- Scalar value retrieval ---
-    ReadOnlySpan<byte> GetScalarUtf8();
+    ReadOnlySpan<byte> GetScalarUtf8();  // valid only until the reader moves
     Utf8Slice GetScalarSlice();
     string? GetScalarString();       // for diagnostics / fallback only
     ScalarTag GetScalarTag();        // !!str, !!bool, !!int, !!float, !!null
@@ -230,39 +230,95 @@ internal sealed ref struct VYamlStreamAdapter : IYamlStreamReader
 
 **Important**: VYaml-specific types (`ParseEventType`, `Marker`, `YamlParser`, etc.) appear only in this file. The parser core and tests never reference them.
 
-**Scalar location**: VYaml reports a scalar's decoded bytes and a mark that is already past the scalar. `GetScalarSlice`, `IsScalarQuoted`, and `CurrentStart` find the scalar by searching the source for the decoded bytes. The search position is the end of the last scalar whose slice was read. Three cases need more than a byte search: block scalars (indentation), folded lines, and quoted scalars with escapes (parser spec §2.6).
+**Scalar location**: VYaml reports a scalar's decoded bytes and a mark that is already past the scalar (parser spec §2.6). `ScalarSourceText.TryFindNext` reads the source from the search position, which is the end of the last scalar that was found. It skips white space, comments, indicators, tags, anchors, aliases, directives, document markers, nulls, and empty scalars. The token behind them is the scalar when it decodes to the bytes from VYaml:
 
-The search paths, in the order they are tried:
-
-| Path | Range that is read |
+| Token | How it is compared |
 |---|---|
-| Byte search for the decoded value (`GetScalarSlice`, `IsScalarQuoted`) | From the search position to the first match. When there is no match behind the search position, the search runs again from offset 0 |
-| Block scalar and folded line resolution | From the search position, when the byte search finds nothing or the value has a line break |
-| Guess | The tokenizer mark, moved back so that the value fits in the source. It is reported as "not found" |
-| Check for a quoted scalar with escapes | From the search position to two bytes past the match. With no match, to the tokenizer mark. The full comparison runs only when these bytes hold a backslash or a doubled single quote |
-| Quoted scalar that continues on the next line, without escapes | Only when there is no match and no escape: the first quote behind the search position is tried. Its line break is a space in the decoded value, so the byte search cannot find it |
-| `CurrentStart` | The last match between the search position and the tokenizer mark. When the search position is already past the scalar, the whole source up to the mark |
+| Quoted scalar | `QuotedScalarText.TryMatch` |
+| Block scalar | Line by line, without the indentation. The indentation is the number of spaces before the first text in the source, less the number before it in the value. An indentation in the header is relative to the parent node, which is not known here |
+| Plain scalar | Line by line. White space at a line break is dropped, one line break is a space, and of several line breaks one or more are kept |
 
-Rules that keep these paths consistent:
+When the token does not decode to the value, the bytes of the value are searched between the search position and the tokenizer mark, which is never before the end of the scalar. When they are not there, the slice is a guess at the mark. In 1,819 real files (140,734 scalars) and in random YAML (39 million scalars), no scalar with a value needed either (2026-12-01).
 
-- **One answer for one event**: the slice of the current scalar is kept until the reader moves. A second `GetScalarSlice` returns it, and `IsScalarQuoted` answers for the same scalar when it is asked after the slice. Without this, the second search starts behind the scalar. The retry from offset 0 hides that for a plain scalar, and an escaped scalar is not found.
-- **Every scalar moves the search position**: when the reader leaves a scalar whose slice was not read, it finds the scalar first. `SkipCurrentNode` does the same for each scalar that it skips. Two kinds of scalar are left unread: a known key, which the parser matches by its decoded bytes, and a skipped node. Without this step the next scalar is searched from before them, and a value whose text also occurs there is found there: `shell: sh` gave the `sh` of `shell`, and `author: A` followed by `name: A` gave the name the position of the author.
-- **Comments in the candidate search**: a quote inside a comment cannot open a scalar. The comment of a line is found once for the line, and the quotes on the line are followed, because `#` inside a quoted scalar is text.
-- **A line is read once**: both comment checks keep the line that they read last and where its comment starts. Every scalar asks whether its match is in a comment. A walk back to the start of the line for each scalar takes quadratic time when many scalars are on one line.
+Rules that keep this consistent:
 
-**Lesson learned**: the cost of a search step must be measured on a long line, not only on a normal workflow. A flow sequence of 32,000 plain items on one line under a skipped key parsed in 5.5 ms before skipped scalars were located, in 2,731 ms after, and in 6.6 ms with the kept line. The walk back was in the reader before, so the same sequence under a parsed key (`branches:`) took 3,343 ms on `main`. It takes 740 ms now. That case is still not linear, and the rest of its cost was not looked for.
+- **One answer for one event**: the slice, the quoting, and the start of the current scalar are found once and kept until the reader moves. The parser asks for them in any order. A second read would start behind the scalar.
+- **Every scalar moves the search position**: when the reader leaves a scalar whose slice was not read, it finds the scalar first. `SkipCurrentNode` does the same for each scalar that it skips. Two kinds of scalar are left unread: a known key, which the parser matches by its decoded bytes, and a skipped node. Without this step the next scalar is searched from before them.
+- **A null or an empty scalar does not move the search position**: it has no text of its own in the events, so the read skips its spelling.
 
-Measured in the same way as below, on a 10.6 KB workflow (2026-11-30):
+**Line and column**: the parser asks for a position of every scalar, often more than once, and VYaml has no line for an offset. `TextPositionCursor` keeps the last offset and its line, and continues the count from there. Most offsets are in document order. An alias goes back, because its scalars are at the anchor. The count then goes back from the kept line or starts again at the start of the document, whichever is nearer. Only `\n` ends a line, the column counts bytes, and an offset behind the end of the source has the line and column of the end.
 
-- The first and third rule, and the skipped node, against the commit before them: the fastest of 8 runs is 669 us before and 665 us after for parse, and 774 us before and 775 us after for parse and lint. The other runs moved between 665 us and 1103 us on both sides in that session, so they show no difference.
-- The search for each unread key, against the commit before it, in 20 alternating runs. This rule adds one search for each known key. Parse: fastest run 673 us before and 681 us after (+1%), median 692 us before and 708 us after (+2%). Parse and lint: fastest run 771 us before and 780 us after (+1%), median 809 us before and 805 us after.
-- The kept line, against the commit before it, in 20 alternating runs. Parse: fastest run 685 us before and 643 us after, median 723 us before and 698 us after. Parse and lint: fastest run 787 us before and 757 us after, median 823 us before and 801 us after. A normal workflow is not slower.
+Measured variants that are not used (fastest of 2 process runs, 2026-12-01):
 
-Measured against the commit before the check, on one machine (2026-11-30):
+| Variant | Document | Variant | Used |
+|---|---|---|---|
+| Starts again at the start each time it goes back | 226 KB, an anchor and two aliases in each of 1,200 jobs | 12.3 ms | 10.1 ms |
+| Never starts again at the start | 86 KB, one anchor at the top and 1,500 aliases | 4.0 ms | 3.6 ms |
+| Counts byte by byte | 86 KB, one anchor at the top and 1,500 aliases | 17.7 ms | 3.6 ms |
 
-- `Allocated` is unchanged: 248 B, 848 B, and 2608 B for `WorkflowParser.Parse`.
-- Parse time for a 6.9 KB workflow, best of 25 rounds in each of 16 alternating process runs: 432 to 442 us before. After, 444 to 456 us in about two runs of three (+2% to +5%), and 496 to 510 us in the others (+14% to +17%).
-- The slower runs also occurred with the check switched off, and with the new methods marked `NoInlining`. With dynamic PGO disabled, the commit before the check shows two speeds as well. The cause was not found. These measurements do not separate the work of the check from other effects, such as the layout of the compiled code.
+On a 9 KB workflow without anchors, every variant took 176 to 186 us.
+
+**Lesson learned**: the cost of a search step must be measured on a long document, not only on a normal workflow. Parse time with 16,000 values (best of 3 runs, 2026-12-01), before and after the search was replaced:
+
+| Document | Before | After |
+|---|---|---|
+| `env` values on two lines, all different | 8,667 ms | 1,448 ms |
+| `env` values on two lines, all equal | the sizes 4,000 to 16,000 were not done after 40 s | 1,125 ms |
+| `env` values on one line | 1,057 ms | 1,035 ms |
+| One name of 16,000 lines | 2.1 ms | 1.4 ms |
+
+The time that was left grew with the square of the number of scalars, because each position counted the lines from the start of the document. The same documents, and others, before and after `TextPositionCursor` (best of 3 runs or more, 2026-12-01):
+
+| Document | Before | After |
+|---|---|---|
+| `env` values on two lines, 16,000 keys | 1,455 ms | 177 ms |
+| `env` values on one line, 16,000 keys | 1,060 ms | 176 ms |
+| Flow sequence of 16,000 values on one line | 176 ms | 22 ms |
+| Block sequence of 16,000 `null` | 325 ms | 9 ms |
+| Workflow of 9 KB | 0.72 ms | 0.18 ms |
+| Workflow of 58 KB | 24.0 ms | 1.1 ms |
+| Workflow of 469 KB | 1,524 ms | 9.1 ms |
+| Workflow of 6 KB with 120 job secrets | 0.44 ms | 0.11 ms |
+
+| Benchmark (mean of a short run) | Small | Medium | Large |
+|---|---|---|---|
+| `WorkflowParser.Parse` | 37.5 to 27.7 us | 947 to 214 us | 15.8 to 0.96 ms |
+| `LintEngine.Check` | 52.8 to 42.2 us | 1,057 to 339 us | 16.4 to 1.55 ms |
+| `LintEngine.Check` with fixes | 58.2 to 55.3 us | 1,591 to 799 us | 25.7 to 10.7 ms |
+
+`Allocated` of the benchmarks is unchanged. A sequence now grows with its length. A mapping still grew with the square of the number of its keys, because the duplicate check compared a key with all keys before it.
+
+**Duplicate keys**: `DynamicKeySet` holds the keys of one mapping. Up to 64 keys are offsets in the caller's stack buffer, and each new key is compared with all of them. A larger mapping also gets a hash table. The hash is of the key with bit 5 of each byte set, so keys that differ only in letter case have the same hash. Only `EqualsAsciiIgnoreCase` decides. Rules that keep the result the same as for a comparison with all keys:
+
+- The value of the new key is compared with the source text of the keys before it. The two differ for a key with escapes, so a key is found by the hash of its value and stored by the hash of its source text.
+- Two keys with the same source text can both be in the set, and the diagnostic shows the first one. Keys are put into the table in document order, also when the table grows.
+
+Parse time before and after the table (best of 3 runs or more, 2026-12-01):
+
+| Document | Before | After |
+|---|---|---|
+| `env` values on one line, 16,000 keys | 177 ms | 42 ms |
+| `env` values on two lines, 16,000 keys | 177 ms | 49 ms |
+| 8,000 jobs | 61 ms | 16 ms |
+| 2,000 jobs, 64 `env` keys in each | 80 ms | 76 ms |
+| 2,000 jobs, 130 `env` keys in each | 177 ms | 136 ms |
+
+The table costs an allocation for a mapping with more than 64 keys: 2,296 B instead of 1,248 B for 65 keys. None of 1,818 real files has such a mapping.
+
+The diagnostic of a duplicate shows the line and column of the first key. `DynamicKeySet` has a `TextPositionCursor` of its own for them. It starts at the first duplicate, because the first key is in the same mapping, and the start of the document can be far away. The cursor of the reader is not used: it would go back to the first key and forward again for each duplicate. Parse time when each position was counted from the start of the document, and with the cursor (PGO off, fastest of 4 process runs or more, 2026-12-01 and 2026-12-02):
+
+| Document | Before | After |
+|---|---|---|
+| 16,000 `env` keys, then all of them again | 573 ms | 17 ms |
+| The same, the second time in reverse order | 578 ms | 18 ms |
+| The same, the second time in random order | 575 ms | 24 ms |
+| The same on one line, the second time in random order | 517 ms | 25 ms |
+| 4,000 jobs, one duplicate in each | 286 ms | 17 ms |
+| 2,000 jobs, one duplicate in each, 100 keys after its first key | 1,227 ms | 167 ms |
+
+A document with 16,000 keys and no duplicate took 7.9 ms before and after. `Allocated` is unchanged. A random order still reads a part of the mapping for each duplicate. A table of line starts would avoid that, but it allocates, and C# does not let the reader be passed to `TryRegisterDynamicKey` together with a `DynamicKeySet` that holds stack memory.
+
+The search alone, measured against the commit before it, on one machine with a 10.2 KB workflow, in 8 alternating process runs (2026-12-01): parse, fastest run 553 us before and 528 us after, median 557 us before and 539 us after (-3%). Parse and lint: fastest run 652 us before and 620 us after, median 656 us before and 628 us after (-4%). The runs after the change show two speeds, about 530 us and 585 us for parse. `Allocated` is unchanged: 248 B, 848 B, and 2608 B for `WorkflowParser.Parse`, and the six `CoreLintBenchmark` values.
 
 **Unescaped value storage** (parser spec §2.6): `AstArena` holds two pooled `NodeTable`s, one row per kept value (string index, first byte, length) and one byte store. Both stay empty for a document without escaped quoted scalars, so such a document pays one count check per read. Rows are appended in string index order, and a read finds its row by binary search. `WorkflowParser.AddStringValue` is the single place that keeps a value. It compares the slice with the decoded bytes only for a quoted scalar. `QuotedScalarText.TryMatch` is the one walk over quoted source text. The reader uses it to locate a scalar, the arena uses it to accept a value, and `SourceIndexOf` uses it to map an index. The map is computed on demand and is not stored: only a scalar with escapes needs it, and such scalars are few.
 
@@ -318,7 +374,38 @@ Alias resolution is a current-contract feature owned entirely by the adapter lay
 - **Mechanism**: `VYamlStreamAdapter` implements event-buffering alias resolution. When a YAML anchor event (`&name`) is encountered, the associated node's event sequence is recorded in an in-memory store keyed by VYaml's internal anchor ID. When a YAML alias event (`*name`) is encountered, the stored event sequence is replayed to the parser core as if the aliased node appeared inline.
 - **Parser core contract**: The parser core receives alias-normalized events. It never sees raw `Alias` events on a success path.
 - **Supported anchor targets**: scalar, sequence, mapping, step mapping, job mapping (see Spec §3.1.1).
-- **Known VYaml behavior**: VYaml's `TryGetCurrentAnchor()` continues to return the last-seen anchor ID for all events following the anchored node (including `MappingEnd`, `SequenceEnd`, etc.). The adapter guards against this by restricting new anchor recordings to opener events (Scalar, MappingStart, SequenceStart) and by skipping anchors that are already stored.
+- **Known VYaml behavior**: `TryGetCurrentAnchor()` keeps the last anchor for events that are not a node in the source: the end of a collection, and the null of an item without a value (`-`). The adapter looks only at scalars and starts of collections, and only the first event with an anchor ID has the anchor. Each anchor has an ID of its own, also when its name is used again.
+- **Skipped nodes**: the parser skips a node that it reports, for example the value of an unknown key or of a duplicate. `SkipCurrentNode` reads the events of the node with `Read()`, so that an anchored node around it records them, an anchor in it can be used later, and an alias in it counts as a use of its anchor.
+- **Recording**: the events of all anchored nodes are in one list, each one once. An anchor is the index of its first event. An alias in an anchored node is one event with the index of its anchor, and is expanded each time it is replayed, so the list does not grow faster than the source. Replays are a stack of positions in the list. A recursive alias is an `Alias` event with the position of the alias.
+- **Classification**: `ParseClassified` first reads the keys of the root to find `jobs` and `runs`, and skips all values. This read is `keysOnly`: it does not resolve anchors and does not locate scalars.
+- **Limits** (parser spec §3.1.1): `Read()` counts events, levels, and the text of replayed scalars. It checks the limits for replayed events only. The depth limit is `YamlParser.MaxDepth`.
+
+- **Position of an anchor**: VYaml has no position for an anchor. The adapter searches for `&name` from the end of the last scalar or the last anchor, whichever is later, to the mark of the current event, and skips comments.
+- **Root anchor**: `SkipHeader` moves to the root without `Read()`, so it records the name and position of a root anchor itself. The root has no event recording, because an alias of the root is in the root. The anchor counts as used, so a workflow gets no unused-anchor warning for it.
+
+Until 2026-12-02 `SkipCurrentNode` read the events without recording them. A duplicate key in an anchored mapping ended the parse with a fatal error at the alias, an alias behind an anchored node with an unknown key was reported as recursive, and an anchor that was only used in a skipped node was reported as unused. Two more events were lost without any skipped node, so a valid document had wrong diagnostics: the first event of an alias in a nested anchor, and a sequence at the start of a nested anchored sequence.
+
+**Lesson learned**: a document with aliases must give the same result as the document with a copy for each alias. Random workflows were written both ways, and the parser diagnostics and values compared (2026-12-02). Before the change, 10,486 of 60,000 valid documents and 47,209 of 60,000 documents with skipped nodes were different. After it, none of 200,000 was. Two known differences are left out of the comparison: positions, and the warning for an unused anchor.
+
+Measured against the commit before (fastest of 4 alternating process runs, 2026-12-02): parse of a 9 KB workflow 162 us before and 151 us after, 58 KB 1,032 us and 975 us, 86 KB with 1,500 aliases 3.29 ms and 3.12 ms, 154 KB of jobs with large unknown keys 6.39 ms and 6.52 ms. The classification read takes less time than before, and the read that records takes more. `Allocated` is unchanged for a document without anchors (360 B, 960 B, and 2,720 B for the benchmark workflows with PGO off). A document with 1,200 anchors went from 5.30 MB to 4.55 MB, because the classification read no longer records them.
+
+**Lesson learned**: the position of an anchor was the first `&name` after the last scalar, also in a comment, in a longer name, or of an anchor with the same name that was found before. An anchored collection has no scalar, so several anchors can follow one scalar. The names and positions were compared with those of YamlDotNet for 178,765 random action files with 908,852 anchors (2026-12-02), and none was different. YamlDotNet could not read another 21,235 of the random files.
+
+**Lesson learned**: the events of an alias were copied into each open recording. That grew exponentially for aliases of aliases, and each event was in as many lists as anchors were open. The number of nodes alone is not enough as a limit. Worst cases found (2026-12-02, process start included):
+
+| Document | Before | After |
+|---|---|---|
+| 7 levels of 10 aliases in a matrix (538 B) | Out of memory with a 4 GB heap | Error, 12 MB |
+| 50 open anchors around 45,000 nodes without aliases (90 KB) | 252 MB | 8 MB |
+| 50 open anchors around 51,494 nodes, mostly from aliases (666 B) | 252 MB | Error, 0.2 MB |
+| 28 anchors with 50 levels each around the one before, in a matrix (3.5 KB, about 40,000 nodes) | Stack overflow, the process ends | Error for the depth |
+| 1,000 aliases of a 100 KB `run` (123 KB, 4,023 nodes) | 68 s of lint | Error for the text |
+| 157 aliases of a 100 KB `run`, just below the limit for text (109 KB) | Not measured | 11 s of lint |
+
+The last document is slow because the time of lint grows faster than the length of a script, also without aliases.
+
+An independent replay that counts like GitHub gave the same limit at the same line for 34,993 random documents, with 2,382 over the limit for depth, 1,292 for nodes, and 2,361 for text. The comparison with copies found no difference in 200,000 random workflows, and the diagnostics of 2,154 real files and 20,000 random documents did not change. Parse time of a 47 KB workflow without anchors is the same (1,522 us before, 1,507 us after, fastest of 10 process runs), and so is `Allocated` (14,264 B). A document with 1,200 anchors went from 3.30 MB to 2.63 MB.
+
 - **Adapter alias failures** are normalized into fatal parse diagnostics at the `WorkflowParser.Parse` entrypoint.
 - **Parser core** does not directly manipulate anchor/alias graph structures.
 
@@ -686,7 +773,7 @@ private void ParseMappingInline(
     // 1. Check for null scalar → allowEmpty ? return : error
     // 2. Expect MappingStart
     // 3. Loop: Read key as ReadOnlySpan<byte>
-    //    - Detect duplicate keys via TryRegisterDynamicKey (offset-based stackalloc store;
+    //    - Detect duplicate keys via TryRegisterDynamicKey (DynamicKeySet, §0.4.5;
     //      unconditionally ASCII case-insensitive — the shared spec's caseSensitive mode
     //      has no case-sensitive user in the C# implementation)
     //    - Detect "<<" merge key → error
@@ -698,7 +785,9 @@ private void ParseMappingInline(
 }
 ```
 
-**Key design:** The caller reads `reader.GetScalarUtf8()` to get the key as `ReadOnlySpan<byte>`, performs `SequenceEqual` comparisons against UTF-8 literal constants (`"name"u8`, `"jobs"u8`, etc.), and never materializes `System.String`.
+**Key design:** The caller reads `reader.GetScalarUtf8()` to get the key as `ReadOnlySpan<byte>`, performs `SequenceEqual` comparisons against UTF-8 literal constants (`"name"u8`, `"jobs"u8`, etc.), and never materializes `System.String`. The span is valid only until the reader moves, because VYaml uses the buffer of a scalar again. A message that is written behind the value takes the key from the source (`DecodeUtf8(source, keySlice)`).
+
+**Lesson learned**: the messages `outputs.K must be string`, `with.K must be string` (of a job and of a step), and `secrets.K must be string` read the span of the key behind the value, and had a part of the value in the key: `outputs.def` for `outputs: {abc: [defgh]}`. It was right only when the value had no text or when its buffer was another one. In 2,154 real files and 25 changed copies of each, 132 of 330 such messages were wrong (2026-12-02). No other use was found with a reader that overwrites the bytes of a scalar when it moves. `ScalarSpanLifetimeTests` keeps this check, and runs it on each fixture with each value replaced by a sequence.
 
 ### 3.3 Workflow Parse (Spec §3.2)
 

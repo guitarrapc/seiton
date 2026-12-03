@@ -6,7 +6,7 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-Not started. No code, data, or documentation other than this file has changed.
+F1 (offline rules) is implemented on branch `lock`. The other findings are not started.
 
 | Item | Value |
 |---|---|
@@ -14,7 +14,7 @@ Not started. No code, data, or documentation other than this file has changed.
 | Base commit | `24f5984` (`main`) |
 | Latest release | 1.8.0 |
 | Findings | 14 (6 high, 5 medium, 3 low) |
-| Decisions open | 10 (§5). D1, D2, and D5 need the owner's decision before their step starts. |
+| Decisions open | 9 (§5). D2 and D5 need the owner's decision before their step starts. D1 is decided. |
 
 ## 1. How the gaps were found
 
@@ -29,7 +29,7 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 
 | ID | Priority | Upstream fact | Seiton today | Effect | Evidence |
 |---|---|---|---|---|---|
-| F1 | High | Workflow dependency lockfiles are generally available (2026-10-28) | `actions.lock` is ignored | False positive, and `--fix` makes the workflow disagree with its lockfile | Reproduced (dry run), upstream guide |
+| F1 | High | Workflow dependency lockfiles are generally available (2026-10-28) | Offline rules: implemented. Before: `actions.lock` was ignored. Online rules still ignore it | Before: false positive, and `--fix` made the workflow disagree with its lockfile | Reproduced (dry run), upstream guide |
 | F2 | High | Node 20 removed (2026-09-23) | Only node12 and node16 are known as deprecated | Missed finding | Reproduced |
 | F3 | High | `ubuntu-22.04*` deprecated (2026-09-17), VS2026 labels deprecated (2026-12-01) | `deprecated-labels.json` is empty and no rule reads it | Missed finding | Reproduced |
 | F4 | High | Only seven triggers may write the default-branch cache | Three low-trust triggers are built in | Missed finding | Reproduced |
@@ -50,7 +50,21 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 
 **Upstream.** `.github/workflows/actions.lock` records the commit for each action an onboarded workflow uses. GitHub runs the recorded commit and states that SHA pinning in the workflow file is no longer necessary for such workflows. GitHub code search returned about 4,780 files on 2026-12-01, among them `python/cpython` and `home-assistant/core`.
 
-**Seiton today.** With a lockfile that covers `actions/checkout@v7.0.1`, `unpinned-uses` still warns, and `--fix --enable-pin-network --dry-run` rewrites the reference to a SHA. The `gh actions-lock` troubleshooting guide says that a SHA-pinned `uses:` needs an entry keyed by that SHA and that an entry for the matching tag does not cover it. Applying the fix therefore makes the workflow disagree with its lockfile.
+**Seiton before F1.** With a lockfile that covers `actions/checkout@v7.0.1`, `unpinned-uses` warned, and `--fix --enable-pin-network --dry-run` rewrote the reference to a SHA. The `gh actions-lock` troubleshooting guide says that a SHA-pinned `uses:` needs an entry keyed by that SHA and that an entry for the matching tag does not cover it. Applying the fix therefore made the workflow disagree with its lockfile.
+
+**Implemented** (`Seiton_Linter_spec.md` §4.5.4). What differs from the plan below:
+
+- The format comes from the JSON schemas in `github/actions-lockfile`. Seiton validates the lockfile fields locally. See the linter spec §4.5.4 for checks delegated to `gh actions-lock --verify` and GitHub. Of 150 lockfiles found by code search, 149 are accepted. The other one is v0.0.1.
+- The lockfile is read on the first unpinned step that needs it, and not for each repository root in advance (Change, item 1).
+- Pin remediation is also withheld when the lockfile cannot be used, because it is then unknown whether the workflow is onboarded.
+- Each affected step warning gives the reason for an unusable lockfile so it stays visible after suppression. It also suggests `gh actions-lock --verify`, an update of Seiton when the version is newer, or an upgrade of the lockfile when it is v0.0.1.
+- A ref in `action.yml` that the lockfile records is still reported, but not rewritten (Change, item 4). A workflow in the lockfile that calls the action needs an entry for the ref as written, and `gh actions-lock` adds no entries for `./` calls.
+- The ref is compared as written, also for a full SHA (Matching). This is how `github/actions-lockfile` compares it. `gh actions-lock` compares full SHAs in lower case and writes them in lower case to the lockfile.
+- The rejection conditions are stricter than the test list below, because the parsers of GitHub and Seiton must not read one file in two ways. See §4.5.4.
+- Owner's decisions: migration is suggested as a hint only (no new rule), `--fix` names the `gh actions-lock` command and does not run it, and refs in `action.yml` stay reported but are not rewritten.
+- With a lockfile present, the suggested command names the workflow. The command without arguments onboards every workflow, which is wrong for a repository that adopts lockfiles gradually.
+
+`unpinned-uses` reports before and after on repositories with a lockfile: `python/cpython` 72 → 0, `home-assistant/core` 136 → 0, `icsharpcode/ILSpy` 48 → 0, `coollabsio/coolify` 34 → 0, `nats-io/nats-server` 65 → 1, `github/gh-actions-lock` 11 → 0, `github/actions-lockfile` 5 → 0. The remaining one is a reusable workflow call, which the lockfile does not cover.
 
 **Lockfile contract** (read from `gh-actions-lock` and five public lockfiles, all `version: 'v0.0.3'`):
 
@@ -245,7 +259,7 @@ Each row is one pull request. Every step is independent of the others except whe
 | 0 | Baselines (§6) | Needed before any code change |
 | 1 | F8 | Data only, removes false-positive errors |
 | 2 | F5, F7 | Removes a false-positive error and makes later drift visible |
-| 3 | F1, offline rules | Stops the fix from breaking locked workflows |
+| 3 | F1, offline rules (done) | Stops the fix from breaking locked workflows |
 | 4 | F2 | After step 1, which changes the same `targets.json` entries |
 | 5 | F3, F6, F9 | All runner labels |
 | 6 | F4, F10 | All cache access |
@@ -256,7 +270,7 @@ Each row is one pull request. Every step is independent of the others except whe
 
 | ID | Question | Recommendation | Owner decision needed |
 |---|---|---|---|
-| D1 | May `unpinned-uses` accept a step covered by the lockfile? This relaxes a rule. | Yes, only for steps of onboarded workflows, under the conditions in §3.1. Isolate it in its own commit. | Yes |
+| D1 | May `unpinned-uses` accept a step covered by the lockfile? This relaxes a rule. | Yes, only for steps of onboarded workflows, under the conditions in §3.1. | **Decided 2026-12-01: yes** |
 | D2 | Severity for node20 actions? | Warning. GitHub runs them on Node 24, so an error would overstate it and would newly fail every workflow on `checkout@v4`. Keep node12 and node16 as errors with a corrected message. | Yes |
 | D3 | Severity for a local action with `runs.using: node20`? | Warning, the same as D2. | With D2 |
 | D4 | Follow the docs in full for low-trust triggers, or only events an outsider can trigger? | In full. The 2026-06-26 announcement limits it to events that outsiders can trigger, but the current reference does not. A save on any of these events is refused, so the step warning is correct for all of them. | No |
@@ -308,7 +322,7 @@ Update `Seiton_Linter_go_spec.md` and `Seiton_Parser_go_spec.md` where the share
 
 ## 8. Sources
 
-- Lockfiles: <https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available>, <https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles>, <https://github.com/github/gh-actions-lock/blob/main/docs/troubleshooting.md>
+- Lockfiles: <https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available>, <https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles>, <https://github.com/github/gh-actions-lock/blob/main/docs/troubleshooting.md>, <https://github.com/github/actions-lockfile>
 - Node 20: <https://github.blog/changelog/2026-09-23-node-20-is-no-longer-available-in-github-actions>
 - Runner labels: <https://github.com/actions/runner-images/issues/14254>, <https://github.com/actions/runner-images/issues/15373>, <https://github.com/actions/runner-images/issues/14748>, <https://github.blog/changelog/2026-09-17-ubuntu-26-generally-available-and-latest-migration>
 - Cache: <https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching>, <https://github.blog/changelog/2026-06-26-read-only-actions-cache-for-untrusted-triggers>, <https://github.blog/changelog/2026-09-10-control-github-actions-cache-access-with-cache-mode>

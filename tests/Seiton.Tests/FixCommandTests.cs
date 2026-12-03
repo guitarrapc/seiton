@@ -611,6 +611,148 @@ public sealed class FixCommandTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Fix_OnboardedWorkflow_DoesNotPinActions(bool enablePinNetwork)
+    {
+        var repoDir = Path.Combine(Path.GetTempPath(), "Seiton.Tests", Guid.NewGuid().ToString("N"));
+        var workflowsDir = Path.Combine(repoDir, ".github", "workflows");
+        Directory.CreateDirectory(Path.Combine(repoDir, ".git"));
+        Directory.CreateDirectory(workflowsDir);
+        var filePath = Path.Combine(workflowsDir, "ci.yml");
+        const string Yaml = """
+            on: push
+            permissions: {}
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 5
+                permissions: {}
+                steps:
+                  - uses: octo-org/locked@v1
+                  - uses: octo-org/not-locked@v1
+
+            """;
+        File.WriteAllText(filePath, Yaml);
+        File.WriteAllText(Path.Combine(workflowsDir, "actions.lock"), $"""
+            version: 'v0.0.3'
+            workflows:
+                '.github/workflows/ci.yml':
+                    - 'octo-org/locked@v1'
+            dependencies:
+                'octo-org/locked@v1':
+                    ref: 'v1'
+                    commit: 'sha1-{new string('a', 40)}'
+                    owner_id: 1
+                    repo_id: 1
+
+            """);
+
+        try
+        {
+            using var sw = new StringWriter();
+            using var stderr = new StringWriter();
+
+            await FixCommand.RunAsync(
+                [filePath],
+                config: null,
+                stdinFilename: "stdin.yml",
+                ignore: [],
+                minSeverity: null,
+                format: OutputFormat.Text,
+                formatExplicitlySet: true,
+                oneline: true,
+                color: ColorMode.Never,
+                noColor: true,
+                verboseLevel: VerboseLevel.Off,
+                dryRun: false,
+                check: false,
+                enablePinNetwork: enablePinNetwork,
+                enableImageNetwork: false,
+                includeActions: false,
+                output: sw,
+                error: stderr);
+
+            await Assert.That(File.ReadAllText(filePath)).IsEqualTo(Yaml);
+            await Assert.That(sw.ToString()).DoesNotContain("octo-org/locked@v1");
+            await Assert.That(sw.ToString()).Contains("octo-org/not-locked@v1");
+            await Assert.That(sw.ToString()).Contains("actions.lock");
+            await Assert.That(stderr.ToString()).DoesNotContain("--enable-pin-network");
+            await Assert.That(stderr.ToString()).Contains("gh actions-lock .github/workflows/ci.yml");
+        }
+        finally
+        {
+            Directory.Delete(repoDir, recursive: true);
+        }
+    }
+
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    public async Task Fix_WorkflowWithoutLockfile_RunsPinningOrSuggestsLockfile(bool enablePinNetwork, bool enableInConfig)
+    {
+        var isPinningEnabled = enablePinNetwork || enableInConfig;
+        var configPath = enableInConfig ? CreateConfigFile("fix:\n  pinning:\n    enable-network: true\n") : null;
+        var repoDir = Path.Combine(Path.GetTempPath(), "Seiton.Tests", Guid.NewGuid().ToString("N"));
+        var workflowsDir = Path.Combine(repoDir, ".github", "workflows");
+        Directory.CreateDirectory(Path.Combine(repoDir, ".git"));
+        Directory.CreateDirectory(workflowsDir);
+        var filePath = Path.Combine(workflowsDir, "ci.yml");
+        File.WriteAllText(filePath, """
+            on: push
+            permissions: {}
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 5
+                permissions: {}
+                steps:
+                  - uses: octo-org/a@main
+
+            """);
+
+        try
+        {
+            using var sw = new StringWriter();
+            using var stderr = new StringWriter();
+
+            await FixCommand.RunAsync(
+                [filePath],
+                config: configPath,
+                stdinFilename: "stdin.yml",
+                ignore: [],
+                minSeverity: null,
+                format: OutputFormat.Text,
+                formatExplicitlySet: true,
+                oneline: false,
+                color: ColorMode.Never,
+                noColor: true,
+                verboseLevel: VerboseLevel.Off,
+                dryRun: false,
+                check: false,
+                enablePinNetwork: enablePinNetwork,
+                enableImageNetwork: false,
+                includeActions: false,
+                output: sw,
+                error: stderr);
+
+            // The remediation runs, but the default of fix.pinning.exclude-branches ends it before a request.
+            await Assert.That(sw.ToString().Contains("pinning skipped: ref 'main'")).IsEqualTo(isPinningEnabled);
+            await Assert.That(stderr.ToString().Contains("--enable-pin-network")).IsEqualTo(!isPinningEnabled);
+            await Assert.That(stderr.ToString().Contains($"hint: or run 'gh actions-lock' from the repository root '{repoDir}' ")).IsEqualTo(!isPinningEnabled);
+        }
+        finally
+        {
+            Directory.Delete(repoDir, recursive: true);
+            if (configPath is not null)
+            {
+                File.Delete(configPath);
+            }
+        }
+    }
+
+    [Test]
     public async Task Fix_InvalidConfig_IgnoreActionsString_ReportsConfigError()
     {
         // The old ignore-actions format (bare string) is no longer valid.

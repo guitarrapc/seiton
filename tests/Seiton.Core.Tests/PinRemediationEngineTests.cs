@@ -33,6 +33,64 @@ public sealed class PinRemediationEngineTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RemediateAsync_UsesWithoutReferenceToResolve_IsNotCounted(bool hasActionResolver)
+    {
+        var source = Encoding.UTF8.GetBytes("steps:\n  - uses: actions/checkout@v4\n");
+        var diagnostics = new[]
+        {
+            new Diagnostic(DiagnosticSeverity.Warning, "withheld", new TextRange(0, source.Length, 1, 1, 2, 30), RuleId: "unpinned-uses"),
+            new Diagnostic(
+                DiagnosticSeverity.Warning,
+                "withheld",
+                new TextRange(0, source.Length, 1, 1, 2, 30),
+                RuleId: "unpinned-uses",
+                Metadata: PinDiagnosticMetadata.ForLockfile(".github/workflows/ci.yml")),
+        };
+        var resolver = new DelegateActionShaResolver((_, _, _, _) => throw new InvalidOperationException("nothing to resolve"));
+        var engine = new PinRemediationEngine(
+            hasActionResolver ? resolver : null,
+            new DelegateImageDigestResolver((_, _) => Task.FromResult(default(ImageDigestResolution))),
+            new FixPinningConfig { EnableNetwork = true },
+            new FixImagesConfig { EnableNetwork = true },
+            new NetworkConfig());
+
+        var result = await engine.RemediateAsync(diagnostics, source);
+
+        await Assert.That(result.ResolvedCount).IsEqualTo(0);
+        await Assert.That(result.SkippedCount).IsEqualTo(0);
+        await Assert.That(result.FailedCount).IsEqualTo(0);
+        await Assert.That(result.Diagnostics.SequenceEqual(diagnostics)).IsTrue();
+    }
+
+    [Test]
+    public async Task RemediateAsync_UsesWithReferenceButNoActionResolver_IsSkipped()
+    {
+        var source = Encoding.UTF8.GetBytes("steps:\n  - uses: actions/checkout@v4\n");
+        var diagnostics = new[]
+        {
+            new Diagnostic(
+                DiagnosticSeverity.Warning,
+                "not pinned",
+                new TextRange(0, source.Length, 1, 1, 2, 30),
+                RuleId: "unpinned-uses",
+                Metadata: PinDiagnosticMetadata.ForUsesRef("actions/checkout@v4")),
+        };
+        var engine = new PinRemediationEngine(
+            null,
+            new DelegateImageDigestResolver((_, _) => Task.FromResult(default(ImageDigestResolution))),
+            new FixPinningConfig(),
+            new FixImagesConfig { EnableNetwork = true },
+            new NetworkConfig());
+
+        var result = await engine.RemediateAsync(diagnostics, source);
+
+        await Assert.That(result.SkippedCount).IsEqualTo(1);
+        await Assert.That(result.FailedCount).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task RemediateAsync_ResolveSkipFail_AreCountedCorrectly_WhenFailOpenTrue()
     {
         var yaml = "steps:\n  - uses: actions/checkout@v4\n  - uses: docker://ghcr.io/astral-sh/uv:latest\n";

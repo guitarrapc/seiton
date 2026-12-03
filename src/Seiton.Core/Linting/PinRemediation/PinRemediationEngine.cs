@@ -124,13 +124,17 @@ public sealed class PinRemediationEngine(
         byte[] utf8Yaml,
         CancellationToken cancellationToken)
     {
+        if (!PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out var usesRef))
+        {
+            return new RemediationOutcome(diagnostic, RemediationStatus.None);
+        }
+
         if (_actionShaResolver is null)
         {
             return new RemediationOutcome(diagnostic, RemediationStatus.Skipped);
         }
 
-        if (!PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out var usesRef)
-            || !TryParseActionReference(usesRef, out var owner, out var repo, out var currentRef))
+        if (!TryParseActionReference(usesRef, out var owner, out var repo, out var currentRef))
         {
             return new RemediationOutcome(diagnostic, RemediationStatus.Failed);
         }

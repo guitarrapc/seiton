@@ -56,7 +56,7 @@ seiton --fix --enable-pin-network --enable-image-network
 The following rules support `--fix`:
 
 - `popular-action-inputs` — adds missing required inputs
-- `unpinned-uses` — pins action refs to SHA (requires `--enable-pin-network`)
+- `unpinned-uses` — pins reusable workflow calls and eligible step action refs to a SHA with `--enable-pin-network`. Refs that `.github/workflows/actions.lock` manages are not pinned. For a workflow, use the `gh actions-lock` command shown in the hint. It can also rewrite `uses:` refs, so review its changes. For `action.yml` and for a lockfile that cannot be used there is no hint. Follow the help of the diagnostic.
 - `unpinned-image` — pins images to digest (requires `--enable-image-network`)
 - `job-permissions-required` — adds minimal permissions block
 - `id-naming` — renames IDs to kebab-case

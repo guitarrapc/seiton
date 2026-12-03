@@ -123,9 +123,7 @@ public static partial class WorkflowParser
 
     /// <summary>
     /// Adds the current scalar as a string node and validates its expressions.
-    /// <paramref name="isQuoted"/> and <paramref name="slice"/> are passed in because the caller
-    /// may have read them already: a second read of the same scalar searches the source from
-    /// behind the scalar, and does not find one whose source text is not its value.
+    /// <paramref name="isQuoted"/> and <paramref name="slice"/> are those of the scalar.
     /// </summary>
     private static StringNodeId AddStringAndValidateExpression<TReader>(ref TReader reader, AstArena arena, ref PooledBuffer<Diagnostic> diagnostics, ExpressionValidationContext context, bool isQuoted, Utf8Slice slice, bool parseWholeValueIfNoEmbedded)
         where TReader : IYamlStreamReader, allows ref struct
@@ -211,9 +209,6 @@ public static partial class WorkflowParser
             return default;
         }
 
-        // IsScalarQuoted must be called BEFORE GetScalarSlice: GetScalarSlice advances
-        // _scalarSliceCursor, causing IsScalarQuoted to search from a wrong position and
-        // match the wrong occurrence when duplicate byte patterns exist.
         var isQuoted = reader.IsScalarQuoted();
         var slice = reader.GetScalarSlice();
         var valueUtf8 = reader.GetScalarUtf8();
@@ -275,7 +270,6 @@ public static partial class WorkflowParser
             return default;
         }
 
-        // IsScalarQuoted must be called BEFORE GetScalarSlice (see ParseFloatOrExpression).
         var isQuoted = reader.IsScalarQuoted();
         var slice = reader.GetScalarSlice();
         var valueUtf8 = reader.GetScalarUtf8();

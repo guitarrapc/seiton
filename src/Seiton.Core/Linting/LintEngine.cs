@@ -360,6 +360,7 @@ public sealed class LintEngine
             config?.Output,
             config?.Verbose ?? false,
             parseResult.ExpressionArtifacts);
+        _effectiveConfig.ReadWorkflowLockfile = config?.ReadWorkflowLockfile ?? true;
         var effectiveConfig = _effectiveConfig;
 
         var workflowForSuppression = parseResult.Workflow ?? EmptyWorkflowForSuppression;

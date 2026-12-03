@@ -137,6 +137,154 @@ public sealed class PinFixFormatterTests
     }
 
     [Test]
+    // Plain
+    [Arguments("      - uses: a/b@v4\n", "      - uses: a/b@SHA # v4.1.0\n")]
+    [Arguments("      - uses: a/b@v4", "      - uses: a/b@SHA # v4.1.0")]
+    [Arguments("      - uses: a/b@v4\r\n        id: x\r\n", "      - uses: a/b@SHA # v4.1.0\r\n        id: x\r\n")]
+    [Arguments("      - uses: a/b@v4\t # old\n", "      - uses: a/b@SHA # v4.1.0\t # old\n")]
+    [Arguments("      - uses: &r a/b@v4\n      - uses: *r\n", "      - uses: &r a/b@SHA # v4.1.0\n      - uses: *r\n")]
+    [Arguments("      - id: x # note\n        uses:\n          a/b@v4\n", "      - id: x # note\n        uses:\n          a/b@SHA # v4.1.0\n")]
+    [Arguments("      - uses: \r\n\r\n          a/b@v4\r\n        id: x\r\n", "      - uses: \r\n\r\n          a/b@SHA # v4.1.0\r\n        id: x\r\n")]
+    [Arguments("      - uses: # ref:\n          a/b@v4\n", "      - uses: # ref:\n          a/b@SHA\n")]
+    // Quoted
+    [Arguments("      - uses: \"a/b@v4\"\n", "      - uses: \"a/b@SHA\" # v4.1.0\n")]
+    [Arguments("      - uses: 'a/b@v4'\n", "      - uses: 'a/b@SHA' # v4.1.0\n")]
+    [Arguments("      - uses: \"a/b@v4\"", "      - uses: \"a/b@SHA\" # v4.1.0")]
+    [Arguments("      - uses: 'a/b@v4'\r\n        id: x\r\n", "      - uses: 'a/b@SHA' # v4.1.0\r\n        id: x\r\n")]
+    [Arguments("      - uses: \"a/b@v4\" # old\n", "      - uses: \"a/b@SHA\" # v4.1.0 # old\n")]
+    [Arguments("      - uses: !!str 'a/b@v4'\n", "      - uses: !!str 'a/b@SHA' # v4.1.0\n")]
+    [Arguments("      - uses:\n          \"a/b@v4\"\n", "      - uses:\n          \"a/b@SHA\" # v4.1.0\n")]
+    [Arguments("      - uses: \"a/b/p\\x61th@v4\"\n", "      - uses: \"a/b/p\\x61th@SHA\" # v4.1.0\n")]
+    [Arguments("      - uses: \"a/b@v4\\x20\"\n", "      - uses: \"a/b@SHA\" # v4.1.0\n")]
+    [Arguments("      - uses: \" a/b@v4\"\n", "      - uses: \" a/b@SHA\" # v4.1.0\n")]
+    [Arguments("      - uses: '\n          a/b@v4'\n        id: x\n", "      - uses: '\n          a/b@SHA' # v4.1.0\n        id: x\n")]
+    [Arguments("      - uses: \"a/b/p\n          ath@v4\"\n", "      - uses: \"a/b/p\n          ath@SHA\" # v4.1.0\n")]
+    // Flow collections on one line
+    [Arguments("      - {uses: a/b@v4}\n", "      - {uses: a/b@SHA}\n")]
+    [Arguments("      - { uses: a/b@v4 } # old\n", "      - { uses: a/b@SHA } # old\n")]
+    [Arguments("      - {uses: a/b@v4, id: x}\n", "      - {uses: a/b@SHA, id: x}\n")]
+    [Arguments("      - {id: x, uses: \"a/b@v4\"}\n", "      - {id: x, uses: \"a/b@SHA\"}\n")]
+    [Arguments("      - {uses: 'a/b@v4' , id: x}\n", "      - {uses: 'a/b@SHA' , id: x}\n")]
+    [Arguments("      - {\"uses\":\"a/b@v4\",\"id\":\"x\"}\n", "      - {\"uses\":\"a/b@SHA\",\"id\":\"x\"}\n")]
+    [Arguments("      - {name: a/b@v4, uses: a/b@v4}\n", "      - {name: a/b@v4, uses: a/b@SHA}\n")]
+    // Flow collections on several lines
+    [Arguments("      - {\n          uses: a/b@v4,\n          id: x\n        }\n", "      - {\n          uses: a/b@SHA,\n          id: x\n        }\n")]
+    [Arguments("      - {\n          id: x,\n          uses: \"a/b@v4\"\n        }\n", "      - {\n          id: x,\n          uses: \"a/b@SHA\" # v4.1.0\n        }\n")]
+    [Arguments("      - {\n          uses: a/b@v4\n          , id: x\n        }\n", "      - {\n          uses: a/b@SHA # v4.1.0\n          , id: x\n        }\n")]
+    // Block scalars
+    [Arguments("      - uses: >-\n          a/b@v4\n        id: x\n", "      - uses: >-\n          a/b@SHA\n        id: x\n")]
+    [Arguments("      - uses: |-\r\n          a/b@v4\r\n        id: x\r\n", "      - uses: |-\r\n          a/b@SHA\r\n        id: x\r\n")]
+    [Arguments("      - uses: |2-\n          a/b@v4\n", "      - uses: |2-\n          a/b@SHA\n")]
+    [Arguments("      - uses: >-\n          a/b/p\n          ath@v4\n", "      - uses: >-\n          a/b/p\n          ath@SHA\n")]
+    [Arguments("      - uses: >- # ref:\n          a/b@v4\n", "      - uses: >- # ref:\n          a/b@SHA\n")]
+    public async Task BuildActionsShaFix_Step_ChangesValueToSha(string step, string expected)
+    {
+        await AssertActionsShaFixAsync("on: push\njobs:\n  j:\n    runs-on: ubuntu-24.04\n    steps:\n", step, expected);
+    }
+
+    [Test]
+    [Arguments("    uses: a/b/.github/workflows/c.yml@v4\n", "    uses: a/b/.github/workflows/c.yml@SHA # v4.1.0\n")]
+    [Arguments("    uses: \"a/b/.github/workflows/c.yml@v4\"\n", "    uses: \"a/b/.github/workflows/c.yml@SHA\" # v4.1.0\n")]
+    [Arguments("    uses: 'a/b/.github/workflows/c.yml@v4' # old\n", "    uses: 'a/b/.github/workflows/c.yml@SHA' # v4.1.0 # old\n")]
+    [Arguments("    {uses: a/b/.github/workflows/c.yml@v4, secrets: inherit}\n", "    {uses: a/b/.github/workflows/c.yml@SHA, secrets: inherit}\n")]
+    [Arguments("    uses: >-\n      a/b/.github/workflows/c.yml@v4\n", "    uses: >-\n      a/b/.github/workflows/c.yml@SHA\n")]
+    public async Task BuildActionsShaFix_ReusableWorkflowCall_ChangesValueToSha(string job, string expected)
+    {
+        await AssertActionsShaFixAsync("on: push\njobs:\n  j:\n", job, expected);
+    }
+
+    [Test]
+    [Arguments("      - uses: >\n          a/b@v4\n        id: x\n")]
+    [Arguments("      - uses: |\n          a/b@v4\n        id: x\n")]
+    [Arguments("      - uses: \"a/b@v4 \"\n")]
+    [Arguments("      - uses: 'a/b@v4 '\n")]
+    [Arguments("      - uses: \"a/b@v4\n          \"\n        id: x\n")]
+    [Arguments("      - uses: '\n          a/b@v4\n          '\n        id: x\n")]
+    public async Task BuildActionsShaFix_ReturnsNull_WhenValueEndsWithWhiteSpace(string step)
+    {
+        var source = Encoding.UTF8.GetBytes("on: push\njobs:\n  j:\n    runs-on: ubuntu-24.04\n    steps:\n" + step);
+        using var lintResult = new LintEngine([new UnpinnedUsesRule()]).Check(source, "workflow.yml");
+        var diagnostic = lintResult.CopyDiagnostics().Single();
+
+        await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)).IsTrue();
+        await Assert.That(PinFixFormatter.BuildActionsShaFix(diagnostic, new string('a', 40), "v4.1.0", source).HasValue).IsFalse();
+    }
+
+    [Test]
+    [Arguments("    container: \"alpine:3\"\n", "    container: \"alpine:3@DIGEST\"\n")]
+    [Arguments("    container: {image: 'alpine:3', options: --cpus 1}\n", "    container: {image: 'alpine:3@DIGEST', options: --cpus 1}\n")]
+    [Arguments("    container: >-\n      alpine:3\n", "    container: >-\n      alpine:3@DIGEST\n")]
+    [Arguments("    container: ' alpine:3'\n", "    container: ' alpine:3@DIGEST'\n")]
+    public async Task BuildImageDigestFix_Container_AddsDigestToReference(string container, string expected)
+    {
+        const string Head = "on: push\njobs:\n  j:\n    runs-on: ubuntu-24.04\n";
+        const string Tail = "    steps:\n      - run: a\n";
+        await AssertImageDigestFixAsync(Head + container + Tail, Head + expected + Tail);
+    }
+
+    [Test]
+    [Arguments("      - uses: \"docker://alpine:3\"\n", "      - uses: \"docker://alpine:3@DIGEST\"\n")]
+    [Arguments("      - {uses: docker://alpine:3, id: x}\n", "      - {uses: docker://alpine:3@DIGEST, id: x}\n")]
+    [Arguments("      - uses: >-\n          docker://alpine:3\n        id: x\n", "      - uses: >-\n          docker://alpine:3@DIGEST\n        id: x\n")]
+    public async Task BuildImageDigestFix_DockerStep_AddsDigestToReference(string step, string expected)
+    {
+        const string Head = "on: push\njobs:\n  j:\n    runs-on: ubuntu-24.04\n    steps:\n";
+        await AssertImageDigestFixAsync(Head + step, Head + expected);
+    }
+
+    [Test]
+    [Arguments("    container: |\n      alpine:3\n    steps:\n      - run: a\n")]
+    [Arguments("    container:\n      image: >\n        alpine:3\n    steps:\n      - run: a\n")]
+    [Arguments("    container: \"alpine:3 \"\n    steps:\n      - run: a\n")]
+    [Arguments("    steps:\n      - uses: |\n          docker://alpine:3\n        id: x\n")]
+    [Arguments("    steps:\n      - uses: 'docker://alpine:3\n          '\n        id: x\n")]
+    public async Task BuildImageDigestFix_ReturnsNull_WhenValueEndsWithWhiteSpace(string job)
+    {
+        var source = Encoding.UTF8.GetBytes("on: push\njobs:\n  j:\n    runs-on: ubuntu-24.04\n" + job);
+        using var lintResult = new LintEngine([new UnpinnedImageRule()]).Check(source, "workflow.yml");
+        var diagnostic = lintResult.CopyDiagnostics().Single();
+
+        await Assert.That(PinDiagnosticMetadata.TryGetImageRef(diagnostic, out _)).IsTrue();
+        await Assert.That(PinFixFormatter.BuildImageDigestFix(diagnostic, "sha256:" + new string('b', 64), source).HasValue).IsFalse();
+    }
+
+    private static async Task AssertActionsShaFixAsync(string head, string before, string expected)
+    {
+        var sha = new string('a', 40);
+        var source = Encoding.UTF8.GetBytes(head + before);
+        var engine = new LintEngine([new UnpinnedUsesRule()]);
+        using var lintResult = engine.Check(source, "workflow.yml");
+        var diagnostic = lintResult.CopyDiagnostics().Single();
+
+        var fix = PinFixFormatter.BuildActionsShaFix(diagnostic, sha, "v4.1.0", source);
+
+        await Assert.That(fix.HasValue).IsTrue();
+        var updated = FixEngine.Apply(source, [fix!.Value]);
+        await Assert.That(Encoding.UTF8.GetString(updated)).IsEqualTo(head + expected.Replace("SHA", sha, StringComparison.Ordinal));
+
+        using var updatedResult = engine.Check(updated, "workflow.yml");
+        await Assert.That(updatedResult.CopyDiagnostics()).IsEmpty();
+    }
+
+    private static async Task AssertImageDigestFixAsync(string before, string expected)
+    {
+        var digest = "sha256:" + new string('b', 64);
+        var source = Encoding.UTF8.GetBytes(before);
+        var engine = new LintEngine([new UnpinnedImageRule()]);
+        using var lintResult = engine.Check(source, "workflow.yml");
+        var diagnostic = lintResult.CopyDiagnostics().Single();
+
+        var fix = PinFixFormatter.BuildImageDigestFix(diagnostic, digest, source);
+
+        await Assert.That(fix.HasValue).IsTrue();
+        var updated = FixEngine.Apply(source, [fix!.Value]);
+        await Assert.That(Encoding.UTF8.GetString(updated)).IsEqualTo(expected.Replace("DIGEST", digest, StringComparison.Ordinal));
+
+        using var updatedResult = engine.Check(updated, "workflow.yml");
+        await Assert.That(updatedResult.CopyDiagnostics()).IsEmpty();
+    }
+
+    [Test]
     public async Task TryFindReplacementOffset_ContainingAnchor_FindsCorrectOccurrence()
     {
         var yaml = "aaa actions/checkout@v4 bbb actions/checkout@v4 ccc";

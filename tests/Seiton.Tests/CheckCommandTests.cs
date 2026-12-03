@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using System.Diagnostics;
 using Seiton.Cli;
 using Seiton.Commands;
 using Seiton.Output;
@@ -7,6 +8,70 @@ namespace Seiton.Tests;
 
 public sealed class CheckCommandTests
 {
+    [Test]
+    [Arguments(false, "json", false)]
+    [Arguments(true, "json", false)]
+    [Arguments(false, "text", false)]
+    [Arguments(false, "text", true)]
+    [Arguments(false, "json", true)]
+    public async Task Check_AbsoluteStdinFilename_DoesNotUseRepositoryLockfile(bool hasFileArgument, string format, bool hasConfig)
+    {
+        const string Yaml = """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v7.0.1
+            """;
+        var root = Path.Combine(Path.GetTempPath(), "seiton-stdin-" + Guid.NewGuid().ToString("N"));
+        var workflows = Directory.CreateDirectory(Path.Combine(root, ".github", "workflows"));
+        Directory.CreateDirectory(Path.Combine(root, ".git"));
+        try
+        {
+            if (hasConfig)
+            {
+                File.WriteAllText(Path.Combine(root, ".github", "seiton.yaml"), "rules:\n  runner-no-latest:\n    enabled: true\n");
+            }
+
+            var path = Path.Combine(workflows.FullName, "ci.yml");
+            File.WriteAllText(path, Yaml);
+            File.WriteAllText(Path.Combine(workflows.FullName, "actions.lock"), "version: 'v0.0.3'\nworkflows:\n  .github/workflows/ci.yml: []\n  .github/workflows/file.yml: []\n");
+            var otherPath = Path.Combine(workflows.FullName, "file.yml");
+            File.WriteAllText(otherPath, Yaml.Replace("checkout", "cache"));
+            var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+            {
+                WorkingDirectory = root,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                ArgumentList = { typeof(CheckCommand).Assembly.Location, "check", "--stdin-filename", path, "--format", format, "-" },
+            };
+            if (hasFileArgument)
+            {
+                startInfo.ArgumentList.Add(otherPath);
+            }
+
+            using var process = Process.Start(startInfo)!;
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            await process.StandardInput.WriteAsync(Yaml);
+            process.StandardInput.Close();
+            await process.WaitForExitAsync();
+
+            await Assert.That(process.ExitCode).IsEqualTo(ExitCode.LintIssuesFound).Because(await stderr);
+            var output = (await stdout).Replace("\\u0027", "'");
+            await Assert.That(output).Contains("actions/checkout@v7.0.1' is not pinned to a full-length commit SHA. see");
+            await Assert.That(output.Contains("actions/cache@v7.0.1' is not pinned to a full-length commit SHA and is not covered")).IsEqualTo(hasFileArgument);
+            await Assert.That(output.Contains("actions.lock")).IsEqualTo(hasFileArgument);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
     [Test]
     [NotInParallel("Console")]
     public async Task Check_GitHubActionsOneline_EmitsGroupedOutputAndDoesNotReturnInvalidOptions()

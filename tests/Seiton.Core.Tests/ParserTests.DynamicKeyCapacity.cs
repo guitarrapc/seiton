@@ -48,4 +48,162 @@ public sealed partial class ParserTests
         await Assert.That(result.HasFatalError).IsFalse();
         await Assert.That(result.Diagnostics.Any(x => x.Message.Contains("key \"VAR_001\" is duplicated in \"env\" section", StringComparison.Ordinal))).IsTrue();
     }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(63)]
+    [Arguments(64)]
+    [Arguments(65)]
+    [Arguments(66)]
+    [Arguments(128)]
+    [Arguments(129)]
+    [Arguments(130)]
+    [Arguments(257)]
+    [Arguments(1025)]
+    public async Task Parse_EnvEachKeyTwice_ReportsEachSecondKeyAtTheFirst(int count)
+    {
+        var sb = new StringBuilder();
+        sb.Append("on: push\nenv:\n");
+        for (var i = 0; i < count; i++)
+        {
+            sb.Append("  VAR_").Append(i).Append(": first\n");
+        }
+
+        var unique = DuplicateMessages(sb + "jobs: {}\n");
+        for (var i = count - 1; i >= 0; i--)
+        {
+            sb.Append("  var_").Append(i).Append(": second\n");
+        }
+
+        var messages = DuplicateMessages(sb + "jobs: {}\n");
+
+        var expected = new List<string>();
+        for (var i = count - 1; i >= 0; i--)
+        {
+            expected.Add($"key \"var_{i}\" is duplicated in \"env\" section. previously defined at line:{i + 3},col:3. note that this key is case insensitive");
+        }
+
+        await Assert.That(unique).IsEmpty();
+        await Assert.That(messages).IsEquivalentTo(expected, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(64)]
+    [Arguments(200)]
+    public async Task Parse_EnvKeysThatDifferInMoreThanLetterCase_AreNotDuplicates(int otherKeys)
+    {
+        // The two keys of each pair differ only in bit 5, which is the case of an ASCII letter.
+        var sb = new StringBuilder();
+        sb.Append("on: push\nenv:\n");
+        for (var i = 0; i < otherKeys; i++)
+        {
+            sb.Append("  VAR_").Append(i).Append(": v\n");
+        }
+
+        sb.Append("""
+              "a@": 1
+              "a`": 2
+              "a[": 3
+              "a{": 4
+              "É": 5
+              "é": 6
+              "A]": 7
+              "a}": 8
+            jobs: {}
+
+            """.ReplaceLineEndings("\n"));
+
+        await Assert.That(DuplicateMessages(sb.ToString())).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(0)]
+    [Arguments(64)]
+    [Arguments(200)]
+    public async Task Parse_EnvKeyWithEscape_IsComparedByItsValue(int otherKeys)
+    {
+        var sb = new StringBuilder();
+        sb.Append("on: push\nenv:\n");
+        for (var i = 0; i < otherKeys; i++)
+        {
+            sb.Append("  VAR_").Append(i).Append(": v\n");
+        }
+
+        sb.Append("  NAME: 1\n  \"n\\x61me\": 2\njobs: {}\n");
+
+        await Assert.That(DuplicateMessages(sb.ToString())).IsEquivalentTo(
+            [$"key \"name\" is duplicated in \"env\" section. previously defined at line:{otherKeys + 3},col:3. note that this key is case insensitive"]);
+    }
+
+    [Test]
+    [Arguments("\n")]
+    [Arguments("\r\n")]
+    public async Task Parse_DuplicateKeys_ReportThePositionOfTheFirstKey(string lineEnding)
+    {
+        // The first keys are asked for backwards, forwards and again, in mappings on many lines and on one line.
+        var yaml = """
+            # あ
+            on: push
+            jobs:
+              a:
+                runs-on: x
+                env:
+                  First: v
+                  "Quoted": v
+
+                  Third: v
+                  third: w
+                  first: w
+                  quoted: w
+                  FIRST: w
+                steps: [{run: x}]
+              b:
+                runs-on: x
+                env: {Left: v, あ: v, Right: v, right: w, left: w, あ: w}
+                steps: [{run: x}]
+              c:
+                runs-on: x
+                outputs:
+                  あ: あ
+                  Out: v
+                  OUT: w
+                steps: [{run: x}]
+              A:
+                runs-on: x
+            """.ReplaceLineEndings(lineEnding);
+
+        var utf8 = Encoding.UTF8.GetBytes(yaml);
+        string At(string text)
+        {
+            var before = utf8.AsSpan(0, utf8.AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)));
+            return $"line:{before.Count((byte)'\n') + 1},col:{before.Length - before.LastIndexOf((byte)'\n')}";
+        }
+
+        string[] expected =
+        [
+            At("Third: v"), At("First: v"), At("Quoted\": v"), At("First: v"),
+            At("Right: v"), At("Left: v"), At("あ: v"),
+            At("Out: v"),
+            At("a:" + lineEnding),
+        ];
+        var positions = DuplicateMessages(yaml).Select(message => message.Split("previously defined at ")[1].Split('.')[0]);
+
+        await Assert.That(positions).IsEquivalentTo(expected, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    private static List<string> DuplicateMessages(string yaml)
+    {
+        using var result = WorkflowParser.Parse(Encoding.UTF8.GetBytes(yaml), "wf.yml");
+        var messages = new List<string>();
+        foreach (var diagnostic in result.Diagnostics)
+        {
+            if (diagnostic.Message.Contains("is duplicated in", StringComparison.Ordinal))
+            {
+                messages.Add(diagnostic.Message);
+            }
+        }
+
+        return messages;
+    }
 }

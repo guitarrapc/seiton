@@ -79,7 +79,8 @@ internal static class QuotedScalarText
                     // escaped break, and the match follows the parser).
                     var escapedBreak = i;
                     var emptyLines = 0;
-                    i = SkipLineBreak(source, i + 1);
+                    i++;
+                    i += ScalarSourceText.LineBreakLength(source, i);
                     while (true)
                     {
                         while (i < source.Length && source[i] is (byte)' ' or (byte)'\t')
@@ -92,34 +93,36 @@ internal static class QuotedScalarText
                             break;
                         }
 
-                        if (j >= decoded.Length || decoded[j] != (byte)'\n')
+                        var emptyLineBreak = ScalarSourceText.LineBreakLength(decoded, j);
+                        if (emptyLineBreak == 0)
                         {
                             return false;
                         }
 
-                        if (j == decodedIndex)
+                        if (decodedIndex >= j && decodedIndex < j + emptyLineBreak)
                         {
                             sourceOffset = i;
                         }
 
-                        j++;
+                        j += emptyLineBreak;
                         emptyLines++;
-                        i = SkipLineBreak(source, i);
+                        i += ScalarSourceText.LineBreakLength(source, i);
                     }
 
                     if (emptyLines > 0)
                     {
-                        if (j >= decoded.Length || decoded[j] != (byte)'\n')
+                        var keptBreak = ScalarSourceText.LineBreakLength(decoded, j);
+                        if (keptBreak == 0)
                         {
                             return false;
                         }
 
-                        if (j == decodedIndex)
+                        if (decodedIndex >= j && decodedIndex < j + keptBreak)
                         {
                             sourceOffset = escapedBreak;
                         }
 
-                        j++;
+                        j += keptBreak;
                     }
 
                     continue;
@@ -147,12 +150,13 @@ internal static class QuotedScalarText
                 var lineBreaks = 0;
                 while (runEnd < source.Length && source[runEnd] is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r')
                 {
-                    if (source[runEnd] == (byte)'\n')
+                    var lineBreak = ScalarSourceText.LineBreakLength(source, runEnd);
+                    if (lineBreak > 0)
                     {
                         lineBreaks++;
                     }
 
-                    runEnd++;
+                    runEnd += Math.Max(lineBreak, 1);
                 }
 
                 if (lineBreaks == 0)
@@ -172,11 +176,17 @@ internal static class QuotedScalarText
                     continue;
                 }
 
-                // Line folding: one break is a space, n breaks are n - 1 line feeds. White space
+                // Line folding: one break is a space, n breaks are n - 1 line breaks. White space
                 // around the breaks is dropped.
-                var foldedLength = lineBreaks == 1 ? 1 : lineBreaks - 1;
-                var foldedByte = lineBreaks == 1 ? (byte)' ' : (byte)'\n';
-                if (decoded.Length - j < foldedLength || decoded.Slice(j, foldedLength).IndexOfAnyExcept(foldedByte) >= 0)
+                var foldedLength = 1;
+                if (lineBreaks == 1)
+                {
+                    if (j >= decoded.Length || decoded[j] != (byte)' ')
+                    {
+                        return false;
+                    }
+                }
+                else if (ScalarSourceText.CountLineBreaks(decoded[j..], lineBreaks - 1, out foldedLength) != lineBreaks - 1)
                 {
                     return false;
                 }
@@ -206,16 +216,6 @@ internal static class QuotedScalarText
         }
 
         return false;
-    }
-
-    private static int SkipLineBreak(ReadOnlySpan<byte> source, int index)
-    {
-        if (source[index] == (byte)'\r' && index + 1 < source.Length && source[index + 1] == (byte)'\n')
-        {
-            return index + 2;
-        }
-
-        return index + 1;
     }
 
     /// <summary>

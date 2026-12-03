@@ -88,7 +88,7 @@ public sealed class RunSecretsContextDirectUseRule() : RuleBase(RuleId.RunSecret
 
             // Skip detection inside no-expand heredoc (<<'EOF') where shell variables don't expand
             var absoluteOffset = runNode.Slice.Offset + runNode.SourceIndexOf(bodyStart - 3);
-            if (IsInsideNoExpandHereDoc(Config.Utf8Yaml, absoluteOffset))
+            if (IsInsideNoExpandHereDoc(Config, absoluteOffset))
             {
                 continue;
             }
@@ -156,7 +156,7 @@ public sealed class RunSecretsContextDirectUseRule() : RuleBase(RuleId.RunSecret
 
         var absoluteOffset = runNode.Slice.Offset + expressionBodyStart - 3;
 
-        if (IsInsideNoExpandHereDoc(Config.Utf8Yaml, absoluteOffset))
+        if (IsInsideNoExpandHereDoc(Config, absoluteOffset))
         {
             return false;
         }
@@ -214,7 +214,7 @@ public sealed class RunSecretsContextDirectUseRule() : RuleBase(RuleId.RunSecret
             return false;
         }
 
-        if (!TryBuildStepEnvInsertionEdit(Config.Utf8Yaml, step, envVarName, expressionString, out var insertEdit))
+        if (!TryBuildStepEnvInsertionEdit(Config, step, envVarName, expressionString, out var insertEdit))
         {
             return false;
         }

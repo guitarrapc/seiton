@@ -32,16 +32,19 @@ public static class PinFixFormatter
             return null;
         }
 
-        var replacement = usesRef[..(at + 1)] + sha40 + " # " + tagComment;
-        return TryBuildReplacementFix(
-            diagnostic,
-            usesRef,
-            replacement,
-            utf8Yaml,
-            "Pin action reference to resolved SHA",
-            out var fix)
-            ? fix
-            : null;
+        if (!TryFindValue(diagnostic, usesRef, utf8Yaml, out var start, out var length))
+        {
+            return null;
+        }
+
+        var replacement = usesRef[..(at + 1)] + sha40;
+        if (TryFindCommentOffset(utf8Yaml, start, start + length, out var commentOffset))
+        {
+            replacement += Encoding.UTF8.GetString(utf8Yaml.AsSpan((start + length)..commentOffset)) + " # " + tagComment;
+            length = commentOffset - start;
+        }
+
+        return new DiagnosticFix("Pin action reference to resolved SHA", [new TextEdit(start, length, replacement)]);
     }
 
     /// <summary>Builds a <see cref="DiagnosticFix"/> that pins an image reference to the resolved digest.</summary>
@@ -60,37 +63,60 @@ public static class PinFixFormatter
             return null;
         }
 
-        var replacement = imageRef + "@" + digest;
-        return TryBuildReplacementFix(
-            diagnostic,
-            imageRef,
-            replacement,
-            utf8Yaml,
-            "Pin image reference to resolved digest",
-            out var fix)
-            ? fix
+        return TryFindValue(diagnostic, imageRef, utf8Yaml, out var start, out var length)
+            ? new DiagnosticFix("Pin image reference to resolved digest", [new TextEdit(start, length, imageRef + "@" + digest)])
             : null;
     }
 
-    private static bool TryBuildReplacementFix(
-        Diagnostic diagnostic,
-        string oldValue,
-        string newValue,
-        byte[] utf8Yaml,
-        string description,
-        out DiagnosticFix fix)
+    private static bool TryFindValue(Diagnostic diagnostic, string value, byte[] utf8Yaml, out int start, out int length)
     {
-        var oldBytes = Encoding.UTF8.GetBytes(oldValue);
-        var anchorOffset = Math.Max(0, diagnostic.Location.Start);
-
-        if (TryFindReplacementOffset(utf8Yaml.AsSpan(), oldBytes, anchorOffset, out var offset))
+        // The rules do not accept a pin with white space after it, such as the line break at the end of a block scalar.
+        if (char.IsWhiteSpace(value[^1]))
         {
-            fix = new DiagnosticFix(description, [new TextEdit(offset, oldBytes.Length, newValue)]);
-            return true;
+            start = 0;
+            length = 0;
+            return false;
         }
 
-        fix = default;
-        return false;
+        var valueBytes = Encoding.UTF8.GetBytes(value);
+        length = valueBytes.Length;
+        return TryFindReplacementOffset(utf8Yaml, valueBytes, Math.Max(0, diagnostic.Location.Start), out start);
+    }
+
+    /// <summary>
+    /// Finds where a comment can follow the value at <paramref name="start"/>, which is after the closing quote of a quoted value.
+    /// Returns <c>false</c> when a comment would become part of the value or hide the rest of the line.
+    /// </summary>
+    private static bool TryFindCommentOffset(ReadOnlySpan<byte> source, int start, int end, out int commentOffset)
+    {
+        commentOffset = end;
+
+        // A quote in a plain or block scalar belongs to the value, so a quote after the value is a closing quote.
+        if (end < source.Length && source[end] is (byte)'"' or (byte)'\'')
+        {
+            commentOffset++;
+        }
+        else if (CanBeInBlockScalar(source[..start]))
+        {
+            return false;
+        }
+
+        var rest = source[commentOffset..].TrimStart(" \t"u8);
+        return rest.IsEmpty || rest[0] is (byte)'\r' or (byte)'\n' or (byte)'#';
+    }
+
+    private static bool CanBeInBlockScalar(ReadOnlySpan<byte> beforeValue)
+    {
+        var lineStart = beforeValue.LastIndexOf((byte)'\n') + 1;
+        if (!beforeValue[lineStart..].Trim(" \t"u8).IsEmpty)
+        {
+            return false;
+        }
+
+        // A plain scalar can be on the line after its key too. A block scalar header ends with ':' only in a comment.
+        var previousLines = beforeValue[..lineStart].TrimEnd(" \t\r\n"u8);
+        var previousLine = previousLines[(previousLines.LastIndexOf((byte)'\n') + 1)..];
+        return !previousLine.EndsWith(":"u8) || previousLine.Contains((byte)'#');
     }
 
     /// <summary>

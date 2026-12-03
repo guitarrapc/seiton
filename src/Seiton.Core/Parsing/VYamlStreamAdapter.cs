@@ -9,52 +9,54 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 {
     private YamlParser _parser;
     private readonly Memory<byte> _source;
+    private readonly bool _keysOnly;
     private int _scalarSliceCursor;
+    private int _anchorCursor; // the end of the last anchor that was found
+    private TextPositionCursor _positionCursor;
 
-    // The slice found for the scalar of the current event, and the search position before and
-    // after it. The parser may ask for the slice and the quoting of one scalar in any order and
-    // more than once, and a second search would start behind the scalar. Cleared when the reader
-    // moves to another event.
+    // What was found for the scalar of the current event. The parser may ask for its slice, quoting
+    // and start in any order and more than once, and a second search would start behind the scalar.
+    // Cleared when the reader moves to another event.
     private bool _sliceResolved;
     private Utf8Slice _resolvedSlice;
-    private int _resolvedCursorBefore;
     private int _resolvedCursorAfter;
-    private bool _resolvedEscaped;
-
-    // The line that the last comment check read, and where its comment starts. Both checks keep
-    // their line, so that many scalars on one long line do not each read the line again.
-    // `IsInsideYamlComment` takes the first '#'. `TryFindEscapedQuotedScalar` follows the quotes.
-    private int _commentLineStart;
-    private int _commentLineEnd;
-    private int _commentLineFirstHash;
-    private int _quotedLineStart;
-    private int _quotedLineEnd;
-    private int _quotedLineComment;
+    private bool _resolvedQuoted;
+    private int _resolvedStart; // the opening quote of a quoted scalar
 
     // Anchor/alias resolution state (all null/false until first anchor is encountered)
-    private Dictionary<int, List<AnchorEvent>>? _anchorStore;    // anchor id �� recorded events
-    private List<AnchorEvent>? _currentRecording;                // non-null while inside an anchor
-    private int _recordingId;                                    // anchor id being recorded
-    private int _recordingDepth;                                 // nesting depth inside anchor
-    private Queue<AnchorEvent>? _pendingReplays;                 // events queued for alias replay
-    private bool _isReplaying;                                   // true when serving a virtual event
-    private AnchorEvent _virtualCurrent;                         // current event when _isReplaying
+    private List<AnchorEvent>? _recordedEvents;                          // the events of all anchored nodes, each one once
+    private Dictionary<int, int>? _anchorStarts;                         // id of a complete anchor, index of its first event
+    private List<(int Id, int Start, int Depth)>? _openAnchors;          // anchored collections that are being read, outermost first
+    private int _recordingDepth;                                         // collections that are open in the outermost anchor
+    private List<(int Index, int Depth)>? _replays;                      // aliases that are being replayed, outermost first
+    private bool _isReplaying;                                           // true when serving a virtual event
+    private AnchorEvent _virtualCurrent;                                 // current event when _isReplaying
+
+    // Limits for aliases. Each event counts as a node, as for GitHub, but only an event of an alias can be over a limit.
+    private const int MaxNodes = 50_000;
+    private const int MaxReplayedTextBytes = 15 * 1024 * 1024;
+    private int _nodeCount;
+    private int _depth;
+    private int _replayedTextBytes;
 
     // Anchor usage tracking for unused-anchor detection
     private Dictionary<int, (string Name, TextPosition Position)>? _definedAnchors;  // anchor id �� (name, position)
     private HashSet<int>? _referencedAnchorIds;                                       // anchor ids used by aliases
     private List<(string Name, TextPosition Position, TextPosition AnchorPosition)>? _recursiveAliases;            // recursive alias occurrences
-    private List<(int Id, List<AnchorEvent> Events, int Depth)>? _nestedRecordings;  // nested anchors inside outer recording
 
     private bool _poolReturned;
 
     /// <summary>Creates a new adapter wrapping the given UTF-8 YAML bytes for pull-based parsing.</summary>
-    public VYamlStreamAdapter(Memory<byte> bytes)
+    /// <param name="bytes">The document.</param>
+    /// <param name="keysOnly">
+    /// <c>true</c> to read nothing but the text of keys. Anchors and aliases are not resolved and scalars are not located,
+    /// because both cost time and memory for each node that is skipped.
+    /// </param>
+    public VYamlStreamAdapter(Memory<byte> bytes, bool keysOnly = false)
     {
         _source = bytes;
+        _keysOnly = keysOnly;
         _scalarSliceCursor = 0;
-        _commentLineEnd = -1;
-        _quotedLineEnd = -1;
         _parser = YamlParser.FromBytes(bytes);
     }
 
@@ -98,7 +100,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         _isReplaying ? _virtualCurrent.Kind : MapEventKind(_parser.CurrentEventType);
 
     public bool End =>
-        (_pendingReplays == null || _pendingReplays.Count == 0) && !_isReplaying && _parser.End;
+        !_isReplaying && _parser.End;
 
     public TextPosition CurrentStart
     {
@@ -110,25 +112,25 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             var mark = _parser.CurrentMark;
             // VYaml's CurrentMark for scalars advances past the token to the next token's
             // position rather than staying at the scalar itself. For empty/null scalars, use
-            // the backward-scan helper. For non-empty scalars, locate the content in source
-            // bytes by searching backward from the mark position.
+            // the backward-scan helper. A non-empty scalar is found in the source, and starts at
+            // its opening quote when it has one.
             if (_parser.CurrentEventType == ParseEventType.Scalar)
             {
                 if (_parser.IsNullScalar())
                 {
                     // Implicit null ? backward-scan from next token.
                     var correctedOffset = ResolveEmptyScalarStart(mark.Position);
-                    return ComputeTextPositionFromOffset(_source.Span, correctedOffset);
+                    return ComputePositionFromOffset(correctedOffset);
                 }
 
                 if (_parser.GetScalarAsUtf8().Length == 0)
                 {
                     var correctedOffset = ResolveEmptyScalarStart(mark.Position);
-                    return ComputeTextPositionFromOffset(_source.Span, correctedOffset);
+                    return ComputePositionFromOffset(correctedOffset);
                 }
 
-                // Non-empty scalar: mark may point past the scalar. Search backward for the content.
-                return ResolveNonEmptyScalarStart(mark.Position);
+                ResolveCurrentScalar();
+                return ComputePositionFromOffset(_resolvedStart);
             }
 
             // VYaml's CurrentMark for aliases may advance past the *alias token.
@@ -147,8 +149,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     /// <summary>
     /// Moves the search position behind the scalar of the current event before the reader leaves
     /// it. The parser matches a known key by its value and does not read its slice. Without this
-    /// step, the value after the key is searched from before the key, and a value whose text
-    /// occurs in the key (<c>shell: sh</c>) is found there.
+    /// step, the scalar after the key is looked for at the key.
     /// </summary>
     private void LeaveCurrentScalar()
     {
@@ -168,20 +169,16 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
     public bool Read()
     {
+        if (_keysOnly)
+        {
+            return _parser.Read();
+        }
+
         LeaveCurrentScalar();
 
-        // Case 1: Pending replay events from alias resolution ? serve the next one.
-        if (_pendingReplays is { Count: > 0 })
+        if (_replays is { Count: > 0 })
         {
-            _virtualCurrent = _pendingReplays.Dequeue();
-            _isReplaying = true;
-            // If inside a recording (alias-within-anchor), track depth.
-            if (_currentRecording != null)
-            {
-                _currentRecording.Add(_virtualCurrent);
-                ForwardToNestedRecordings(_virtualCurrent);
-                TrackAnchorDepth(_virtualCurrent.Kind);
-            }
+            ReplayNext();
             return true;
         }
         _isReplaying = false;
@@ -190,223 +187,239 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             return false;
 
         var eventType = _parser.CurrentEventType;
-
-        // Case 2: Alias event ? resolve and replay anchor events.
         if (eventType == ParseEventType.Alias)
         {
-            if (_parser.TryGetCurrentAnchor(out var aliasAnchor)
-                && _anchorStore != null
-                && _anchorStore.TryGetValue(aliasAnchor.Id, out var snapshots)
-                && snapshots.Count > 0)
-            {
-                // Track alias reference for unused-anchor detection
-                _referencedAnchorIds ??= new HashSet<int>();
-                _referencedAnchorIds.Add(aliasAnchor.Id);
-
-                _pendingReplays ??= new Queue<AnchorEvent>();
-                for (int i = 1; i < snapshots.Count; i++)
-                    _pendingReplays.Enqueue(snapshots[i]);
-                _virtualCurrent = snapshots[0];
-                _isReplaying = true;
-                // Record snap[0] if inside a recording.
-                // snap[1..n] will be recorded individually in Case 1 as they are dequeued,
-                // so we must NOT bulk-add them here (that would double-add them).
-                if (_currentRecording != null)
-                {
-                    _currentRecording.Add(_virtualCurrent);
-                    TrackAnchorDepth(_virtualCurrent.Kind);
-                }
-                return true;
-            }
-            // Unresolvable alias: surface as-is so the parser can emit an error.
-            // When we reach this path and _currentRecording is active, the alias references an
-            // anchor that hasn't finished recording ? this is a recursive self-reference.
-            // (Truly undefined anchors cause VYaml to throw before reaching here.)
-            if (_currentRecording != null && _parser.TryGetCurrentAnchor(out var unresolvableAnchor))
-            {
-                _recursiveAliases ??= new List<(string, TextPosition, TextPosition)>();
-                var mark = _parser.CurrentMark;
-                var anchorPos = _definedAnchors != null && _definedAnchors.TryGetValue(unresolvableAnchor.Id, out var anchorEntry)
-                    ? anchorEntry.Position
-                    : default;
-                // VYaml's CurrentMark for aliases may advance past the *alias token.
-                // Scan backward in source bytes for the '*' alias indicator to get the correct position.
-                var aliasPos = ResolveAliasStart(mark.Position);
-                _recursiveAliases.Add((unresolvableAnchor.Name.ToString(), aliasPos, anchorPos));
-
-                // Mark the anchor as referenced so it's not reported as unused
-                _referencedAnchorIds ??= new HashSet<int>();
-                _referencedAnchorIds.Add(unresolvableAnchor.Id);
-            }
-            // Record an Alias placeholder into the current recording (if any) so that the
-            // stored event sequence remains structurally complete and can be replayed correctly.
-            if (_currentRecording != null)
-            {
-                _currentRecording.Add(new AnchorEvent { Kind = YamlEventKind.Alias });
-                // Alias is a leaf node ? _recordingDepth does not change.
-            }
+            ReadAlias();
             return true;
         }
 
-        // Case 3: Normal non-alias event.
-        // Start recording if:
-        //   1. This event carries an anchor that we have not yet recorded.
-        //   2. No recording is already in progress.
-        //   3. The event is an "opener" (Scalar, MappingStart, SequenceStart).
-        //      VYaml keeps TryGetCurrentAnchor() returning the LAST seen anchor ID for ALL
-        //      subsequent events (including MappingEnd, SequenceEnd, etc.), so we must
-        //      restrict new recordings to opener events only to avoid mis-attributing anchor
-        //      IDs to closer events and producing broken/overwritten recordings.
-        bool hasAnchor = _parser.TryGetCurrentAnchor(out var currentAnchor);
-        var currentKind = MapEventKind(eventType);
-        bool isAnchorOpener = currentKind is YamlEventKind.Scalar
-            or YamlEventKind.MappingStart or YamlEventKind.SequenceStart;
-        if (hasAnchor && _currentRecording == null && isAnchorOpener
-            && (_anchorStore == null || !_anchorStore.ContainsKey(currentAnchor.Id)))
+        _nodeCount++;
+        var kind = MapEventKind(eventType);
+        var isCollectionStart = kind is YamlEventKind.MappingStart or YamlEventKind.SequenceStart;
+        if (isCollectionStart)
         {
-            _currentRecording = new List<AnchorEvent>(16);
-            _recordingId = currentAnchor.Id;
-            _recordingDepth = 0;
-
-            // Track anchor definition for unused-anchor detection
-            _definedAnchors ??= new Dictionary<int, (string Name, TextPosition Position)>();
-            var anchorPos = ResolveAnchorPosition(currentAnchor.Name.ToString());
-            _definedAnchors[currentAnchor.Id] = (currentAnchor.Name.ToString(), anchorPos);
+            _depth++;
+        }
+        else if (kind is YamlEventKind.MappingEnd or YamlEventKind.SequenceEnd)
+        {
+            _depth--;
         }
 
-        if (_currentRecording != null)
+        var isRecorded = _openAnchors is { Count: > 0 };
+
+        // VYaml keeps the last anchor for events that are not a node in the source, which are the end of a collection and the
+        // null of an item without a value. Each anchor has an id of its own, also when its name is used again.
+        if ((isCollectionStart || kind == YamlEventKind.Scalar)
+            && _parser.TryGetCurrentAnchor(out var anchor)
+            && (_definedAnchors is null || !_definedAnchors.ContainsKey(anchor.Id)))
         {
-            var snapshot = SnapshotCurrentEvent(eventType);
-            _currentRecording.Add(snapshot);
+            // Track anchor definition for unused-anchor detection
+            _definedAnchors ??= new Dictionary<int, (string Name, TextPosition Position)>();
+            _definedAnchors[anchor.Id] = (anchor.Name, ResolveAnchorPosition(anchor.Name));
 
-            // Nested anchor inside existing recording: store independently so aliases
-            // to it can resolve within the same or later recordings.
-            if (hasAnchor && isAnchorOpener
-                && (_anchorStore == null || !_anchorStore.ContainsKey(currentAnchor.Id)))
+            _recordedEvents ??= new List<AnchorEvent>(16);
+            if (isCollectionStart)
             {
-                _anchorStore ??= new Dictionary<int, List<AnchorEvent>>();
-                _definedAnchors ??= new Dictionary<int, (string Name, TextPosition Position)>();
-                var nestedAnchorPos = ResolveAnchorPosition(currentAnchor.Name.ToString());
-                _definedAnchors[currentAnchor.Id] = (currentAnchor.Name.ToString(), nestedAnchorPos);
-
-                if (currentKind == YamlEventKind.Scalar)
-                {
-                    // Scalar: single event ? store immediately.
-                    _anchorStore[currentAnchor.Id] = new List<AnchorEvent> { snapshot };
-                }
-                else
-                {
-                    // Mapping/Sequence: start nested recording to capture all child events.
-                    _nestedRecordings ??= new List<(int Id, List<AnchorEvent> Events, int Depth)>();
-                    _nestedRecordings.Add((currentAnchor.Id, new List<AnchorEvent> { snapshot }, 1));
-                }
+                _openAnchors ??= [];
+                _openAnchors.Add((anchor.Id, _recordedEvents.Count, _recordingDepth));
+            }
+            else
+            {
+                _anchorStarts ??= [];
+                _anchorStarts[anchor.Id] = _recordedEvents.Count;
             }
 
-            ForwardToNestedRecordings(snapshot);
+            isRecorded = true;
+        }
 
-            TrackAnchorDepth(currentKind);
+        if (isRecorded)
+        {
+            _recordedEvents!.Add(SnapshotCurrentEvent());
+            if (isCollectionStart)
+            {
+                _recordingDepth++;
+            }
+            else if (kind is YamlEventKind.MappingEnd or YamlEventKind.SequenceEnd)
+            {
+                _recordingDepth--;
+                var innermost = _openAnchors![^1];
+                if (innermost.Depth == _recordingDepth)
+                {
+                    _openAnchors.RemoveAt(_openAnchors.Count - 1);
+                    _anchorStarts ??= [];
+                    _anchorStarts[innermost.Id] = innermost.Start;
+                }
+            }
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Moves to the first event of the node that the alias stands for. An alias of an anchor that is not complete is
+    /// recursive, and stays an alias.
+    /// </summary>
+    private void ReadAlias()
+    {
+        // VYaml throws for an alias without an anchor.
+        _parser.TryGetCurrentAnchor(out var anchor);
+        var isInAnchor = _openAnchors is { Count: > 0 };
+        if (_anchorStarts is not null && _anchorStarts.TryGetValue(anchor.Id, out var start))
+        {
+            // Track alias reference for unused-anchor detection
+            _referencedAnchorIds ??= [];
+            _referencedAnchorIds.Add(anchor.Id);
+
+            if (isInAnchor)
+            {
+                // Not the events of its node, because aliases of aliases would grow exponentially.
+                _recordedEvents!.Add(new AnchorEvent { Kind = YamlEventKind.Alias, AliasedIndex = start });
+            }
+
+            _replays ??= [];
+            _replays.Add((start, 0));
+            ReplayNext();
+            return;
+        }
+
+        _nodeCount++;
+        if (isInAnchor)
+        {
+            _recursiveAliases ??= [];
+            var anchorPos = _definedAnchors != null && _definedAnchors.TryGetValue(anchor.Id, out var anchorEntry)
+                ? anchorEntry.Position
+                : default;
+            // VYaml's CurrentMark for aliases may advance past the *alias token.
+            // Scan backward in source bytes for the '*' alias indicator to get the correct position.
+            var aliasPos = ResolveAliasStart(_parser.CurrentMark.Position);
+            _recursiveAliases.Add((anchor.Name, aliasPos, anchorPos));
+
+            // Mark the anchor as referenced so it's not reported as unused
+            _referencedAnchorIds ??= [];
+            _referencedAnchorIds.Add(anchor.Id);
+
+            // The alias stays an alias in each copy.
+            _recordedEvents!.Add(new AnchorEvent { Kind = YamlEventKind.Alias, AliasedIndex = -1, Start = aliasPos });
+        }
+    }
+
+    /// <summary>Moves to the next event of the innermost alias that is being replayed. There is one.</summary>
+    private void ReplayNext()
+    {
+        while (true)
+        {
+            var (index, depth) = _replays![^1];
+            var replayed = _recordedEvents![index];
+            if (replayed.Kind is YamlEventKind.MappingStart or YamlEventKind.SequenceStart)
+            {
+                depth++;
+                _depth++;
+            }
+            else if (replayed.Kind is YamlEventKind.MappingEnd or YamlEventKind.SequenceEnd)
+            {
+                depth--;
+                _depth--;
+            }
+
+            if (depth == 0)
+            {
+                _replays.RemoveAt(_replays.Count - 1);
+            }
+            else
+            {
+                _replays[^1] = (index + 1, depth);
+            }
+
+            if (replayed is { Kind: YamlEventKind.Alias, AliasedIndex: >= 0 })
+            {
+                _replays.Add((replayed.AliasedIndex, 0));
+                continue;
+            }
+
+            _nodeCount++;
+            _replayedTextBytes += replayed.ScalarBytes?.Length ?? 0;
+            ThrowIfOverLimit();
+
+            _virtualCurrent = replayed;
+            _isReplaying = true;
+            return;
+        }
+    }
+
+    private void ThrowIfOverLimit()
+    {
+        string message;
+        if (_nodeCount > MaxNodes)
+        {
+            message = $"The alias expansion exceeds the maximum allowed {MaxNodes} YAML nodes";
+        }
+        else if (_replayedTextBytes > MaxReplayedTextBytes)
+        {
+            message = "The alias expansion exceeds the maximum allowed 15 MB of text";
+        }
+        else if (_depth > _parser.MaxDepth)
+        {
+            // The message of VYaml for the document with a copy for each alias. The parser is recursive, so its stack needs this limit.
+            message = $"The nesting depth exceeds the maximum allowed depth of {_parser.MaxDepth}";
+        }
+        else
+        {
+            return;
+        }
+
+        // The parser is at the outermost alias. VYaml counts columns from 0.
+        var alias = ResolveAliasStart(_parser.CurrentMark.Position);
+        throw new YamlParserException(new Marker(alias.Position, alias.Line, alias.Col - 1), message);
     }
 
     public void SkipHeader()
     {
         _sliceResolved = false;
         _parser.SkipAfter(ParseEventType.DocumentStart);
+        _nodeCount = 3; // the starts of the stream and of the document, and the root
+        _depth = 1;
+
+        // The root is not read with Read(), so its anchor is not seen there. It counts as used, because an alias of the root
+        // is in the root and is not resolved.
+        if (!_keysOnly && _parser.TryGetCurrentAnchor(out var anchor))
+        {
+            _definedAnchors = new Dictionary<int, (string Name, TextPosition Position)> { [anchor.Id] = (anchor.Name, ResolveAnchorPosition(anchor.Name)) };
+            _referencedAnchorIds = new HashSet<int> { anchor.Id };
+        }
     }
 
+    /// <summary>
+    /// Skips the current node. Its events are read like all others, because they can be part of an anchored node, and
+    /// an anchor or alias in a skipped node has the same effect on the rest of the document as one in a used node.
+    /// </summary>
     public void SkipCurrentNode()
     {
-        // A skipped scalar still moves the search position. Otherwise the scalar after it is
-        // searched from before the skipped one, and may be found inside it.
-        LeaveCurrentScalar();
-
-        if (_isReplaying)
+        if (_keysOnly
+            || (!_isReplaying && CurrentKind is not (YamlEventKind.Scalar or YamlEventKind.Alias or YamlEventKind.SequenceStart or YamlEventKind.MappingStart)))
         {
-            // Drain the composite virtual node's events from the replay queue.
-            if (_virtualCurrent.Kind is YamlEventKind.SequenceStart or YamlEventKind.MappingStart)
-            {
-                var depth = 1;
-                while (_pendingReplays is { Count: > 0 } && depth > 0)
-                {
-                    var e = _pendingReplays.Dequeue();
-                    if (e.Kind is YamlEventKind.SequenceStart or YamlEventKind.MappingStart) depth++;
-                    else if (e.Kind is YamlEventKind.SequenceEnd or YamlEventKind.MappingEnd) depth--;
-                }
-            }
-            // After draining (or for a leaf), advance to the next virtual event so that
-            // CurrentKind reflects the event immediately following the skipped node.
-            // If the queue still has events, keep _isReplaying=true with the new current;
-            // otherwise end replay so the next Read() pulls from the real VYaml parser.
-            if (_pendingReplays is { Count: > 0 })
-            {
-                _virtualCurrent = _pendingReplays.Dequeue();
-                // _isReplaying stays true ? there is a new current virtual event.
-            }
-            else
-            {
-                // Replay is exhausted. If the underlying VYaml parser is still positioned
-                // at the Alias event that triggered this replay, advance it so that
-                // CurrentKind reflects the event immediately following the Alias
-                // (the same post-skip invariant that VYaml's SkipCurrentNode upholds
-                // for every non-Alias node type).
-                if (_parser.CurrentEventType == ParseEventType.Alias)
-                    _parser.Read();
-                _isReplaying = false;
-            }
-            return;
-        }
-        // VYaml's SkipCurrentNode throws for Alias events (the event is already consumed by
-        // Read() and the parser state machine cannot advance from it). An Alias is a leaf node,
-        // so we advance manually ? same effective behavior as SkipCurrentNode on a scalar leaf.
-        if (_parser.CurrentEventType == ParseEventType.Alias)
-        {
-            if (_parser.Read() && _currentRecording != null)
-            {
-                // Snapshot the event we just advanced to so the recording stays structurally
-                // faithful (mirrors what Read() does for every non-alias event).
-                var snapshot = SnapshotCurrentEvent(_parser.CurrentEventType);
-                _currentRecording.Add(snapshot);
-                ForwardToNestedRecordings(snapshot);
-                TrackAnchorDepth(snapshot.Kind);
-            }
+            // VYaml throws when it is not at a node, and the parse ends with a fatal error.
+            _parser.SkipCurrentNode();
             return;
         }
 
-        // The scalars inside a skipped sequence or mapping move the search position too, so the
-        // node is walked here. The steps are those of YamlParser.SkipCurrentNode.
-        if (_parser.CurrentEventType is ParseEventType.SequenceStart or ParseEventType.MappingStart)
+        var depth = 0;
+        do
         {
-            var depth = 1;
-            while (_parser.Read())
+            if (CurrentKind is YamlEventKind.SequenceStart or YamlEventKind.MappingStart)
             {
-                switch (_parser.CurrentEventType)
-                {
-                    case ParseEventType.SequenceStart:
-                    case ParseEventType.MappingStart:
-                        depth++;
-                        break;
-                    case ParseEventType.SequenceEnd:
-                    case ParseEventType.MappingEnd:
-                        if (--depth <= 0)
-                        {
-                            _parser.Read();
-                            return;
-                        }
-
-                        break;
-                    case ParseEventType.Scalar when !_parser.IsNullScalar():
-                        _ = GetScalarSlice();
-                        _sliceResolved = false;
-                        break;
-                }
+                depth++;
+            }
+            else if (CurrentKind is YamlEventKind.SequenceEnd or YamlEventKind.MappingEnd)
+            {
+                depth--;
             }
 
-            return;
+            if (!Read())
+            {
+                return;
+            }
         }
-
-        _parser.SkipCurrentNode();
+        while (depth > 0);
     }
 
     public void SkipAfter(YamlEventKind kind)
@@ -431,432 +444,56 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             return new Utf8Slice(emptyStart, 0);
         }
 
+        ResolveCurrentScalar();
+        _scalarSliceCursor = _resolvedCursorAfter;
+        return _resolvedSlice;
+    }
+
+    /// <summary>Finds the scalar of the current event. The search position does not move.</summary>
+    private void ResolveCurrentScalar()
+    {
         if (_sliceResolved)
         {
-            _scalarSliceCursor = _resolvedCursorAfter;
-            return _resolvedSlice;
-        }
-
-        var utf8 = _parser.GetScalarAsUtf8();
-        var cursor = _scalarSliceCursor;
-        var slice = ResolveScalarSliceByValue(utf8, out var found);
-        var escaped = false;
-
-        // The search above looks for the decoded bytes. A quoted scalar written with escapes does
-        // not hold them, so the search lands on later text or on the next token. Such a scalar
-        // starts before that position, and is found by matching its source text instead. When the
-        // search found nothing, its offset is a guess and says nothing about where the scalar is.
-        if (utf8.Length > 0 && TryResolveEscapedQuotedScalar(utf8, cursor, found ? slice.Offset : -1, out var escapedStart, out var escapedLength))
-        {
-            _scalarSliceCursor = escapedStart + escapedLength;
-            escaped = true;
-
-            // A slice can only show bytes that are in the source. When the scalar's own text
-            // holds the decoded value ("feature\\" holds `feature\`), that part is the slice.
-            // Otherwise the slice is the source text, escapes included.
-            var valueInText = _source.Span.Slice(escapedStart, escapedLength).IndexOf(utf8);
-            slice = valueInText >= 0
-                ? new Utf8Slice(escapedStart + valueInText, utf8.Length)
-                : new Utf8Slice(escapedStart, escapedLength);
+            return;
         }
 
         _sliceResolved = true;
-        _resolvedSlice = slice;
-        _resolvedCursorBefore = cursor;
-        _resolvedCursorAfter = _scalarSliceCursor;
-        _resolvedEscaped = escaped;
-        return slice;
-    }
-
-    private Utf8Slice ResolveScalarSliceByValue(ReadOnlySpan<byte> utf8, out bool found)
-    {
-        found = true;
-        if (utf8.IndexOf((byte)'\n') >= 0
-            && TryResolveNormalizedSlice(utf8, out var normalizedStart, out var normalizedLength))
+        var utf8 = _parser.GetScalarAsUtf8();
+        var cursor = _scalarSliceCursor;
+        if (ScalarSourceText.TryFindNext(_source.Span, cursor, utf8, out var textStart, out var textLength, out _resolvedQuoted))
         {
-            _scalarSliceCursor = normalizedStart + normalizedLength;
-            return new Utf8Slice(normalizedStart, normalizedLength);
+            _resolvedStart = _resolvedQuoted ? textStart - 1 : textStart;
+            _resolvedSlice = _resolvedQuoted ? SliceQuotedText(textStart, textLength, utf8) : new Utf8Slice(textStart, textLength);
+            _resolvedCursorAfter = _resolvedQuoted ? textStart + textLength + 1 : textStart + textLength;
+            return;
         }
 
-        if (_parser.TryGetScalarAsSpan(out var raw) && TryResolveRawStart(raw, out var rawStart))
-        {
-            _scalarSliceCursor = rawStart + raw.Length;
-            return new Utf8Slice(rawStart, raw.Length);
-        }
-
-        if (utf8.Length == 0)
-        {
-            // For empty scalars, return the current cursor position without advancing it.
-            // CurrentStart handles the backward-scan for accurate position reporting of empty scalars.
-            var emptyStart = _scalarSliceCursor <= _source.Length ? _scalarSliceCursor : _source.Length;
-            return new Utf8Slice(emptyStart, 0);
-        }
-
+        // The bytes of the value are searched when its spelling is not understood. The mark of the tokenizer is never
+        // before the end of the scalar.
         var source = _source.Span;
-        var start = -1;
-        if (_scalarSliceCursor <= source.Length - utf8.Length)
+        var mark = Math.Clamp(_parser.CurrentMark.Position, cursor, source.Length);
+        var index = source[cursor..mark].IndexOf(utf8);
+        if (index >= 0)
         {
-            var searchStart = _scalarSliceCursor;
-            while (searchStart <= source.Length - utf8.Length)
-            {
-                var idx = source[searchStart..].IndexOf(utf8);
-                if (idx < 0) break;
-                var candidate = searchStart + idx;
-                if (!IsInsideYamlComment(source, candidate))
-                {
-                    start = candidate;
-                    break;
-                }
-                searchStart = candidate + 1;
-            }
+            _resolvedStart = cursor + index;
+            _resolvedSlice = new Utf8Slice(_resolvedStart, utf8.Length);
+            _resolvedCursorAfter = _resolvedStart + utf8.Length;
+            return;
         }
 
-        if (start < 0)
-        {
-            // Last resort before mark fallback: try normalized-slice resolution for folded
-            // block scalars with strip chomping (>-) where normalized value has no \n but
-            // source does (fold points produce spaces in normalized, newlines in source).
-            if (utf8.Length > 0 && TryResolveNormalizedSlice(utf8, out var foldedStart, out var foldedLength))
-            {
-                _scalarSliceCursor = foldedStart + foldedLength;
-                return new Utf8Slice(foldedStart, foldedLength);
-            }
-
-            // Brute-force scan: when anchor-based resolution fails (fold point within
-            // anchor window makes anchor unmatchable), scan forward from cursor trying
-            // TryMeasureSourceLength at each candidate matching the first byte.
-            if (utf8.Length > 0 && TryBruteForceScan(utf8, source, out var bfStart, out var bfLength))
-            {
-                _scalarSliceCursor = bfStart + bfLength;
-                return new Utf8Slice(bfStart, bfLength);
-            }
-
-            found = false;
-            var mark = _parser.CurrentMark;
-            var maxStart = source.Length - utf8.Length;
-            if (maxStart < 0)
-            {
-                maxStart = 0;
-            }
-
-            start = mark.Position;
-            if (start < 0)
-            {
-                start = 0;
-            }
-            else if (start > maxStart)
-            {
-                start = maxStart;
-            }
-        }
-
-        _scalarSliceCursor = start + utf8.Length;
-        return new Utf8Slice(start, utf8.Length);
+        // This is a guess. The next scalar is not before the line of the mark in most documents.
+        _resolvedStart = Math.Min(mark, Math.Max(0, source.Length - utf8.Length));
+        _resolvedSlice = new Utf8Slice(_resolvedStart, Math.Min(utf8.Length, source.Length));
+        _resolvedCursorAfter = Math.Max(cursor, source[..mark].LastIndexOfAny((byte)'\r', (byte)'\n') + 1);
     }
 
-    private bool TryResolveNormalizedSlice(ReadOnlySpan<byte> utf8, out int start, out int length)
+    private Utf8Slice SliceQuotedText(int start, int length, ReadOnlySpan<byte> utf8)
     {
-        start = 0;
-        length = 0;
-
-        var source = _source.Span;
-        if (utf8.Length == 0 || source.Length < utf8.Length)
-        {
-            return false;
-        }
-
-        var anchorLength = utf8.IndexOf((byte)'\n');
-        if (anchorLength < 0)
-        {
-            anchorLength = utf8.Length;
-        }
-
-        if (anchorLength == 0)
-        {
-            anchorLength = Math.Min(utf8.Length, 32);
-        }
-
-        anchorLength = Math.Min(anchorLength, 32);
-        var anchor = utf8[..anchorLength];
-
-        if (TryResolveNormalizedSliceFrom(_scalarSliceCursor, source, anchor, utf8, out start, out length))
-        {
-            return true;
-        }
-
-        return _scalarSliceCursor > 0
-            && TryResolveNormalizedSliceFrom(0, source, anchor, utf8, out start, out length);
-    }
-
-    private bool TryResolveNormalizedSliceFrom(int searchStart, ReadOnlySpan<byte> source, ReadOnlySpan<byte> anchor, ReadOnlySpan<byte> utf8, out int start, out int length)
-    {
-        start = 0;
-        length = 0;
-
-        if (anchor.Length == 0 || searchStart < 0 || searchStart > source.Length - anchor.Length)
-        {
-            return false;
-        }
-
-        var relativeStart = 0;
-        var searchSpan = source[searchStart..];
-        while (relativeStart <= searchSpan.Length - anchor.Length)
-        {
-            var next = searchSpan[relativeStart..].IndexOf(anchor);
-            if (next < 0)
-            {
-                return false;
-            }
-
-            var candidate = searchStart + relativeStart + next;
-            var lineIndentWidth = CountLineIndent(source, candidate);
-            if (TryMeasureSourceLength(candidate, utf8, lineIndentWidth, out length))
-            {
-                start = candidate;
-                return true;
-            }
-
-            relativeStart += next + 1;
-        }
-
-        return false;
-    }
-
-    private bool TryBruteForceScan(ReadOnlySpan<byte> utf8, ReadOnlySpan<byte> source, out int start, out int length)
-    {
-        start = 0;
-        length = 0;
-
-        var firstByte = utf8[0];
-        var searchStart = _scalarSliceCursor;
-        if (searchStart < 0) searchStart = 0;
-
-        for (var pos = searchStart; pos <= source.Length - utf8.Length; pos++)
-        {
-            if (source[pos] != firstByte) continue;
-            if (IsInsideYamlComment(source, pos)) continue;
-
-            var lineIndentWidth = CountLineIndent(source, pos);
-            if (TryMeasureSourceLength(pos, utf8, lineIndentWidth, out length))
-            {
-                start = pos;
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static int CountLineIndent(ReadOnlySpan<byte> source, int contentStart)
-    {
-        var lineStart = contentStart;
-        while (lineStart > 0)
-        {
-            var b = source[lineStart - 1];
-            if (b is (byte)'\n' or (byte)'\r')
-            {
-                break;
-            }
-
-            lineStart--;
-        }
-
-        var indentWidth = 0;
-        for (var index = lineStart; index < contentStart; index++)
-        {
-            var b = source[index];
-            if (b is not ((byte)' ' or (byte)'\t'))
-            {
-                return 0;
-            }
-
-            indentWidth++;
-        }
-
-        return indentWidth;
-    }
-
-    private bool TryMeasureSourceLength(int start, ReadOnlySpan<byte> utf8, int lineIndentWidth, out int length)
-    {
-        length = 0;
-
-        var source = _source.Span;
-        if ((uint)start >= (uint)source.Length)
-        {
-            return false;
-        }
-
-        var sourceIndex = start;
-        var atLineStart = false;
-        for (var valueIndex = 0; valueIndex < utf8.Length; valueIndex++)
-        {
-            if (atLineStart)
-            {
-                var skipped = 0;
-                while (skipped < lineIndentWidth
-                    && sourceIndex < source.Length
-                    && (source[sourceIndex] == (byte)' ' || source[sourceIndex] == (byte)'\t'))
-                {
-                    sourceIndex++;
-                    skipped++;
-                }
-
-                atLineStart = false;
-            }
-
-            if (sourceIndex >= source.Length)
-            {
-                // At source EOF, trailing newlines from block scalar clip chomping are allowed.
-                for (var k = valueIndex; k < utf8.Length; k++)
-                {
-                    if (utf8[k] != (byte)'\n') return false;
-                }
-
-                length = sourceIndex - start;
-                return true;
-            }
-
-            var valueByte = utf8[valueIndex];
-            if (valueByte == (byte)'\n')
-            {
-                if (source[sourceIndex] == (byte)'\r')
-                {
-                    if (sourceIndex + 1 >= source.Length || source[sourceIndex + 1] != (byte)'\n')
-                    {
-                        return false;
-                    }
-
-                    sourceIndex += 2;
-                    atLineStart = true;
-                    continue;
-                }
-
-                if (source[sourceIndex] != (byte)'\n')
-                {
-                    return false;
-                }
-
-                sourceIndex++;
-                atLineStart = true;
-                continue;
-            }
-
-            if (source[sourceIndex] != valueByte)
-            {
-                // Folded block scalar: space in normalized value corresponds to \n + indent in source
-                if (valueByte == (byte)' '
-                    && (source[sourceIndex] == (byte)'\n' || source[sourceIndex] == (byte)'\r'))
-                {
-                    // Skip CRLF or LF
-                    if (source[sourceIndex] == (byte)'\r'
-                        && sourceIndex + 1 < source.Length
-                        && source[sourceIndex + 1] == (byte)'\n')
-                    {
-                        sourceIndex += 2;
-                    }
-                    else
-                    {
-                        sourceIndex++;
-                    }
-
-                    // Skip indentation
-                    var skipped = 0;
-                    while (skipped < lineIndentWidth
-                        && sourceIndex < source.Length
-                        && (source[sourceIndex] == (byte)' ' || source[sourceIndex] == (byte)'\t'))
-                    {
-                        sourceIndex++;
-                        skipped++;
-                    }
-
-                    atLineStart = false;
-                    continue;
-                }
-
-                return false;
-            }
-
-            sourceIndex++;
-        }
-
-        length = sourceIndex - start;
-        return true;
-    }
-
-    private bool TryResolveRawStart(ReadOnlySpan<byte> raw, out int start)
-    {
-        if (raw.Length == 0)
-        {
-            start = _scalarSliceCursor <= _source.Length ? _scalarSliceCursor : _source.Length;
-            return true;
-        }
-
-        var source = _source.Span;
-        if (source.Length < raw.Length)
-        {
-            start = 0;
-            return false;
-        }
-
-        if (_scalarSliceCursor <= source.Length - raw.Length)
-        {
-            var searchStart = _scalarSliceCursor;
-            while (searchStart <= source.Length - raw.Length)
-            {
-                var offsetFromCursor = source[searchStart..].IndexOf(raw);
-                if (offsetFromCursor < 0) break;
-                var candidate = searchStart + offsetFromCursor;
-                if (!IsInsideYamlComment(source, candidate))
-                {
-                    start = candidate;
-                    return true;
-                }
-                searchStart = candidate + 1;
-            }
-        }
-
-        var searchFromStart = 0;
-        while (searchFromStart <= source.Length - raw.Length)
-        {
-            var offsetFromStart = source[searchFromStart..].IndexOf(raw);
-            if (offsetFromStart < 0) break;
-            var candidate = searchFromStart + offsetFromStart;
-            if (!IsInsideYamlComment(source, candidate))
-            {
-                start = candidate;
-                return true;
-            }
-            searchFromStart = candidate + 1;
-        }
-
-        start = 0;
-        return false;
-    }
-
-    /// <summary>
-    /// Returns true when the byte at <paramref name="offset"/> is inside a YAML comment
-    /// (i.e. preceded by an unquoted '#' on the same line).
-    /// </summary>
-    private bool IsInsideYamlComment(ReadOnlySpan<byte> source, int offset)
-    {
-        // The byte is in a comment when a '#' is before it on its line.
-        // This is a simplified heuristic: it does not track quoted regions, but YAML comments
-        // cannot appear inside quoted scalars so this is accurate for the fallback search path
-        // (which only runs when TryGetScalarAsSpan and TryResolveNormalizedSlice both failed).
-        //
-        // The first '#' of the line is found once and kept. Every scalar asks this question, and
-        // a walk back to the start of the line for each of them takes quadratic time when many
-        // scalars are on one long line (a flow sequence).
-        if (offset < _commentLineStart || offset > _commentLineEnd)
-        {
-            _commentLineStart = source[..offset].LastIndexOf((byte)'\n') + 1;
-            var lineLength = source[offset..].IndexOf((byte)'\n');
-            _commentLineEnd = lineLength < 0 ? source.Length : offset + lineLength;
-            var hash = source[_commentLineStart.._commentLineEnd].IndexOf((byte)'#');
-            _commentLineFirstHash = hash < 0 ? int.MaxValue : _commentLineStart + hash;
-        }
-
-        return _commentLineFirstHash < offset;
+        // A slice can only show bytes that are in the source. When the scalar's own text
+        // holds the decoded value ("feature\\" holds `feature\`), that part is the slice.
+        // Otherwise the slice is the source text, escapes included.
+        var valueInText = length == utf8.Length ? -1 : _source.Span.Slice(start, length).IndexOf(utf8);
+        return valueInText >= 0 ? new Utf8Slice(start + valueInText, utf8.Length) : new Utf8Slice(start, length);
     }
 
     public string? GetScalarString()
@@ -924,218 +561,11 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         if (_isReplaying)
             return _virtualCurrent.IsQuoted;
 
-        // Detect quoted scalars by checking the source byte before the scalar value offset.
-        // VYaml strips quotes from the scalar content, so GetScalarSlice() returns the
-        // content inside the quotes. The byte immediately before the content is the opening
-        // quote character (' or ") for quoted scalars.
         if (_parser.CurrentEventType != ParseEventType.Scalar || _parser.IsNullScalar())
             return false;
 
-        if (!_sliceResolved)
-        {
-            return ResolveScalarQuoted();
-        }
-
-        // Asked after the slice: answer for the same scalar, from where its search started.
-        if (_resolvedEscaped)
-        {
-            return true;
-        }
-
-        var cursorAfter = _scalarSliceCursor;
-        _scalarSliceCursor = _resolvedCursorBefore;
-        var quoted = ResolveScalarQuoted();
-        _scalarSliceCursor = cursorAfter;
-        return quoted;
-    }
-
-    private bool ResolveScalarQuoted()
-    {
-        var utf8 = _parser.GetScalarAsUtf8();
-        if (utf8.Length == 0)
-            return false;
-
-        if (_parser.TryGetScalarAsSpan(out var raw) && TryResolveRawStart(raw, out var rawStart))
-        {
-            // A scalar written with escapes is quoted by definition (see GetScalarSlice).
-            if (TryResolveEscapedQuotedScalar(utf8, _scalarSliceCursor, rawStart, out _, out _))
-            {
-                return true;
-            }
-
-            if (rawStart > 0)
-            {
-                var c = _source.Span[rawStart - 1];
-                return c == (byte)'\'' || c == (byte)'"';
-            }
-
-            return false;
-        }
-
-        return TryResolveEscapedQuotedScalar(utf8, _scalarSliceCursor, -1, out _, out _);
-    }
-
-    // Quoted scalars whose source text is not the decoded value
-
-    /// <summary>
-    /// Finds the current scalar when it is a quoted scalar whose source text differs from its
-    /// decoded bytes: a double-quoted scalar with <c>\</c> escapes, or a single-quoted scalar with
-    /// a doubled <c>''</c>. <paramref name="valueStart"/> is where the search for the decoded bytes
-    /// landed, or negative when it found nothing. On success, <paramref name="start"/> and
-    /// <paramref name="length"/> cover the text between the quotes.
-    /// </summary>
-    private bool TryResolveEscapedQuotedScalar(ReadOnlySpan<byte> decoded, int cursor, int valueStart, out int start, out int length)
-    {
-        start = 0;
-        length = 0;
-
-        // The scalar lies between the cursor and the tokenizer mark. When the decoded bytes were
-        // found after the cursor, an escaped scalar opens at or before that position: the match is
-        // then later text, or text inside the scalar itself (`''a` holds its decoded value `'a`).
-        // Its first escape then lies before the match, or in the two bytes at its start (`"\""`).
-        // A scalar that only begins with its decoded value (`"feature\\"`) is not caught here, and
-        // does not need to be: the match is already the value.
-        //
-        var source = _source.Span;
-        var found = valueStart >= cursor;
-        var last = found ? valueStart : _parser.CurrentMark.Position;
-        var quoteEnd = Math.Min(last + 1, source.Length);
-        var escapeEnd = Math.Min(last + 2, source.Length);
-        if (cursor < 0 || cursor >= quoteEnd)
-        {
-            return false;
-        }
-
-        var region = source[cursor..escapeEnd];
-        if (HasQuotedScalarEscape(region))
-        {
-            return TryFindEscapedQuotedScalar(source, cursor, quoteEnd, decoded, out start, out length);
-        }
-
-        if (found)
-        {
-            return false;
-        }
-
-        // The decoded bytes were not found, and there is no escape. The scalar can still be a
-        // quoted scalar that continues on the next line: its line break is a space in the decoded
-        // value. Such a scalar opens at the first quote behind the cursor, so only that quote is
-        // tried. A block scalar also comes here, and its text can hold many quotes.
-        var firstQuote = region.IndexOfAny((byte)'"', (byte)'\'');
-        return firstQuote >= 0
-            && cursor + firstQuote < quoteEnd
-            && TryFindEscapedQuotedScalar(source, cursor + firstQuote, cursor + firstQuote + 1, decoded, out start, out length);
-    }
-
-    // Every scalar passes through this check, so it must stay cheap: one scan over the few bytes
-    // between two scalars, and more only when those bytes hold a backslash or a single quote.
-    private static bool HasQuotedScalarEscape(ReadOnlySpan<byte> text)
-    {
-        var first = text.IndexOfAny((byte)'\\', (byte)'\'');
-        if (first < 0)
-        {
-            return false;
-        }
-
-        var rest = text[first..];
-        return rest[0] == (byte)'\\' || rest.IndexOf((byte)'\\') >= 0 || rest.IndexOf("''"u8) >= 0;
-    }
-
-    private bool TryFindEscapedQuotedScalar(ReadOnlySpan<byte> source, int from, int to, ReadOnlySpan<byte> decoded, out int start, out int length)
-    {
-        start = 0;
-        length = 0;
-
-        var pos = from;
-        while (pos < to)
-        {
-            var next = source[pos..to].IndexOfAny((byte)'"', (byte)'\'');
-            if (next < 0)
-            {
-                return false;
-            }
-
-            pos += next;
-
-            // The comment of a line is found once for the line, and kept for the scalars that
-            // follow on the same line.
-            if (pos < _quotedLineStart || pos > _quotedLineEnd)
-            {
-                _quotedLineStart = source[..pos].LastIndexOf((byte)'\n') + 1;
-                var lineLength = source[pos..].IndexOf((byte)'\n');
-                _quotedLineEnd = lineLength < 0 ? source.Length : pos + lineLength;
-                var comment = FindLineComment(source[_quotedLineStart.._quotedLineEnd]);
-                _quotedLineComment = comment < 0 ? int.MaxValue : _quotedLineStart + comment;
-            }
-
-            if (pos < _quotedLineComment && CanOpenQuotedScalar(source, pos) && QuotedScalarText.TryMatch(source, pos, decoded, out var closingQuote))
-            {
-                start = pos + 1;
-                length = closingQuote - start;
-                return true;
-            }
-
-            pos++;
-        }
-
-        return false;
-    }
-
-    // A quoted scalar starts a token: it follows white space or a flow or mapping indicator.
-    private static bool CanOpenQuotedScalar(ReadOnlySpan<byte> source, int quote) =>
-        quote == 0
-        || source[quote - 1] is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r' or (byte)'[' or (byte)'{' or (byte)',' or (byte)':';
-
-    /// <summary>
-    /// Finds the <c>#</c> that starts the comment of one line, or returns -1. A <c>#</c> inside a
-    /// quoted scalar is text, so the quotes on the line are followed. A quoted scalar that began
-    /// on an earlier line is not known here, and the line is then read as if it began outside one.
-    /// </summary>
-    private static int FindLineComment(ReadOnlySpan<byte> line)
-    {
-        var quote = (byte)0;
-        for (var i = 0; i < line.Length; i++)
-        {
-            var b = line[i];
-            if (quote == (byte)'\'')
-            {
-                if (b == (byte)'\'')
-                {
-                    if (i + 1 < line.Length && line[i + 1] == (byte)'\'')
-                    {
-                        i++;
-                    }
-                    else
-                    {
-                        quote = 0;
-                    }
-                }
-            }
-            else if (quote == (byte)'"')
-            {
-                if (b == (byte)'\\')
-                {
-                    i++;
-                }
-                else if (b == (byte)'"')
-                {
-                    quote = 0;
-                }
-            }
-            else if (b == (byte)'#')
-            {
-                if (i == 0 || line[i - 1] is (byte)' ' or (byte)'\t')
-                {
-                    return i;
-                }
-            }
-            else if (b is (byte)'\'' or (byte)'"' && CanOpenQuotedScalar(line, i))
-            {
-                quote = b;
-            }
-        }
-
-        return -1;
+        ResolveCurrentScalar();
+        return _resolvedQuoted;
     }
 
     // Anchor / alias resolution helpers
@@ -1148,9 +578,9 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     /// afterwards.  When replayed, positions point to the anchor definition site, which is
     /// acceptable for our diagnostic ranges.
     /// </summary>
-    private AnchorEvent SnapshotCurrentEvent(ParseEventType eventType)
+    private AnchorEvent SnapshotCurrentEvent()
     {
-        var kind = MapEventKind(eventType);
+        var kind = CurrentKind;
         if (kind == YamlEventKind.Scalar)
         {
             // Peek the slice (save/restore cursor) so the subsequent GetScalarSlice() call
@@ -1175,72 +605,8 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         return new AnchorEvent { Kind = kind, Start = CurrentStart };
     }
 
-    /// <summary>
-    /// Updates <see cref="_recordingDepth"/> and completes the current anchor recording when
-    /// the anchor's top-level node is fully consumed.
-    /// </summary>
-    private void TrackAnchorDepth(YamlEventKind kind)
-    {
-        if (kind is YamlEventKind.SequenceStart or YamlEventKind.MappingStart)
-        {
-            _recordingDepth++;
-        }
-        else if (kind is YamlEventKind.SequenceEnd or YamlEventKind.MappingEnd)
-        {
-            _recordingDepth--;
-            if (_recordingDepth == 0)
-                CompleteAnchorRecording();
-        }
-        else if (kind == YamlEventKind.Scalar && _recordingDepth == 0)
-        {
-            CompleteAnchorRecording();
-        }
-    }
-
-    private void CompleteAnchorRecording()
-    {
-        _anchorStore ??= new Dictionary<int, List<AnchorEvent>>();
-        _anchorStore[_recordingId] = _currentRecording!;
-        _currentRecording = null;
-        _recordingDepth = 0;
-
-        // Discard any nested recordings that weren't completed (shouldn't happen in well-formed YAML).
-        _nestedRecordings?.Clear();
-    }
-
-    /// <summary>
-    /// Forwards an event to any active nested recordings (mapping/sequence anchors inside outer recording).
-    /// Completes a nested recording when its depth reaches zero.
-    /// </summary>
-    private void ForwardToNestedRecordings(AnchorEvent snapshot)
-    {
-        if (_nestedRecordings is not { Count: > 0 })
-            return;
-
-        for (var i = _nestedRecordings.Count - 1; i >= 0; i--)
-        {
-            var (nId, nEvents, nDepth) = _nestedRecordings[i];
-            // Skip if this is the anchor opener event that was already added when the nested recording started.
-            if (nEvents.Count == 1 && nDepth == 1
-                && nEvents[0].Kind == snapshot.Kind && nEvents[0].Start == snapshot.Start)
-                continue;
-            nEvents.Add(snapshot);
-            if (snapshot.Kind is YamlEventKind.SequenceStart or YamlEventKind.MappingStart)
-                nDepth++;
-            else if (snapshot.Kind is YamlEventKind.SequenceEnd or YamlEventKind.MappingEnd)
-            {
-                nDepth--;
-                if (nDepth == 0)
-                {
-                    _anchorStore ??= new Dictionary<int, List<AnchorEvent>>();
-                    _anchorStore[nId] = nEvents;
-                    _nestedRecordings.RemoveAt(i);
-                    continue;
-                }
-            }
-            _nestedRecordings[i] = (nId, nEvents, nDepth);
-        }
-    }
+    /// <summary>The name and position of each anchor that was read, in document order. <c>null</c> when there is none.</summary>
+    public Dictionary<int, (string Name, TextPosition Position)>.ValueCollection? DefinedAnchors => _definedAnchors?.Values;
 
     /// <summary>
     /// Returns anchors that were defined but never referenced by an alias.
@@ -1287,11 +653,11 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     /// VYaml's <see cref="YamlParser.CurrentMark"/> (which advances to the next token for scalars).
     /// </summary>
     public TextPosition ComputePositionFromOffset(int offset)
-        => ComputeTextPositionFromOffset(_source.Span, offset);
+        => _positionCursor.Locate(_source.Span, offset);
 
     /// <summary>
     /// Locates the `&amp;name` anchor tag in the source bytes by searching forward from the
-    /// current scalar slice cursor. Returns the position of the `&amp;` character.
+    /// last scalar or the last anchor. Returns the position of the `&amp;` character.
     /// Falls back to <see cref="CurrentStart"/> if not found.
     /// </summary>
     private TextPosition ResolveAnchorPosition(string anchorName)
@@ -1301,99 +667,27 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         var searchEnd = mark.Position;
         if (searchEnd > source.Length) searchEnd = source.Length;
 
-        // Search for &anchorName in source from _scalarSliceCursor
+        // Search for &anchorName in source. A collection has no scalar that moves _scalarSliceCursor, so the search also
+        // starts behind the last anchor, which can have the same name or a longer one.
         var anchorBytes = System.Text.Encoding.UTF8.GetBytes("&" + anchorName);
         var anchorSpan = anchorBytes.AsSpan();
 
-        for (var i = _scalarSliceCursor; i <= searchEnd - anchorSpan.Length; i++)
+        for (var i = Math.Max(_scalarSliceCursor, _anchorCursor); i <= searchEnd - anchorSpan.Length; i++)
         {
-            if (source[i] == (byte)'&' && source.Slice(i, anchorSpan.Length).SequenceEqual(anchorSpan))
+            if (source[i] == (byte)'#')
             {
-                return ComputeTextPositionFromOffset(source, i);
+                // A comment can hold the same text.
+                var lineEnd = source[i..].IndexOfAny((byte)'\r', (byte)'\n');
+                i = lineEnd < 0 ? source.Length : i + lineEnd;
+            }
+            else if (source[i] == (byte)'&' && source.Slice(i, anchorSpan.Length).SequenceEqual(anchorSpan))
+            {
+                _anchorCursor = i + anchorSpan.Length;
+                return ComputePositionFromOffset(i);
             }
         }
 
         return CurrentStart;
-    }
-
-    /// <summary>
-    /// For non-empty scalars, VYaml's <see cref="YamlParser.CurrentMark"/> may point past the
-    /// scalar content to the next token. This helper locates the scalar content in the source
-    /// by searching backward from <paramref name="markPosition"/> for the scalar bytes.
-    /// For quoted scalars, the position is set to the opening quote character.
-    /// </summary>
-    private TextPosition ResolveNonEmptyScalarStart(int markPosition)
-    {
-        var source = _source.Span;
-        var utf8 = _parser.GetScalarAsUtf8();
-
-        if (utf8.Length == 0)
-        {
-            return ComputeTextPositionFromOffset(source, markPosition);
-        }
-
-        // Search forward from _scalarSliceCursor for the scalar content.
-        var searchEnd = markPosition;
-        if (searchEnd > source.Length) searchEnd = source.Length;
-        var maxStart = searchEnd - utf8.Length;
-        if (maxStart < 0) maxStart = 0;
-
-        var searchFrom = _scalarSliceCursor;
-        if (searchFrom > maxStart) searchFrom = 0;
-
-        var bestStart = -1;
-        for (var i = searchFrom; i <= maxStart; i++)
-        {
-            if (source[i] == utf8[0] && source.Slice(i, utf8.Length).SequenceEqual(utf8))
-            {
-                if (!IsInsideYamlComment(source, i))
-                {
-                    bestStart = i;
-                }
-            }
-        }
-
-        if (bestStart < 0)
-        {
-            // A quoted scalar written with escapes does not hold its decoded bytes. Take the last
-            // one in the window, as the loop above does, and report its opening quote.
-            var escapedQuote = -1;
-            var escapedFrom = searchFrom;
-            while (escapedFrom < searchEnd
-                && HasQuotedScalarEscape(source[escapedFrom..searchEnd])
-                && TryFindEscapedQuotedScalar(source, escapedFrom, searchEnd, utf8, out var escapedStart, out var escapedLength))
-            {
-                escapedQuote = escapedStart - 1;
-                escapedFrom = escapedStart + escapedLength + 1;
-            }
-
-            if (escapedQuote >= 0)
-            {
-                return ComputeTextPositionFromOffset(source, escapedQuote);
-            }
-
-            return new TextPosition(markPosition, _parser.CurrentMark.Line, _parser.CurrentMark.Col);
-        }
-
-        // The decoded bytes can occur inside the source text of the scalar itself: `"\\"` holds
-        // `\`. The match is then not the start of the scalar, and its opening quote is reported.
-        // When the search above ran over the whole source, only the line of the match is read.
-        var ownFrom = _scalarSliceCursor > maxStart
-            ? source[..bestStart].LastIndexOf((byte)'\n') + 1
-            : searchFrom;
-        if (TryResolveEscapedQuotedScalar(utf8, ownFrom, bestStart, out var ownStart, out var ownLength)
-            && bestStart <= ownStart + ownLength)
-        {
-            return ComputeTextPositionFromOffset(source, ownStart - 1);
-        }
-
-        // Check for a leading quote character
-        if (bestStart > 0 && source[bestStart - 1] is (byte)'\'' or (byte)'"')
-        {
-            bestStart--;
-        }
-
-        return ComputeTextPositionFromOffset(source, bestStart);
     }
 
     /// <summary>
@@ -1405,21 +699,21 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     {
         var source = _source.Span;
         if (markPosition <= 0 || markPosition > source.Length)
-            return ComputeTextPositionFromOffset(source, Math.Max(0, Math.Min(markPosition, source.Length - 1)));
+            return ComputePositionFromOffset(Math.Max(0, Math.Min(markPosition, source.Length - 1)));
 
         // If already at '*', position is correct.
         if (markPosition < source.Length && source[markPosition] == (byte)'*')
-            return ComputeTextPositionFromOffset(source, markPosition);
+            return ComputePositionFromOffset(markPosition);
 
         // Scan backward for '*' (alias indicator), limiting to 120 bytes.
         for (var i = markPosition - 1; i >= 0 && i > markPosition - 120; i--)
         {
             if (source[i] == (byte)'*')
-                return ComputeTextPositionFromOffset(source, i);
+                return ComputePositionFromOffset(i);
         }
 
         // Fallback: use the original mark position.
-        return ComputeTextPositionFromOffset(source, markPosition);
+        return ComputePositionFromOffset(markPosition);
     }
 
     /// <summary>
@@ -1579,28 +873,6 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         return pos;
     }
 
-    private static TextPosition ComputeTextPositionFromOffset(ReadOnlySpan<byte> source, int offset)
-    {
-        var end = offset;
-        if (end > source.Length)
-        {
-            end = source.Length;
-        }
-
-        var line = 1;
-        var lineStart = 0;
-        for (var i = 0; i < end; i++)
-        {
-            if (source[i] == (byte)'\n')
-            {
-                line++;
-                lineStart = i + 1;
-            }
-        }
-
-        return new TextPosition(offset, line, (end - lineStart) + 1);
-    }
-
     private static YamlEventKind MapEventKind(ParseEventType vt)
     {
         return vt switch
@@ -1653,4 +925,6 @@ internal struct AnchorEvent
     public bool ExplicitNull;
     // Source position (from the anchor definition site)
     public TextPosition Start;
+    // Alias only: the index of the first event of its node, or -1 for a recursive alias
+    public int AliasedIndex;
 }

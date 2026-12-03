@@ -857,8 +857,7 @@ public static partial class WorkflowParser
         // contiguously and the range can anchor directly on the action-input table.
         var first = arena.ActionInputCount;
         var count = 0;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         reader.Read();
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
         {
@@ -886,8 +885,7 @@ public static partial class WorkflowParser
                 keySlice.Length,
                 keyMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 "with"))
             {
                 reader.Read();
@@ -911,7 +909,7 @@ public static partial class WorkflowParser
                 out var withErr,
                 out var withMark,
                 parseWholeValueIfNoEmbedded: false);
-            if (withErr) AddError(ref diagnostics, $"{stepPrefix} with.{Encoding.UTF8.GetString(keyUtf8)} must be string", withMark);
+            if (withErr) AddError(ref diagnostics, $"{stepPrefix} with.{DecodeUtf8(source, keySlice)} must be string", withMark);
 
             if (!value.HasValue)
             {

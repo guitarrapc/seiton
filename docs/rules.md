@@ -2869,6 +2869,8 @@ Warns when `uses:` references are not pinned to a full 40-character commit SHA. 
 
 On GitHub.com, valid self-repository references beginning with `$/` are bound by GitHub to the running workflow or action commit, so they do not require an `@ref` and are not reported as unpinned. They are unavailable on GitHub Enterprise Server. Repository-escaping or link-traversing local paths are diagnosed as invalid.
 
+A workflow step that the [workflow dependency lockfile](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles) (`.github/workflows/actions.lock`) covers is not reported: GitHub runs the commit that the lockfile records.
+
 **Why:** Mutable refs weaken supply-chain integrity because the referenced code can change without any workflow diff.
 
 **Example trigger:**
@@ -2878,21 +2880,48 @@ On GitHub.com, valid self-repository references beginning with `$/` are bound by
 - uses: actions/checkout@main     # WARNING: not SHA-pinned
 ```
 
-**Remediation:** Pin to the commit SHA and retain the version as a comment:
+**Remediation:**
+
+- **Approach A:** Pin to the commit SHA and retain the version as a comment. `seiton --fix --enable-pin-network` resolves and applies SHA pins.
+- **Approach B:** Keep readable refs in workflows and lock them. The lockfile also covers the actions that your actions use. Seiton does not write the lockfile. Generate it with the GitHub CLI extension.
 
 ```yaml
+# Approach A: SHA pin
 - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 ```
 
-Use `seiton --fix --enable-pin-network` to automatically resolve and apply SHA pins.
+```shell
+# Approach B: lockfile
+gh extension install github/gh-actions-lock
+gh actions-lock                            # all workflows
+gh actions-lock .github/workflows/ci.yml   # one workflow
+```
 
 **When fixing:**
 
-- Network remediation requires connectivity/API quota and is more reliable with `GITHUB_TOKEN` set.
+- Network remediation requires connectivity/API quota and is more reliable with `GITHUB_TOKEN` set. Verify that resolved SHAs match the intended release line and policy before merge.
 - When the same unpinned action appears in multiple steps or jobs, `--fix --enable-pin-network` pins each occurrence independently.
+- The version comment is left out where it would break the YAML or become part of the value, such as in `{uses: actions/checkout@v6}` on one line or in a block scalar (`uses: >-`).
 - If fix edits from different rules overlap, Seiton applies non-conflicting fixes first and retries remaining fixes on the updated file. If a fix still cannot be applied, the command reports conflicting `rule-id` values and stops on that file.
-- Verify resolved SHAs match the intended release line and policy before merge.
+- `gh actions-lock` can also rewrite `uses:` refs, for example `v4` to a full version tag. Review its changes to workflow files.
 - Keep exceptions explicit via `ignore-actions` so mutable-ref usage remains auditable.
+
+**Notes:**
+
+| File | Step that is not SHA-pinned | `--fix --enable-pin-network` |
+|---|---|---|
+| Workflow in the lockfile, step has an entry | Not reported | — |
+| Workflow in the lockfile, step has no entry | Reported. GitHub fails the run until you run `gh actions-lock <path>` for the workflow. A ref such as `refs/heads/main` or `main~1` cannot be locked, so change it to a short tag or branch name first | Does not pin |
+| `action.yml`, the lockfile records the ref | Reported. Pin it together with the lockfile (see below) | Does not pin |
+| Lockfile invalid | Reported with the reason. Run `gh actions-lock --verify`, or restore the file that `gh actions-lock` wrote | Does not pin |
+| Lockfile version v0.0.1 | Reported. Run `gh actions-lock <path>` to upgrade the lockfile | Does not pin |
+| Lockfile of a newer version | Reported. Update Seiton | Does not pin |
+| Other workflow or `action.yml`, or no lockfile | Reported | Pins |
+
+- Seiton does not pin a ref that the lockfile records, because the SHA would need a lockfile entry of its own.
+- The lockfile does not cover reusable workflow calls (`jobs.<job_id>.uses`) or container images. Pin those by SHA or digest.
+- A workflow in the lockfile that calls an `action.yml` of the same repository needs a lockfile entry for each ref in it. A workflow that is in no lockfile runs the ref as written, so it is reported. To pin it, call the action as `$/` in the workflows of the lockfile, pin the ref, and run `gh actions-lock <path>` for those workflows in the same change. `gh actions-lock` does not lock actions that a workflow calls as `./`.
+- The lockfile is ignored for stdin input, and when `network.github.ghes-api-url` is set, because GitHub Enterprise Server does not support lockfiles.
 
 **Configuration:**
 

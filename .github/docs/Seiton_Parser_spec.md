@@ -269,7 +269,7 @@ WorkflowCallEventOutput: `Name`, `Description?`, `Value` (required)
 | **IntNode** | Value, Expression?, Range | Integer literal or expression |
 | **FloatNode** | Value, Expression?, Range | Floating-point literal or expression |
 
-**A string value is a slice of the source.** `Value` is text from the document, so no copy is made, and an offset inside `Value` is an offset in the document. For most scalars the source text and the decoded YAML value are the same bytes. They differ for a quoted scalar with escapes and for a block scalar.
+**A string value is a slice of the source.** `Value` is text from the document, so no copy is made, and an offset inside `Value` is an offset in the document. For most scalars the source text and the decoded YAML value are the same bytes. They differ for a quoted scalar with escapes, for a block scalar, and for a scalar that continues on the next line.
 
 | Scalar | `Value` | Decoded YAML value |
 |---|---|---|
@@ -278,10 +278,11 @@ WorkflowCallEventOutput: `Name`, `Description?`, `Value` (required)
 | Single-quoted scalar with a doubled quote: `'it''s'` | `it''s` (the source text) | `it's` |
 | Quoted scalar whose source text holds the decoded value: `"feature\\"` | `feature\` (that part of the source text) | `feature\` |
 | Block scalar | the lines with their indentation | the lines without it |
+| Plain scalar on several lines | the lines with their indentation | the lines joined: one line break is a space |
 
 Parse-time validation (expressions, numbers, closed value sets) reads the decoded value. Lint rules read `Value`, except for expressions (see "The unescaped value" below).
 
-**The unescaped value.** A string node of a value also gives its decoded YAML value as `UnescapedValue`. For a quoted scalar with escapes, the AST keeps the decoded bytes beside the source slice. For every other scalar, `UnescapedValue` is `Value`. A block scalar is one of these: its `Value` already is what rules read, and it keeps that meaning. `SourceIndexOf` maps an index in `UnescapedValue` to the index in `Value` where that byte is written, so a position found in the decoded value is reported where the text is in the document. An index inside one escape maps to the start of the escape.
+**The unescaped value.** A string node of a value also gives its decoded YAML value as `UnescapedValue`. For a quoted scalar with escapes, the AST keeps the decoded bytes beside the source slice. For every other scalar, `UnescapedValue` is `Value`. A block scalar and a plain scalar on several lines are among these: their `Value` already is what rules read, and it keeps that meaning. `SourceIndexOf` maps an index in `UnescapedValue` to the index in `Value` where that byte is written, so a position found in the decoded value is reported where the text is in the document. An index inside one escape maps to the start of the escape.
 
 | Read | Use it for |
 |---|---|
@@ -296,25 +297,26 @@ Parse-time validation (expressions, numbers, closed value sets) reads the decode
 
 Not kept: a node made from a key (a job ID, an input name), and an event name written as a value (`on: "pu\x73h"`). They are listed under "Still open".
 
-**Why a quoted scalar with escapes needs its own search**: the YAML reader reports a scalar's decoded value and not its position. The position is found by searching the source for the decoded bytes. A quoted scalar with escapes does not hold those bytes. The search then landed on the token that follows, or on later text that happens to equal the decoded value, and the following scalars were searched from the wrong place. One escaped scalar gave unrelated text to itself and to its neighbours:
+**How a scalar is located**: the YAML reader reports a scalar's decoded value and not its position. The scalar is the next token behind the previous scalar. The source is read up to that token, the token is decoded, and the result is compared with the value from the YAML reader. The comparison uses the reader's own decoded value, so a spelling that is not understood fails to match and is not located at a wrong place.
 
-- `run: "echo \"${{ github.event.issue.title }}\""` was not seen by `template-injection`.
+**Why the source is read and not searched**: before, the document was searched for the decoded bytes, with a search of its own for each kind of scalar that does not hold them. Escapes, removed indentation, and line breaks that are a space in the value are such kinds. The search landed on the token that follows, or on later or earlier text that happens to equal the value, and the following scalars were searched from the wrong place. One such scalar gave unrelated text to itself and to its neighbours:
+
+- `run: "echo \"${{ github.event.issue.title }}\""` was not seen by `template-injection`. The same was true for a plain `run:` that continues on the next line, for a `run: |` with an empty first line, and for a `run: >` with an empty line.
 - `shell: 'ba''sh'` moved the `run:` of the same step to the text of the next step.
 - A `cache-mode` value written as `"\x77rite"` was reported with text from a later line (§2.17).
-
-Such a scalar is now found by reading the quoted text in the source, decoding it, and comparing the result with the value from the YAML reader. The comparison uses the reader's own decoded value, so a spelling the search does not understand fails to match and is not located at a wrong place.
+- A valid plain `if:` on two lines was reported by `if-cond` with the text of the step behind it.
+- A `name:` value on two lines in one workflow placed the `uses:` behind it 6 KB later, at another step with the same `uses:`.
 
 **Why the value part is preferred when the source text holds it**: `branches: ["feature\\"]` has the value `feature\`, and `glob-pattern` must report its trailing backslash. The source text `feature\\` would read as an escaped backslash and pass. The first eight bytes of the source text are the value, so the node is those bytes. This also keeps the result that the plain byte search gave for these scalars before.
 
 **Lessons learned**:
 
-- The decoded value can occur inside its own source text: `''a` holds `'a`, and `\\` begins with `\`. A match for the decoded bytes is therefore not proof that the scalar is unescaped. The check for an escaped scalar must cover the bytes before the match and the first two bytes of the match. A scalar that only begins with its decoded value needs no check, because the match is then the value.
-- The check runs for every scalar. A first version scanned the whole length of each scalar and cost about 7% of parse time. Limiting it to the bytes before the match removed most of that (C# spec §0.4.5).
+- The decoded value can occur inside the source text of its scalar (`''a` holds `'a`), and elsewhere in the document. A match for the decoded bytes is therefore not proof of a position. Each case that was added to the search left another one open.
 - Using the source text for every escaped scalar looked simpler and failed an existing `glob-pattern` test. A rule that interprets the content needs the decoded value.
 - The escapes that the YAML reader accepts are not the YAML 1.2 list. VYaml rejects `\/` and `\<TAB>` with a parse failure, and it reads `\'` as `'`. The source match must follow the reader, not the YAML specification, so it knows `\'` too. A first version used the YAML 1.2 list only and did not locate `"it\'s"`.
+- The line folding is not the one of YAML 1.2 either. Of several empty lines in a plain scalar the reader keeps one line break. It keeps CRLF in the value. A CR alone is a line break in a plain or quoted scalar and not in a block scalar. A tab before a plain value stays in the value when it starts the line or follows `- `. The match follows the reader for all of these except the tab, which the search for the bytes of the value finds (C# spec §0.4.5).
 - The update from VYaml 1.4.0 to 1.6.1 did not change this. The escapes are the same, and there is still no API for the start position of a scalar, so the source match stays. The update added two behaviours: a nesting limit of 64 (§3.1), and anchors that end with their document.
 
-- The last scalar of a document was still mislocated after the first fix. When the search for the decoded bytes finds nothing, it returns a guessed offset near the end of the source. That offset was read as a match, and the check for escapes stopped before the first escape. A guess is now reported as "not found".
 - A field that takes a number or a boolean or an expression (`timeout-minutes`, `continue-on-error`) read its scalar twice: once to try the literal, and once more as a string. The second read starts behind the scalar. A plain scalar is still found there, and an escaped one is not: `timeout-minutes: '${{ fromJSON(''10'') }}'` was reported as "must be number or expression" with text from the next line. The scalar is now read once and passed on.
 - Parse-time expression errors were positioned by an index in the decoded value. Behind an escape they pointed too far left, by one column for each escape before them. They are now mapped like the lint positions.
 - The comparison "escaped spelling against plain spelling of the same value, with every default rule" found all of the above. A test for one rule would not have shown that thirteen rules skipped the expression without a report.
@@ -331,6 +333,7 @@ Such a scalar is now found by reading the quoted text in the source, decoding it
 
 **Still open**:
 
+- **Parse-time expression errors in a block scalar or a plain scalar on several lines**: they are positioned by an index in the decoded value, counted from the first line. The errors that lint rules report are at the right line.
 - **Closed value sets and names in rules**: `shell`, `runs-on` labels and similar values are compared as written, so `shell: "\x62ash"` is not recognised as `bash`. Parse-time validation reads the decoded value already. These spellings are possible and not usual.
 - **Keys and permission scope values**: they are source slices without a string node. Known keys are matched by their decoded bytes at parse time. A user-defined key (an `env` name, a job ID) shows its escapes. A string node that is made from a key, and an event name written as a value (`on: "pu\x73h"`), do not keep a decoded value either.
 - **Alias of an escaped scalar**: a scalar replayed for `*alias` is not marked as quoted, so its decoded value is not kept, and rules read its source text.- **Shell text of a `run:` script outside expressions**: the shell quoting around an expression is read from the decoded value (linter spec §5.8.13). Other shell analysis still reads the source text: the heredoc check reads the document, and `unredacted-secrets` reads the script as written when it looks for a printed variable.
@@ -406,6 +409,8 @@ Credentials: `username` + `password` (both required), or expression.
 
 Required-key validation: When parsing in action-metadata mode, the parser checks that `description` and `runs` are present at the root level. Missing keys emit error diagnostics with position `1:1`.
 
+YAML anchors are an error in action metadata (§3.1.1).
+
 ---
 
 ### 2.17 CacheMode
@@ -443,7 +448,7 @@ Required-key validation: When parsing in action-metadata mode, the parser checks
 
 ### 3.1.1 YAML Anchor and Alias Support
 
-YAML anchors (`&name`) and aliases (`*name`) are supported as a current contract feature.
+YAML anchors (`&name`) and aliases (`*name`) are supported as a current contract feature. In action metadata, each anchor is an error.
 
 #### Scope
 
@@ -467,6 +472,22 @@ Supported anchor targets:
 - **YAML merge key `<<`** is not supported. Any `<<:` key produces a `does not support merge key '<<'` error.
 - **Recursive anchors** (an alias that directly or indirectly references itself) produce parser diagnostics rather than a hang or fatal error.
 - **Undefined aliases** (aliases for which no anchor was defined) produce a `yaml parse failure` fatal error.
+- **Alias as a copy**: an alias has the same effect as a copy of its node at the place of the alias. This includes nodes that the parser reports and skips (unknown keys, duplicate keys, nodes of a wrong type): an anchor in such a node can be used, and an alias in it uses its anchor. Diagnostics of the copy are at the anchored node.
+- **Anchors in action metadata** are an error at the `&`, one for each anchor: `anchor "name" is not allowed in action metadata. the runner does not support YAML anchors there`. The document kind decides (§1.1.2). It makes no difference whether the anchor is used, what it is on (a value, a key, the root, a null), or whether the parser skips its node. An alias has no error of its own, because it cannot exist without an anchor. The error replaces the warning for an unused anchor. Aliases are still expanded, so the other diagnostics are those of the expanded document.
+  - **Why**: GitHub supports anchors in workflows since 2025-09-18, but the runner reads action metadata with anchors turned off. It fails the job before the first step with `Anchors are not currently supported. Remove the anchor 'name'`. This is the source of runner 2.338.2 (2026-10-26, `ActionManifestManager` and `YamlObjectReader`), and a job with runner 2.338.0 failed this way on 2026-10-25.
+  - The `yaml_anchor_in_action` project of the actionlint test data has anchors in an `action.yaml`, and expects no error for a workflow that uses it. The runner rejects it.
+- **Limits**: aliases of aliases grow exponentially, so a small file can need any amount of memory, time, and stack. An event of an alias over a limit is a fatal `yaml parse failure` at the alias in the source that is being expanded. Documents without aliases have only the nesting limit (§3.1).
+
+  | Limit | Value | What counts | Message |
+  |---|---|---|---|
+  | Nodes | 50,000 | Each event of the document up to this one, with a copy for each alias | `The alias expansion exceeds the maximum allowed 50000 YAML nodes` |
+  | Text | 15 MB | The UTF-8 bytes of the scalars that aliases stand for | `The alias expansion exceeds the maximum allowed 15 MB of text` |
+  | Depth | 64 levels | The levels around the event, with a copy for each alias | `The nesting depth exceeds the maximum allowed depth of 64` |
+
+  - **Why 50,000**: it is the limit of GitHub (`c_maxYamlNodes` in `YamlObjectReader` of `actions/runner`, read on 2026-12-02), and both count the same events. A workflow over it does not run on GitHub. The largest of 2,154 workflow and action files had 5,038, and aliases made a file at most 3.26 times as large. A limit for the number of aliases would reject valid files.
+  - **Why 15 MB**: the number of nodes does not limit the size of a scalar that is used again. GitHub allows 10 MB, with two bytes for a UTF-16 code unit (`MaxResultSize`, a default that can be changed). A code unit has at most three bytes in UTF-8, so text over 15 MB is also over the limit of GitHub.
+  - **Why 64**: the document with a copy for each alias has this limit from the YAML reader. GitHub allows 50.
+  - The limits of GitHub are from its source. They are not in its documentation, and were not tested on GitHub.
 - **Null scalar anchors** (e.g. `env: &name` with no value) are handled gracefully — the adapter returns empty bytes instead of throwing.
 - Parser core does not directly access anchor/alias graph structures; all resolution is owned by the adapter layer.
 
@@ -478,6 +499,8 @@ Supported anchor targets:
 | Unresolvable alias in adapter | Surface as `Alias` event; parser core reports type-mismatch diagnostic and skips |
 | YAML merge key `<<` | `does not support merge key '<<'` diagnostic; value is skipped |
 | Recursive anchor | Deterministic parse diagnostics (no hang) |
+| Alias over a limit | `yaml parse failure` fatal diagnostic at the alias |
+| Anchor in action metadata | Error at the anchor; aliases are still expanded |
 | Null scalar with anchor (`key: &name`) | Adapter returns empty span; parser reports structural error (e.g. "env must be mapping") |
 
 #### Fatal Parse Explanatory Hints

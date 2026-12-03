@@ -120,13 +120,13 @@ public static class FixFormatting
         return count == 0 ? string.Empty : new string(line[..count]);
     }
 
-    /// <summary>Returns the leading whitespace of the specified 1-based <paramref name="lineNumber"/> from UTF-8 bytes.</summary>
-    public static string GetLineIndentation(byte[] utf8Yaml, int lineNumber)
+    /// <summary>Returns the leading whitespace of the specified 1-based <paramref name="lineNumber"/> from UTF-8 bytes and their line starts.</summary>
+    public static string GetLineIndentation(byte[] utf8Yaml, int[] lineStarts, int lineNumber)
     {
         ArgumentNullException.ThrowIfNull(utf8Yaml);
         ArgumentOutOfRangeException.ThrowIfLessThan(lineNumber, 1);
 
-        var line = GetByteLine(utf8Yaml, lineNumber);
+        var line = GetByteLine(utf8Yaml, lineStarts, lineNumber);
         var count = 0;
         while (count < line.Length && (line[count] == (byte)' ' || line[count] == (byte)'\t'))
         {
@@ -307,15 +307,13 @@ public static class FixFormatting
         return false;
     }
 
-    private static bool IsMixedIndentationInScope(byte[] utf8Yaml, int scopeStartLine, int scopeEndLine, string parentIndentation)
+    private static bool IsMixedIndentationInScope(byte[] utf8Yaml, int[] lineStarts, int scopeStartLine, int scopeEndLine, string parentIndentation)
     {
         var sawSpaceIndentedChild = false;
         var sawTabIndentedChild = false;
 
-        var currentLine = 1;
-        var pos = 0;
-        while (currentLine < scopeStartLine && pos < utf8Yaml.Length)
-            if (utf8Yaml[pos++] == (byte)'\n') currentLine++;
+        var currentLine = scopeStartLine;
+        var pos = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, scopeStartLine);
 
         while (currentLine <= scopeEndLine && pos <= utf8Yaml.Length)
         {
@@ -385,14 +383,10 @@ public static class FixFormatting
     }
 
     // Returns a span of byte line N content (1-based), excluding the newline. No allocation.
-    private static ReadOnlySpan<byte> GetByteLine(byte[] utf8Yaml, int lineNumber)
+    private static ReadOnlySpan<byte> GetByteLine(byte[] utf8Yaml, int[] lineStarts, int lineNumber)
     {
-        var currentLine = 1;
-        var pos = 0;
-        while (currentLine < lineNumber && pos < utf8Yaml.Length)
-            if (utf8Yaml[pos++] == (byte)'\n') currentLine++;
-        if (currentLine < lineNumber) return ReadOnlySpan<byte>.Empty;
-        var lineStart = pos;
+        var lineStart = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, lineNumber);
+        var pos = lineStart;
         while (pos < utf8Yaml.Length && utf8Yaml[pos] != (byte)'\n') pos++;
         var lineEnd = pos;
         if (lineEnd > lineStart && utf8Yaml[lineEnd - 1] == (byte)'\r') lineEnd--;
@@ -408,9 +402,10 @@ public static class FixFormatting
         return true;
     }
 
-    /// <summary>Tries to infer indentation within a scope from UTF-8 bytes, returning <c>false</c> if mixed indentation is detected.</summary>
+    /// <summary>Tries to infer indentation within a scope from UTF-8 bytes and their line starts, returning <c>false</c> if mixed indentation is detected.</summary>
     public static bool TryInferIndentation(
         byte[] utf8Yaml,
+        int[] lineStarts,
         int? siblingLineNumber,
         int parentLineNumber,
         int scopeStartLine,
@@ -422,8 +417,8 @@ public static class FixFormatting
         ArgumentOutOfRangeException.ThrowIfLessThan(scopeStartLine, 1);
         ArgumentOutOfRangeException.ThrowIfLessThan(scopeEndLine, scopeStartLine);
 
-        var parentIndentation = GetLineIndentation(utf8Yaml, parentLineNumber);
-        if (IsMixedIndentationInScope(utf8Yaml, scopeStartLine, scopeEndLine, parentIndentation))
+        var parentIndentation = GetLineIndentation(utf8Yaml, lineStarts, parentLineNumber);
+        if (IsMixedIndentationInScope(utf8Yaml, lineStarts, scopeStartLine, scopeEndLine, parentIndentation))
         {
             indentation = string.Empty;
             return false;
@@ -432,8 +427,8 @@ public static class FixFormatting
         if (siblingLineNumber is not null)
         {
             ArgumentOutOfRangeException.ThrowIfLessThan(siblingLineNumber.Value, 1);
-            var siblingIndentation = GetLineIndentation(utf8Yaml, siblingLineNumber.Value);
-            if (siblingIndentation.Length > 0 || ByteLineExists(utf8Yaml, siblingLineNumber.Value))
+            var siblingIndentation = GetLineIndentation(utf8Yaml, lineStarts, siblingLineNumber.Value);
+            if (siblingIndentation.Length > 0 || ByteLineExists(utf8Yaml, lineStarts, siblingLineNumber.Value))
             {
                 indentation = siblingIndentation;
                 return true;
@@ -451,18 +446,9 @@ public static class FixFormatting
         return true;
     }
 
-    private static bool ByteLineExists(byte[] utf8Yaml, int lineNumber)
+    private static bool ByteLineExists(byte[] utf8Yaml, int[] lineStarts, int lineNumber)
     {
         if (lineNumber <= 1) return utf8Yaml.Length > 0;
-        var lineCount = 1;
-        for (var i = 0; i < utf8Yaml.Length; i++)
-        {
-            if (utf8Yaml[i] == (byte)'\n')
-            {
-                lineCount++;
-                if (lineCount >= lineNumber) return true;
-            }
-        }
-        return false;
+        return lineNumber <= Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, lineStarts, utf8Yaml.Length);
     }
 }

@@ -81,9 +81,8 @@ public static partial class WorkflowParser
             return default;
         }
 
-        // Use GetScalarSlice().Offset to derive position for non-empty scalars: the slice offset is
-        // computed by searching the source bytes and is reliable, whereas reader.CurrentStart for some
-        // YAML adapters (e.g. VYaml) may have already advanced past the scalar to the next token.
+        // Use GetScalarSlice().Offset to derive position for non-empty scalars: the slice starts at the
+        // text, whereas reader.CurrentStart is the opening quote of a quoted scalar.
         // For empty scalars, CurrentStart uses a backward-scan heuristic that is more accurate than
         // the cursor-based Slice.Offset GetScalarSlice() returns for the empty case.
         var isQuoted = reader.IsScalarQuoted();
@@ -389,7 +388,8 @@ public static partial class WorkflowParser
             EndColumn: baseLocation.StartColumn + relativeOffset + safeLength - 1);
     }
 
-    private static TextRange BuildLocationFromSourceSlice(ReadOnlySpan<byte> source, int startOffset, int length)
+    private static TextRange BuildLocationFromSourceSlice<TReader>(ref TReader reader, ReadOnlySpan<byte> source, int startOffset, int length)
+        where TReader : IYamlStreamReader, allows ref struct
     {
         var safeLength = length <= 0 ? 1 : length;
         if ((uint)startOffset >= (uint)source.Length)
@@ -403,8 +403,8 @@ public static partial class WorkflowParser
             endOffset = source.Length - 1;
         }
 
-        var start = ComputeLineColumn(source, startOffset);
-        var end = ComputeLineColumn(source, endOffset);
+        var start = reader.ComputePositionFromOffset(startOffset);
+        var end = reader.ComputePositionFromOffset(endOffset);
         return new TextRange(
             Start: startOffset,
             Length: safeLength,
@@ -431,7 +431,7 @@ public static partial class WorkflowParser
     /// Returns true if the key IS a merge key (caller should skip key+value).
     /// <paramref name="keyMark"/> must already point at the key text: callers pass the
     /// reader's <c>CurrentStart</c>, which corrects VYaml's past-the-token scalar mark
-    /// by backward-scanning to the scalar start (see <c>VYamlStreamAdapter.CurrentStart</c>).
+    /// (see <c>VYamlStreamAdapter.CurrentStart</c>).
     /// </summary>
     private static bool IsMergeKey(ReadOnlySpan<byte> keyUtf8, TextPosition keyMark, ref PooledBuffer<Diagnostic> diagnostics, SectionText mappingName)
     {
@@ -442,7 +442,7 @@ public static partial class WorkflowParser
 
     /// <summary>
     /// Registers a dynamic (user-defined) mapping key for duplicate detection.
-    /// Uses offset-based storage in a stackalloc buffer to avoid heap allocation.
+    /// <see cref="DynamicKeySet"/> keeps offsets in the caller's stackalloc buffer to avoid heap allocation.
     /// Duplicate matching is ASCII case-insensitive for every dynamic-key mapping
     /// (matches actionlint's "note that this key is case insensitive" diagnostics).
     /// Returns true if the key is new; false if duplicate or merge key.
@@ -454,8 +454,7 @@ public static partial class WorkflowParser
         int keyLength,
         TextPosition keyMark,
         ref PooledBuffer<Diagnostic> diagnostics,
-        ref Span<long> keyStore,
-        ref int keyCount,
+        ref DynamicKeySet keySet,
         SectionText mappingName)
     {
         if (keyUtf8.SequenceEqual("<<"u8))
@@ -464,33 +463,14 @@ public static partial class WorkflowParser
             return false;
         }
 
-        for (var i = 0; i < keyCount; i++)
+        if (!keySet.TryAdd(source, keyUtf8, keyOffset, keyLength, out var prevOffset))
         {
-            var prevOffset = (int)(keyStore[i] >> 32);
-            var prevLength = (int)(keyStore[i] & 0xFFFFFFFF);
-            var prev = source.Slice(prevOffset, prevLength);
-            if (EqualsAsciiIgnoreCase(prev, keyUtf8))
-            {
-                var keyText = Encoding.UTF8.GetString(keyUtf8);
-                var sectionName = ExtractSectionDisplayName(mappingName.ToString());
-                var (prevLine, prevCol) = ComputeLineColumn(source, prevOffset);
-                AddError(ref diagnostics, $"key \"{keyText}\" is duplicated in \"{sectionName}\" section. previously defined at line:{prevLine},col:{prevCol}. note that this key is case insensitive", keyMark);
-                return false;
-            }
+            var keyText = Encoding.UTF8.GetString(keyUtf8);
+            var sectionName = ExtractSectionDisplayName(mappingName.ToString());
+            var prev = keySet.LocatePrevious(source, prevOffset, keyMark);
+            AddError(ref diagnostics, $"key \"{keyText}\" is duplicated in \"{sectionName}\" section. previously defined at line:{prev.Line},col:{prev.Col}. note that this key is case insensitive", keyMark);
+            return false;
         }
-
-        if (keyCount == keyStore.Length)
-        {
-            // Rare path: more than 64 dynamic keys in a single mapping. Grow into a plain
-            // heap array so later duplicates are still detected (rare-path allocation is
-            // within the project's error-path budget).
-            var grown = new long[keyStore.Length * 2];
-            keyStore[..keyCount].CopyTo(grown);
-            keyStore = grown;
-        }
-
-        keyStore[keyCount] = ((long)keyOffset << 32) | (uint)keyLength;
-        keyCount++;
 
         return true;
     }

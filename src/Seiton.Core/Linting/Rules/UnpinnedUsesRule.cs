@@ -1,5 +1,6 @@
 ﻿using System.Buffers;
 using System.Text;
+using Seiton.Core.Linting.Lockfile;
 using Seiton.Core.Linting.PinRemediation;
 using Seiton.Core.Parsing;
 using Seiton.Core.Parsing.Ast;
@@ -12,6 +13,9 @@ namespace Seiton.Core.Linting.Rules;
 /// <summary>Flags action references not pinned to a full commit SHA.</summary>
 public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
 {
+    private static readonly string s_createLockfileHelp =
+        $"from the repository root, run '{LockfileCommand.Build()}' to lock actions in {ActionsLockfile.RelativePath}";
+
     // Cache last-produced "not pinned" message and decoded text to avoid repeated string allocation
     // for the same action ref (common: all steps use the same action)
     private Utf8Slice _lastUnpinnedStepUsesSlice;
@@ -24,6 +28,14 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
     // Two-level cache: fast byte-span check for the last owner (hot path), HashSet for multi-owner (rare).
     private readonly HashSet<string> _hintedOwners = new(StringComparer.OrdinalIgnoreCase);
     private byte[]? _lastHintedOwnerBytes;
+
+    private bool _isWorkflow;
+    private bool _lockfileHelpEmitted; // once per workflow
+    private string? _lockedStepHelp;
+
+    // The last message of a step in a file that the lockfile manages (same reason as _lastUnpinnedStepMessage).
+    private Utf8Slice _lastLockedStepUsesSlice;
+    private string? _lastLockedStepMessage;
 
     public override string Name => "Unpinned Uses Rule";
 
@@ -61,12 +73,29 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
     public override void VisitWorkflowPre(WorkflowRef workflow)
     {
         base.VisitWorkflowPre(workflow);
+        _isWorkflow = true;
+        ResetFileState();
+    }
+
+    public override void VisitActionMetadataPre(ActionMetadataRef metadata)
+    {
+        base.VisitActionMetadataPre(metadata);
+        _isWorkflow = false;
+        ResetFileState();
+    }
+
+    private void ResetFileState()
+    {
         // Clear per-source cache — slice offsets are invalid across different source bytes.
         _lastUnpinnedStepUsesSlice = default;
         _lastUnpinnedStepMessage = null;
         _lastDecodedUsesText = null;
         _hintedOwners.Clear();
         _lastHintedOwnerBytes = null;
+        _lockfileHelpEmitted = false;
+        _lockedStepHelp = null;
+        _lastLockedStepUsesSlice = default;
+        _lastLockedStepMessage = null;
     }
 
     public override void VisitJobPre(JobRef job)
@@ -145,7 +174,12 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         }
 
         var actionExec = step.Exec.AsAction();
-        var uses = actionExec.Uses.Value;
+        var usesRef = actionExec.Uses;
+        // The lockfile stores the YAML value. Keep source spelling for existing pin edits.
+        var workflowLock = usesRef.HasEscapes ? Config.GetWorkflowLock(_isWorkflow) : default;
+        var isLockedValue = IsManagedByLockfile(workflowLock)
+            && (workflowLock.Status != WorkflowLockStatus.ActionMetadata || workflowLock.Covers(usesRef.UnescapedValue));
+        var uses = isLockedValue ? usesRef.UnescapedValue : usesRef.Value;
         if (uses.Length == 0)
         {
             // Empty uses value: the parser already reported an error for this step.
@@ -188,7 +222,7 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
 
             if (uses.IndexOf((byte)'@') >= 0)
             {
-                var localRefLocation = BuildRefLocation(actionExec.Uses.Slice, uses, Config.Utf8Yaml, usesLocation);
+                var localRefLocation = BuildRefLocation(usesRef.Slice, usesRef.Value, Config.Utf8Yaml, usesLocation);
                 AddStepWarning(step, "local action uses must not contain '@ref'", localRefLocation);
                 return;
             }
@@ -223,11 +257,129 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
             return;
         }
 
+        workflowLock = Config.GetWorkflowLock(_isWorkflow);
+        if (IsManagedByLockfile(workflowLock) && TryCheckLockedStep(step, actionExec.Uses, uses, parsedStep, workflowLock, usesLocation))
+        {
+            return;
+        }
+
         var usesSlice = actionExec.Uses.Slice;
         var message = GetUnpinnedStepMessage(usesSlice, out var decodedUsesText);
         var help = BuildOwnerHintOnce(parsedStep.ActionPath);
         var usesRefLocation = BuildRefLocation(usesSlice, uses, Config.Utf8Yaml, usesLocation);
-        AddStepWarning(step, message, usesRefLocation, PinDiagnosticMetadata.ForUsesRef(decodedUsesText), help);
+        if (workflowLock.Status is not (WorkflowLockStatus.NoLockfile or WorkflowLockStatus.NotOnboarded) || !WorkflowLock.CanCover(usesRef.UnescapedValue))
+        {
+            AddStepWarning(step, message, usesRefLocation, PinDiagnosticMetadata.ForUsesRef(decodedUsesText), help);
+            return;
+        }
+
+        // Without a lockfile the command locks every workflow, so it names none.
+        var lockTarget = workflowLock.Status == WorkflowLockStatus.NotOnboarded ? workflowLock.WorkflowPath! : string.Empty;
+        var metadata = PinDiagnosticMetadata.ForUsesRefAndLockfile(decodedUsesText, lockTarget);
+        if (_lockfileHelpEmitted)
+        {
+            AddStepWarning(step, message, usesRefLocation, metadata, help);
+            return;
+        }
+
+        _lockfileHelpEmitted = true;
+        var lockHelp = workflowLock.Status == WorkflowLockStatus.NotOnboarded
+            ? $"from the repository root, run '{LockfileCommand.Build(lockTarget)}' to add this workflow to {ActionsLockfile.RelativePath}"
+            : s_createLockfileHelp;
+        AddStepWarning(
+            step,
+            message,
+            usesRefLocation,
+            metadata,
+            help is null ? lockHelp : $"{help}. {lockHelp}");
+    }
+
+    private static bool IsManagedByLockfile(in WorkflowLock workflowLock)
+        => workflowLock.Status is WorkflowLockStatus.Onboarded or WorkflowLockStatus.ActionMetadata or WorkflowLockStatus.Unusable;
+
+    /// <summary>
+    /// Handles a step whose ref the lockfile records, or may record. A report carries no uses-ref: a SHA needs a
+    /// lockfile entry of its own, so pinning would make the file disagree with the lockfile.
+    /// Returns <c>false</c> when the lockfile does not concern the step.
+    /// </summary>
+    private bool TryCheckLockedStep(StepRef step, StringRef uses, ReadOnlySpan<byte> usesValue, ParsedActionRef parsed, in WorkflowLock workflowLock, TextRange usesLocation)
+    {
+        var isCovered = workflowLock.Covers(usesValue);
+        if (isCovered && workflowLock.Status == WorkflowLockStatus.Onboarded)
+        {
+            if (Config.Verbose)
+            {
+                AddStepInfo(step, $"ignored '{Encoding.UTF8.GetString(usesValue)}' (locked by {ActionsLockfile.RelativePath})", usesLocation);
+            }
+
+            return true;
+        }
+
+        if (!isCovered && workflowLock.Status == WorkflowLockStatus.ActionMetadata)
+        {
+            return false;
+        }
+
+        // The help is on every report, because suppression can remove any of them.
+        var message = GetLockedStepMessage(uses.Slice, usesValue, workflowLock.Status);
+        var location = BuildRefLocation(uses.Slice, uses.SourceIndexOf(parsed.ActionPath.Length), Config.Utf8Yaml!, usesLocation);
+        if (workflowLock.Status == WorkflowLockStatus.Onboarded && !WorkflowLock.CanCover(usesValue))
+        {
+            AddStepWarning(step, message, location, "Seiton does not match this form of reference with the lockfile. Use owner/repo[/path]@ref with a short tag or branch name");
+            return true;
+        }
+
+        var help = _lockedStepHelp ??= BuildLockedStepHelp(workflowLock);
+        if (workflowLock.Status == WorkflowLockStatus.Onboarded)
+        {
+            AddStepWarning(step, message, location, PinDiagnosticMetadata.ForLockfile(workflowLock.WorkflowPath!), help);
+        }
+        else
+        {
+            AddStepWarning(step, message, location, help);
+        }
+
+        return true;
+    }
+
+    private static string BuildLockedStepHelp(in WorkflowLock workflowLock) => workflowLock.Status switch
+    {
+        WorkflowLockStatus.Onboarded =>
+            $"from the repository root, run '{LockfileCommand.Build(workflowLock.WorkflowPath!)}' to lock it. GitHub fails the run of a workflow in the lockfile when one of its actions has no entry",
+        WorkflowLockStatus.ActionMetadata =>
+            $"{ActionsLockfile.RelativePath} records this ref. A workflow in it that calls this action needs an entry for the SHA as well. Call the action as '$/', pin the ref, and run '{LockfileCommand.ForUnknownWorkflow}' for that workflow in the same change",
+        _ => $"{ActionsLockfile.RelativePath} cannot be used: {workflowLock.Error}. {BuildUnusableLockfileAdvice(workflowLock)}",
+    };
+
+    private static string BuildUnusableLockfileAdvice(in WorkflowLock workflowLock) => workflowLock.VersionError switch
+    {
+        ActionsLockfileVersionError.Newer => "Update Seiton to read it",
+        ActionsLockfileVersionError.Older =>
+            $"From the repository root, run '{(workflowLock.WorkflowPath is { } path ? LockfileCommand.Build(path) : LockfileCommand.ForUnknownWorkflow)}' to upgrade it",
+        _ => "From the repository root, run 'gh actions-lock --verify' to check it",
+    };
+
+    private string GetLockedStepMessage(Utf8Slice usesSlice, ReadOnlySpan<byte> usesValue, WorkflowLockStatus status)
+    {
+        if (_lastLockedStepMessage is not null
+            && usesSlice.Length == _lastLockedStepUsesSlice.Length
+            && usesSlice.AsSpan(Config.Utf8Yaml!).SequenceEqual(_lastLockedStepUsesSlice.AsSpan(Config.Utf8Yaml!)))
+        {
+            return _lastLockedStepMessage;
+        }
+
+        var usesText = Encoding.UTF8.GetString(usesValue);
+        var url = ActionRefHelpers.BuildGitHubUrl(usesText);
+        var urlSuffix = url is not null ? $". see {url}" : "";
+        var lockState = status switch
+        {
+            WorkflowLockStatus.Onboarded => $" and is not covered for this workflow by {ActionsLockfile.RelativePath}",
+            WorkflowLockStatus.Unusable => $" and {ActionsLockfile.RelativePath} cannot be used",
+            _ => $" but is recorded in {ActionsLockfile.RelativePath}",
+        };
+        _lastLockedStepUsesSlice = usesSlice;
+        _lastLockedStepMessage = $"'{usesText}' is not pinned to a full-length commit SHA{lockState}{urlSuffix}";
+        return _lastLockedStepMessage;
     }
 
     /// <summary>
@@ -305,6 +457,11 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
             return fallback;
         }
 
+        return BuildRefLocation(usesValue, at, source, fallback);
+    }
+
+    private TextRange BuildRefLocation(Utf8Slice usesValue, int at, byte[] source, TextRange fallback)
+    {
         var startOffset = usesValue.Offset + at;
         var endOffset = usesValue.Offset + usesValue.Length;
         if (startOffset < 0 || endOffset > source.Length || startOffset >= endOffset)

@@ -1,5 +1,6 @@
 ﻿using System.Text;
 using Seiton.Core.Linting;
+using Seiton.Core.Linting.PinRemediation;
 using Seiton.Core.Linting.Rules;
 using Seiton.Core.Parsing;
 
@@ -834,6 +835,25 @@ public sealed partial class RuleInterfaceTests
         finally
         {
 
+        }
+    }
+
+    [Test]
+    public async Task RuleRegression_UnpinnedUsesRule_ActionMetadataFilesOnOneEngine_DoNotShareState()
+    {
+        // Both refs have the same offset and length, which is all that the message cache compares first.
+        var engine = new LintEngine([new UnpinnedUsesRule()]);
+        foreach (var uses in new[] { "actions/checkout@v4", "octocat/evilxyz1@v4", "actions/checkout@v4" })
+        {
+            using var result = engine.Check(
+                Encoding.UTF8.GetBytes($"name: a\ndescription: a\nruns:\n  using: composite\n  steps:\n    - uses: {uses}\n"),
+                "a/action.yml");
+
+            var diagnostic = result.CopyDiagnostics().Single();
+            await Assert.That(diagnostic.Message).Contains($"'{uses}'");
+            await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out var usesRef)).IsTrue();
+            await Assert.That(usesRef).IsEqualTo(uses);
+            await Assert.That(diagnostic.Help).IsNotNull();
         }
     }
 

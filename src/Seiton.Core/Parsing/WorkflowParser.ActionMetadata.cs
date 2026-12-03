@@ -80,8 +80,7 @@ public static partial class WorkflowParser
         // Anchor the contiguous row range before the loop. Nested input parsing only
         // touches scalar tables, so direct contiguous append is safe.
         var first = arena.ActionMetadataInputCount;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         reader.Read();
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
         {
@@ -107,8 +106,7 @@ public static partial class WorkflowParser
                 idSlice.Length,
                 idMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 "action inputs"))
             {
                 reader.Read();
@@ -280,8 +278,7 @@ public static partial class WorkflowParser
         // Anchor the contiguous row range before the loop. Nested output parsing only
         // touches scalar tables, so direct contiguous append is safe.
         var first = arena.ActionMetadataOutputCount;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
         reader.Read();
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
         {
@@ -307,8 +304,7 @@ public static partial class WorkflowParser
                 idSlice.Length,
                 idMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 "action outputs"))
             {
                 reader.Read();

@@ -215,8 +215,7 @@ public static partial class WorkflowParser
         // the raw-yaml / scalar tables, never the matrix-row table.
         var rowsFirst = arena.MatrixRowCount;
         var rowCount = 0;
-        Span<long> keyStore = stackalloc long[64];
-        var keyCount = 0;
+        var keySet = new DynamicKeySet(stackalloc long[64]);
 
         reader.Read(); // consume matrix mapping
         while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
@@ -242,8 +241,7 @@ public static partial class WorkflowParser
                 keySlice.Length,
                 keyMark,
                 ref diagnostics,
-                ref keyStore,
-                ref keyCount,
+                ref keySet,
                 "strategy.matrix"))
             {
                 reader.Read();
@@ -527,8 +525,7 @@ public static partial class WorkflowParser
         var map = new PooledBuffer<RawYamlPropData>(8);
         try
         {
-            Span<long> keyStore = stackalloc long[64];
-            var keyCount = 0;
+            var keySet = new DynamicKeySet(stackalloc long[64]);
             reader.Read();
             while (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
             {
@@ -553,8 +550,7 @@ public static partial class WorkflowParser
                     keySlice.Length,
                     keyMark,
                     ref diagnostics,
-                    ref keyStore,
-                    ref keyCount,
+                    ref keySet,
                     "matrix object"))
                 {
                     reader.Read();
