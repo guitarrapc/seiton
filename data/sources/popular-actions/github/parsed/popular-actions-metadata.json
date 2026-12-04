@@ -16,15 +16,15 @@
     },
     {
       "fileName": "actions_setup-dotnet.action.yml",
-      "sha256": "sha256:75999c0bf863f23de88dad047ccf176b5089454cf7e3264c3fee5bc47eba4cf1"
+      "sha256": "sha256:c96dc8e11d5e6f64fb48a3221e7b1446821955cdcbecb1bf5697c93e24d4f9f2"
     },
     {
       "fileName": "actions_setup-go.action.yml",
-      "sha256": "sha256:cbfae748992b96b9a1bfa3f1679d17c898c78375aad8a0d0184820683c82c482"
+      "sha256": "sha256:c8933dc2705820ff2c867f11ba9ab629a034dae1e74fcc87f581e78ed8814768"
     },
     {
       "fileName": "actions_setup-node.action.yml",
-      "sha256": "sha256:ad45f1922115116fb4706651d0a9262332bc4e4f11eb2021e09789dd1af18085"
+      "sha256": "sha256:20ccd79458f29cad2bc186c3cc5247b2b3523230375c0e2453dce033979804a8"
     },
     {
       "fileName": "actions_stale.action.yml",
@@ -48,7 +48,7 @@
     },
     {
       "fileName": "reviewdog_action-actionlint.action.yml",
-      "sha256": "sha256:9fbbf0c75480ecab3a820f203f40291105f6b929cb039f54428d7b09ff35d8fa"
+      "sha256": "sha256:c3355c82c893f72d1c9491d307ce40226e0ed36798462478bc0770bd8f4671af"
     },
     {
       "fileName": "rhysd_action-setup-vim.action.yml",
@@ -57,7 +57,7 @@
   ],
   "actions": [
     {
-      "actionRef": "actions/cache@v5",
+      "actionRef": "actions/cache@v6",
       "uses": "actions/cache",
       "inputs": [
         {
@@ -253,7 +253,7 @@
       "runsUsing": "node24"
     },
     {
-      "actionRef": "actions/setup-dotnet@v5",
+      "actionRef": "actions/setup-dotnet@v6",
       "uses": "actions/setup-dotnet",
       "inputs": [
         {
@@ -266,6 +266,10 @@
         },
         {
           "name": "cache-dependency-path",
+          "required": false
+        },
+        {
+          "name": "check-latest",
           "required": false
         },
         {
@@ -293,6 +297,10 @@
           "required": false
         },
         {
+          "name": "skip-lts-prepass",
+          "required": false
+        },
+        {
           "name": "source-url",
           "required": false
         },
@@ -312,7 +320,7 @@
       "runsUsing": "node24"
     },
     {
-      "actionRef": "actions/setup-go@v6",
+      "actionRef": "actions/setup-go@v7",
       "uses": "actions/setup-go",
       "inputs": [
         {
@@ -350,7 +358,34 @@
       ],
       "outputs": [
         {
+          "name": "GOARCH"
+        },
+        {
+          "name": "GOBIN"
+        },
+        {
+          "name": "GOCACHE"
+        },
+        {
+          "name": "GOMODCACHE"
+        },
+        {
+          "name": "GOOS"
+        },
+        {
+          "name": "GOPATH"
+        },
+        {
+          "name": "GOROOT"
+        },
+        {
+          "name": "GOTOOLDIR"
+        },
+        {
           "name": "cache-hit"
+        },
+        {
+          "name": "go-bin-path"
         },
         {
           "name": "go-version"
@@ -359,9 +394,13 @@
       "runsUsing": "node24"
     },
     {
-      "actionRef": "actions/setup-node@v6",
+      "actionRef": "actions/setup-node@v7",
       "uses": "actions/setup-node",
       "inputs": [
+        {
+          "name": "allow-alpha",
+          "required": false
+        },
         {
           "name": "architecture",
           "required": false
@@ -416,13 +455,19 @@
           "name": "cache-hit"
         },
         {
+          "name": "cache-matched-key"
+        },
+        {
+          "name": "cache-primary-key"
+        },
+        {
           "name": "node-version"
         }
       ],
       "runsUsing": "node24"
     },
     {
-      "actionRef": "actions/stale@v10",
+      "actionRef": "actions/stale@v11",
       "uses": "actions/stale",
       "inputs": [
         {

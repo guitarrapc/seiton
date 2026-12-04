@@ -222,6 +222,10 @@
           "required": false
         },
         {
+          "name": "check-latest",
+          "required": false
+        },
+        {
           "name": "config-file",
           "required": false
         },
@@ -243,6 +247,10 @@
         },
         {
           "name": "owner",
+          "required": false
+        },
+        {
+          "name": "skip-lts-prepass",
           "required": false
         },
         {
@@ -304,7 +312,34 @@
       ],
       "outputs": [
         {
+          "name": "GOARCH"
+        },
+        {
+          "name": "GOBIN"
+        },
+        {
+          "name": "GOCACHE"
+        },
+        {
+          "name": "GOMODCACHE"
+        },
+        {
+          "name": "GOOS"
+        },
+        {
+          "name": "GOPATH"
+        },
+        {
+          "name": "GOROOT"
+        },
+        {
+          "name": "GOTOOLDIR"
+        },
+        {
           "name": "cache-hit"
+        },
+        {
+          "name": "go-bin-path"
         },
         {
           "name": "go-version"
@@ -317,6 +352,10 @@
     {
       "uses": "actions/setup-node",
       "inputs": [
+        {
+          "name": "allow-alpha",
+          "required": false
+        },
         {
           "name": "architecture",
           "required": false
@@ -369,6 +408,12 @@
       "outputs": [
         {
           "name": "cache-hit"
+        },
+        {
+          "name": "cache-matched-key"
+        },
+        {
+          "name": "cache-primary-key"
         },
         {
           "name": "node-version"

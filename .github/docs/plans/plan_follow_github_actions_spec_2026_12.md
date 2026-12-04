@@ -6,15 +6,15 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-F1 (offline rules) is implemented on branch `lock`. The other findings are not started.
+F1 (offline rules) is merged in #233. F8 is implemented on branch `follow-spec/f8-popular-actions`. The other findings are not started.
 
 | Item | Value |
 |---|---|
 | Audit date | 2026-12-01 |
 | Base commit | `24f5984` (`main`) |
 | Latest release | 1.8.0 |
-| Findings | 14 (6 high, 5 medium, 3 low) |
-| Decisions open | 9 (§5). D2 and D5 need the owner's decision before their step starts. D1 is decided. |
+| Findings | 15 (6 high, 6 medium, 3 low). F15 was added on 2026-12-03 (§1). |
+| Decisions open | 10 (§5). D2, D5, and D11 need the owner's decision before their step starts. D1 is decided. |
 
 ## 1. How the gaps were found
 
@@ -22,8 +22,9 @@ F1 (offline rules) is implemented on branch `lock`. The other findings are not s
 - **Upstream sources read:** the GitHub Changelog `actions` feed (2026-02 to 2026-11), `actions/runner-images` announcements, `github/docs` at `63ea6df`, the workflow schema in `actions/languageservices`, the action manifest schema and `HandlerFactory.cs` in `actions/runner`, schemastore, `github/gh-actions-lock` at `51e2254`, and `action.yml` files per major version.
 - **Reproduction:** each finding marked *reproduced* was run with a CLI built from `24f5984`.
 - **Not done:** nothing was executed on GitHub. Statements about GitHub's runtime behavior come from the documents and source code above.
+- **Follow-up sweep (2026-12-03):** every post in the Changelog `actions` feed from 2026-01-01 to 2026-12-03 was read again. The syntax that each post adds was linted with a CLI built from branch `lock`. The sweep found F15 and six more copies of the F9 example (§3.9). The other posts are already supported, are listed in this plan, or have nothing that a linter can check.
 
-Findings keep the numbers F1 to F14 that were reported in the audit. F8 was reported as medium and is now high, because a later check found that it produces false-positive errors (§3.8).
+Findings keep the numbers F1 to F14 that were reported in the audit. F8 was reported as medium and is now high, because a later check found that it produces false-positive errors (§3.8). F15 comes from the follow-up sweep.
 
 ## 2. Findings
 
@@ -40,6 +41,7 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 | F9 | Medium | `ubuntu-latest` is 26.04, `macos-latest` is 26 | `fix-mapping` examples use 24.04 and 15 | Copying the example downgrades the image | Source |
 | F10 | Medium | A called workflow may not request more cache access than its caller allows | Not checked | Missed finding | Reproduced |
 | F11 | Medium | `pull_request_target` is blocked by default in public repositories from 2026-12-02 | `dangerous-triggers` documentation does not say so | Outdated guidance | Documentation |
+| F15 | Medium | The server trims trailing newlines in `if:` and `runs-on:` | A block scalar with a trailing newline is reported in both fields | False-positive warnings | Reproduced, upstream pull request |
 | F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced |
 | F13 | Low | Documented limits: 500 KB per workflow file, 21,000 characters per `run`, step `timeout-minutes` integer up to 360 | Not checked | Missed finding | Reproduced |
 | F14 | Low | Archived actions, removed events, deprecated inputs | Short lists and old examples | Missed findings, outdated examples | Partly reproduced |
@@ -194,6 +196,17 @@ Differences from the snapshot: `setup-node` adds outputs `cache-primary-key` and
 
 **Change.** Move the five targets to the new majors and refetch. The catalog is per action, not per version, so an output that exists only in the new major is then accepted for older majors too. That is the direction the catalog already takes.
 
+**Implemented** (2026-12-05). What differs from the plan above:
+
+- `manifest.json` had to change with `targets.json`. The fetcher takes each URL from the manifest and rejects a URL whose ref differs from `actionRef` (`Seiton_Update_spec.md` §4.3.4).
+- `setup-node` v7 also adds the input `allow-alpha`, which the audit did not list.
+- `cache` v6 and `stale` v11 have the same `action.yml` as the previous majors, so only their refs changed.
+- The refetch also picked up a new image tag (v1.84.1 to v1.85.0) in `reviewdog/action-actionlint@v1`, a floating ref. Its inputs, outputs, and `runs.using` did not change.
+- `maxDeprecatedMajorVersion` did not change. It belongs to F2.
+- `validate-popular-actions-versions` reported the same five targets as stale before the change and none after it.
+- Tests: two new rule tests failed before the change and pass after it. They accept the new `setup-node`, `setup-go`, and `setup-dotnet` names and still report a misspelled one. One snapshot changed: `examples/main.seiton.out` now lists `allow-alpha` among the `setup-node` inputs. `Seiton.Core.Tests` 3076 passed and 1 skipped, `Seiton.Tests` 462, `Seiton.Update.Tests` 236. `verify --dataset all` passes.
+- `CoreLintBenchmark` allocated bytes are unchanged in all six cases (§6).
+
 ### 3.9 F9: `fix-mapping` examples
 
 **Upstream.** `actions/runner-images` maps `ubuntu-latest` to Ubuntu 26.04 and `macos-latest` to macOS 26. `windows-latest` stays on Windows Server 2025.
@@ -204,6 +217,12 @@ Differences from the snapshot: `setup-node` adds outputs `cache-primary-key` and
 - `docs/configuration.md` (two places)
 - `src/Seiton/Skills/references/configuration.md` (two places)
 - `src/Seiton.Playground/wwwroot/main.js` (two places)
+- `.github/docs/Seiton_Configuration_spec.md`
+- `.github/seiton.yaml` (this repository's own configuration, as a comment)
+- `samples/docs-init/.github/seiton.yaml` and `samples/docs-init-output/seiton.yaml` (`init` output samples)
+- `.claude/skills/seiton/references/configuration.md` and `.agents/skills/seiton/references/configuration.md` (installed copies of the skill file above; refresh them from the source)
+
+The follow-up sweep found the last four entries. Tests that use `macos-15` as a mapping value test the mapping, not the current image, and do not change.
 
 Other examples keep `ubuntu-24.04`, which is supported and is the convention in `docs_authoring_guidelines.md` §2.3.
 
@@ -250,6 +269,31 @@ Other examples keep `ubuntu-24.04`, which is supported and is the convention in 
 | c. `create-github-app-token` | `app-id` is deprecated in favor of `client-id`. Update the `github-app-token-inputs` example. The repository's own `generated-data-update.yaml` also uses `app-id`; changing it needs a new secret, so it is left to the owner. |
 | d. Projects (classic) | The docs list neither the `project`, `project_card`, `project_column` events nor the `repository-projects` scope. Both are accepted silently. See D9. |
 
+### 3.15 F15: Trailing newlines in `if:` and `runs-on:`
+
+**Upstream.** The Changelog post of 2026-01-29 says under "Better `if:` condition handling" that trailing newlines are trimmed automatically. `actions/languageservices#295` (merged 2026-01-12) names the fields that the server trims: `if:`, `name:`, `runs-on:`, and others. The rollout was in progress at that time. The same pull request adds an editor warning only for fields that are not trimmed: `env`, `with`, reusable workflow inputs and secrets, job outputs, `matrix`, and `concurrency`. The documentation does not describe the trim, and nothing was run on GitHub.
+
+**Seiton today** (reproduced with a CLI built from branch `lock`):
+
+| Input | Result |
+|---|---|
+| `if: \|` or `if: >`, and `${{ github.event_name == 'push' }}` on the next line | `if-cond`: "is always evaluated to true because extra characters are around ${{ }}". `unsound-condition`: "trailing newline makes it always truthy" |
+| `if: \|+` with the same expression | The same two warnings |
+| `if: \|-` with the same expression | Not reported |
+| `runs-on: \|`, and `ubuntu-24.04` on the next line | `runner-label`: `label "ubuntu-24.04 " is unknown` |
+| `name: \|` or `name: >` | Not reported |
+
+**Effect.** If the trim is live, the warnings in rows 1, 2, and 4 are false positives. The fix that `unsound-condition` offers is then unnecessary, but it does no harm.
+
+**Change (D11).** First run one workflow on GitHub. A job with `if: |` and `${{ false }}` must be skipped, and a job with `runs-on: |` and `ubuntu-24.04` must start. If both hold, then in workflow files:
+
+- `if-cond` and `unsound-condition` do not report a value whose only extra characters are trailing newlines.
+- Every rule that reads `runs-on` labels compares a label without its trailing newlines.
+
+These stay reported: text before `${{`, text after `}}` that is not a newline, and two `${{ }}` blocks. The Changelog post says GitHub annotates such conditions at run time. Action metadata keeps today's behavior. The sources describe how the server handles workflow files, the runner evaluates composite steps, and no source says that the runner trims.
+
+**Tests.** Cases for `|`, `>`, `|+`, `|-`, and a plain scalar, each in a job `if:`, a step `if:`, `runs-on`, and the `if:` of a composite step in `action.yml`. Not reported after the change: trailing newlines only, in workflow files. Still reported: leading text, trailing text that is not a newline, two `${{ }}` blocks, and every `action.yml` case that is reported today. `unsound-condition` produces no fix where it no longer reports.
+
 ## 4. Order
 
 Each row is one pull request. Every step is independent of the others except where noted.
@@ -265,6 +309,7 @@ Each row is one pull request. Every step is independent of the others except whe
 | 6 | F4, F10 | All cache access |
 | 7 | F11, F12, F13, F14 | Documentation and low priority. F13 parts marked "verify first" may be dropped. |
 | 8 | F1, online rules | Needs step 3 |
+| 9 | F15 | Needs D11 and the run on GitHub (§3.15). Changes `runner-label`, which step 5 also changes |
 
 ## 5. Decisions
 
@@ -280,17 +325,24 @@ Each row is one pull request. Every step is independent of the others except whe
 | D8 | Byte threshold for the file size check? | 512,000 (§3.13). | No |
 | D9 | Report Projects (classic) events and `repository-projects`? | Report the scope through `deprecated-permissions`. Leave the events, because the languageservices schema still accepts them and GitHub Enterprise Server was not checked. | No |
 | D10 | Reject `timeout-minutes` in composite steps? | Yes, after one run on GitHub confirms the error. | No |
+| D11 | May `if-cond`, `unsound-condition`, and `runner-label` stop reporting trailing newlines in workflow files? This relaxes three rules. | Yes, after one run on GitHub confirms the trim (§3.15). Keep the `action.yml` behavior. | Yes |
 
 ## 6. Verification
 
 **Step 0 baseline.** Record on `24f5984` before the first change:
 
 - `dotnet test` result: `Seiton.Core.Tests` 2307, `Seiton.Tests` 443, `Seiton.Update.Tests` 236, all passed (Debug, `--no-build`, in a separate clone). `Seiton.Playground.Tests` did not finish during the audit, so its baseline is not recorded.
-- `CoreParsingBenchmark` and `CoreLintBenchmark`: allocated bytes and mean. Not recorded yet.
+- `CoreParsingBenchmark` and `CoreLintBenchmark`: allocated bytes and mean. Not recorded on `24f5984`.
+
+**Baseline on `da46698`** (`main`, 2026-12-05, recorded before F8):
+
+- `dotnet test`: `Seiton.Core.Tests` 3074 passed and 1 skipped, `Seiton.Tests` 462 passed, `Seiton.Update.Tests` 236 passed. `Seiton.Playground.Tests` was not run.
+- `CoreLintBenchmark` allocated, fix off / fix on: Small 3.74 / 5.13 KB, Medium 10.81 / 23.05 KB, Large 34.02 / 83.55 KB. These equal the committed report. The mean is not a baseline, because a test run overlapped the measurement.
+- `CoreParsingBenchmark` was not run. F8 does not change the parser.
 
 **Per step.** Follow `.claude/skills/test-first-development/SKILL.md`: failing test, implementation, full `dotnet test`, `verify --dataset all` when data changed.
 
-**Performance gate.** Allocated bytes are the criterion: no increase on the clean path. Mean must stay within +10%. The local `ShortRun` varied by up to 40% between identical runs in earlier work, so compare mean only between two worktrees, back to back, with the default job. The paths touched are `unpinned-uses` (only references that are not SHA pins), `runner-label` (one more lookup per label), `cache-poisoning-trigger` (per event), and `reusable-workflow` (per local call).
+**Performance gate.** Allocated bytes are the criterion: no increase on the clean path. Mean must stay within +10%. The local `ShortRun` varied by up to 40% between identical runs in earlier work, so compare mean only between two worktrees, back to back, with the default job. The paths touched are `unpinned-uses` (only references that are not SHA pins), `runner-label` (one more lookup per label), `cache-poisoning-trigger` (per event), `reusable-workflow` (per local call), and, for F15, `if-cond` and `unsound-condition` (per condition).
 
 **Security rules.** For F1, F4, and F10, negative cases must not be fewer than positive cases.
 
@@ -306,6 +358,7 @@ Each row is one pull request. Every step is independent of the others except whe
 | F10 | `Seiton_Linter_spec.md` §4.4; `docs/rules.md` |
 | F12, F13 | `Seiton_Parser_spec.md` §3.12 |
 | F6, F8, F9, F11, F14 | The files named in §3 |
+| F15 | `Seiton_Linter_spec.md` §4.4; `docs/rules.md` (`if-cond`, `unsound-condition`, `runner-label`) |
 
 Update `Seiton_Linter_go_spec.md` and `Seiton_Parser_go_spec.md` where the shared contract changes.
 
@@ -319,6 +372,7 @@ Update `Seiton_Linter_go_spec.md` and `Seiton_Parser_go_spec.md` where the share
 | Red Hat Enterprise Linux images | Larger-runner labels are chosen by the organization, so there is no fixed label to add |
 | ARM32 retirement (2026-12-08) | The self-hosted preset label `arm` is not an indication of a hosted runner |
 | `github.event.pull_request.stack` | Accepted today, because payload properties below `pull_request` are not typed |
+| A warning for block scalars that keep a trailing newline in `env`, `with`, job outputs, `matrix`, or `concurrency` | GitHub's editor warns behind a feature flag (`actions/languageservices#295`), but this is a new rule, not a gap |
 
 ## 8. Sources
 
@@ -329,3 +383,4 @@ Update `Seiton_Linter_go_spec.md` and `Seiton_Parser_go_spec.md` where the share
 - Stacked pull requests: <https://github.blog/changelog/2026-10-06-stacked-pull-requests-generally-available>, <https://github.com/actions/languageservices/pull/384>
 - `pull_request_target`: <https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2>
 - Limits: <https://docs.github.com/en/actions/reference/limits>
+- Trailing newlines: <https://github.blog/changelog/2026-01-29-github-actions-smarter-editing-clearer-debugging-and-a-new-case-function>, <https://github.com/actions/languageservices/pull/295>

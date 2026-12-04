@@ -54,6 +54,44 @@ public sealed partial class RuleInterfaceTests
         await AssertRuleCases(new PopularActionInputsRule(), "popular-action-inputs", cases);
     }
 
+    [Test]
+    public async Task RuleRegression_PopularActionInputsRule_NewMajorInputs()
+    {
+        // Inputs that exist only in the latest major of a popular action must be accepted.
+        var cases = new[]
+        {
+            new RuleCase(
+            "ok-setup-dotnet-v6-new-inputs",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - uses: actions/setup-dotnet@v6
+                          with:
+                            check-latest: true
+                            skip-lts-prepass: true
+            """,
+            []),
+            new RuleCase(
+            "ng-setup-dotnet-v6-typo-suggests-new-input",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - uses: actions/setup-dotnet@v6
+                          with:
+                            check_latest: true
+            """,
+            ["unknown input 'check_latest' for action 'actions/setup-dotnet@v6'", "did you mean 'check-latest'?"]),
+        };
+
+        await AssertRuleCases(new PopularActionInputsRule(), "popular-action-inputs", cases);
+    }
+
 
     [Test]
     public async Task RuleRegression_PopularActionInputsRule_TypoAutoFix()

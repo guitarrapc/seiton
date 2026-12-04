@@ -83,12 +83,14 @@ internal static class PopularActions
                     EqualsAsciiIgnoreCase(inputNameUtf8, "architecture"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "cache"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "cache-dependency-path"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "check-latest"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "config-file"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "dotnet-channel"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "dotnet-quality"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "dotnet-version"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "global-json-file"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "owner"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "skip-lts-prepass"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "source-url"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "workloads"u8),
                 ActionId.ActionsSetupGo =>
@@ -101,7 +103,8 @@ internal static class PopularActions
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "go-version-file"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "token"u8),
                 ActionId.ActionsSetupNode =>
-                    EqualsAsciiIgnoreCase(inputNameUtf8, "architecture"u8)
+                    EqualsAsciiIgnoreCase(inputNameUtf8, "allow-alpha"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "architecture"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "cache"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "cache-dependency-path"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "check-latest"u8)
@@ -411,9 +414,9 @@ internal static class PopularActions
         private static readonly string[] InputNamesActionsCache = ["enableCrossOsArchive", "fail-on-cache-miss", "key", "lookup-only", "path", "restore-keys", "save-always", "upload-chunk-size"];
         private static readonly string[] InputNamesActionsCheckout = ["allow-unsafe-pr-checkout", "clean", "fetch-depth", "fetch-tags", "filter", "github-server-url", "lfs", "path", "persist-credentials", "ref", "repository", "set-safe-directory", "show-progress", "sparse-checkout", "sparse-checkout-cone-mode", "ssh-key", "ssh-known-hosts", "ssh-strict", "ssh-user", "submodules", "token"];
         private static readonly string[] InputNamesActionsDownloadArtifact = ["artifact-ids", "digest-mismatch", "github-token", "merge-multiple", "name", "path", "pattern", "repository", "run-id", "skip-decompress"];
-        private static readonly string[] InputNamesActionsSetupDotnet = ["architecture", "cache", "cache-dependency-path", "config-file", "dotnet-channel", "dotnet-quality", "dotnet-version", "global-json-file", "owner", "source-url", "workloads"];
+        private static readonly string[] InputNamesActionsSetupDotnet = ["architecture", "cache", "cache-dependency-path", "check-latest", "config-file", "dotnet-channel", "dotnet-quality", "dotnet-version", "global-json-file", "owner", "skip-lts-prepass", "source-url", "workloads"];
         private static readonly string[] InputNamesActionsSetupGo = ["architecture", "cache", "cache-dependency-path", "check-latest", "go-download-base-url", "go-version", "go-version-file", "token"];
-        private static readonly string[] InputNamesActionsSetupNode = ["architecture", "cache", "cache-dependency-path", "check-latest", "mirror", "mirror-token", "node-version", "node-version-file", "package-manager-cache", "registry-url", "scope", "token"];
+        private static readonly string[] InputNamesActionsSetupNode = ["allow-alpha", "architecture", "cache", "cache-dependency-path", "check-latest", "mirror", "mirror-token", "node-version", "node-version-file", "package-manager-cache", "registry-url", "scope", "token"];
         private static readonly string[] InputNamesActionsStale = ["any-of-issue-labels", "any-of-labels", "any-of-pr-labels", "ascending", "close-issue-label", "close-issue-message", "close-issue-reason", "close-pr-label", "close-pr-message", "days-before-close", "days-before-issue-close", "days-before-issue-stale", "days-before-pr-close", "days-before-pr-stale", "days-before-stale", "debug-only", "delete-branch", "enable-statistics", "exempt-all-assignees", "exempt-all-issue-assignees", "exempt-all-issue-milestones", "exempt-all-milestones", "exempt-all-pr-assignees", "exempt-all-pr-milestones", "exempt-assignees", "exempt-draft-pr", "exempt-issue-assignees", "exempt-issue-labels", "exempt-issue-milestones", "exempt-milestones", "exempt-pr-assignees", "exempt-pr-labels", "exempt-pr-milestones", "ignore-issue-updates", "ignore-pr-updates", "ignore-updates", "include-only-assigned", "labels-to-add-when-unstale", "labels-to-remove-when-stale", "labels-to-remove-when-unstale", "only-issue-labels", "only-issue-types", "only-labels", "only-pr-labels", "operations-per-run", "remove-issue-stale-when-updated", "remove-pr-stale-when-updated", "remove-stale-when-updated", "repo-token", "sort-by", "stale-issue-label", "stale-issue-message", "stale-pr-label", "stale-pr-message", "start-date"];
         private static readonly string[] InputNamesActionsUploadArtifact = ["archive", "compression-level", "if-no-files-found", "include-hidden-files", "name", "overwrite", "path", "retention-days"];
         private static readonly string[] InputNamesDockerLoginAction = ["ecr", "logout", "password", "registry", "registry-auth", "scope", "username"];
@@ -425,8 +428,8 @@ internal static class PopularActions
         private static readonly byte[][] OutputNamesActionsCheckout = ["commit"u8.ToArray(), "ref"u8.ToArray()];
         private static readonly byte[][] OutputNamesActionsDownloadArtifact = ["download-path"u8.ToArray()];
         private static readonly byte[][] OutputNamesActionsSetupDotnet = ["cache-hit"u8.ToArray(), "dotnet-version"u8.ToArray()];
-        private static readonly byte[][] OutputNamesActionsSetupGo = ["cache-hit"u8.ToArray(), "go-version"u8.ToArray()];
-        private static readonly byte[][] OutputNamesActionsSetupNode = ["cache-hit"u8.ToArray(), "node-version"u8.ToArray()];
+        private static readonly byte[][] OutputNamesActionsSetupGo = ["GOARCH"u8.ToArray(), "GOBIN"u8.ToArray(), "GOCACHE"u8.ToArray(), "GOMODCACHE"u8.ToArray(), "GOOS"u8.ToArray(), "GOPATH"u8.ToArray(), "GOROOT"u8.ToArray(), "GOTOOLDIR"u8.ToArray(), "cache-hit"u8.ToArray(), "go-bin-path"u8.ToArray(), "go-version"u8.ToArray()];
+        private static readonly byte[][] OutputNamesActionsSetupNode = ["cache-hit"u8.ToArray(), "cache-matched-key"u8.ToArray(), "cache-primary-key"u8.ToArray(), "node-version"u8.ToArray()];
         private static readonly byte[][] OutputNamesActionsStale = ["closed-issues-prs"u8.ToArray(), "staled-issues-prs"u8.ToArray()];
         private static readonly byte[][] OutputNamesActionsUploadArtifact = ["artifact-digest"u8.ToArray(), "artifact-id"u8.ToArray(), "artifact-url"u8.ToArray()];
         private static readonly byte[][] OutputNamesOctokitRequestAction = ["data"u8.ToArray(), "headers"u8.ToArray(), "status"u8.ToArray()];

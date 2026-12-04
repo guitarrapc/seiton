@@ -854,6 +854,56 @@ public sealed partial class RuleInterfaceTests
         await AssertRuleCases(new ExprUndefinedVarRule(), "expr-undefined-var", cases);
     }
 
+    [Test]
+    public async Task RuleRegression_ExprUndefinedVarRule_PopularActionNewMajorOutputs_TableDriven()
+    {
+        // Outputs that exist only in the latest major of a popular action must resolve.
+        var cases = new[]
+        {
+            new RuleCase(
+            "ok-setup-node-v7-cache-keys",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - uses: actions/setup-node@v7
+                          id: node
+                        - run: echo ${{ steps.node.outputs.cache-primary-key }} ${{ steps.node.outputs.cache-matched-key }}
+            """,
+            []),
+            new RuleCase(
+            "ok-setup-go-v7-go-env-outputs",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - uses: actions/setup-go@v7
+                          id: go
+                        - run: echo ${{ steps.go.outputs.go-bin-path }} ${{ steps.go.outputs.GOBIN }} ${{ steps.go.outputs.GOROOT }}
+            """,
+            []),
+            new RuleCase(
+            "ng-setup-node-v7-unknown-output",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - uses: actions/setup-node@v7
+                          id: node
+                        - run: echo ${{ steps.node.outputs.cache-primary_key }}
+            """,
+            ["\"cache-primary_key\" is not defined"]),
+        };
+
+        await AssertRuleCases(new ExprUndefinedVarRule(), "expr-undefined-var", cases);
+    }
+
 
     [Test]
     public async Task RuleRegression_ExprUndefinedVarRule_ComparisonTypeCheck_TableDriven()
