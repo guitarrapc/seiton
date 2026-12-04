@@ -154,11 +154,8 @@ public sealed class PinFixFormatterTests
     [Arguments("      - uses: \"a/b@v4\" # old\n", "      - uses: \"a/b@SHA\" # v4.1.0 # old\n")]
     [Arguments("      - uses: !!str 'a/b@v4'\n", "      - uses: !!str 'a/b@SHA' # v4.1.0\n")]
     [Arguments("      - uses:\n          \"a/b@v4\"\n", "      - uses:\n          \"a/b@SHA\" # v4.1.0\n")]
-    [Arguments("      - uses: \"a/b/p\\x61th@v4\"\n", "      - uses: \"a/b/p\\x61th@SHA\" # v4.1.0\n")]
-    [Arguments("      - uses: \"a/b@v4\\x20\"\n", "      - uses: \"a/b@SHA\" # v4.1.0\n")]
     [Arguments("      - uses: \" a/b@v4\"\n", "      - uses: \" a/b@SHA\" # v4.1.0\n")]
     [Arguments("      - uses: '\n          a/b@v4'\n        id: x\n", "      - uses: '\n          a/b@SHA' # v4.1.0\n        id: x\n")]
-    [Arguments("      - uses: \"a/b/p\n          ath@v4\"\n", "      - uses: \"a/b/p\n          ath@SHA\" # v4.1.0\n")]
     // Flow collections on one line
     [Arguments("      - {uses: a/b@v4}\n", "      - {uses: a/b@SHA}\n")]
     [Arguments("      - { uses: a/b@v4 } # old\n", "      - { uses: a/b@SHA } # old\n")]
@@ -198,8 +195,6 @@ public sealed class PinFixFormatterTests
     [Arguments("      - uses: |\n          a/b@v4\n        id: x\n")]
     [Arguments("      - uses: \"a/b@v4 \"\n")]
     [Arguments("      - uses: 'a/b@v4 '\n")]
-    [Arguments("      - uses: \"a/b@v4\n          \"\n        id: x\n")]
-    [Arguments("      - uses: '\n          a/b@v4\n          '\n        id: x\n")]
     public async Task BuildActionsShaFix_ReturnsNull_WhenValueEndsWithWhiteSpace(string step)
     {
         var source = Encoding.UTF8.GetBytes("on: push\njobs:\n  j:\n    runs-on: ubuntu-24.04\n    steps:\n" + step);
@@ -207,6 +202,22 @@ public sealed class PinFixFormatterTests
         var diagnostic = lintResult.CopyDiagnostics().Single();
 
         await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)).IsTrue();
+        await Assert.That(PinFixFormatter.BuildActionsShaFix(diagnostic, new string('a', 40), "v4.1.0", source).HasValue).IsFalse();
+    }
+
+    [Test]
+    [Arguments("\"a/b/p\\x61th@v4\"")]
+    [Arguments("\"a/b/p\n          ath@v4\"")]
+    [Arguments("\"a/b@v4\\x20\"")]
+    [Arguments("\"a/b@v4\n          \"")]
+    [Arguments("'\n          a/b@v4\n          '")]
+    public async Task BuildActionsShaFix_ReturnsNull_WhenQuotedUsesNeedsRewriting(string uses)
+    {
+        var source = Encoding.UTF8.GetBytes($"on: push\njobs:\n  j:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: {uses}\n");
+        using var lintResult = new LintEngine([new UnpinnedUsesRule()]).Check(source, "workflow.yml");
+        var diagnostic = lintResult.CopyDiagnostics().Single();
+
+        await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)).IsFalse();
         await Assert.That(PinFixFormatter.BuildActionsShaFix(diagnostic, new string('a', 40), "v4.1.0", source).HasValue).IsFalse();
     }
 

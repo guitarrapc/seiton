@@ -7,16 +7,14 @@ namespace Seiton.Core.Tests;
 
 public sealed partial class RuleInterfaceTests
 {
-    // A `uses:` is reported when its YAML value is not its source text. Seiton does not decode it, so the other rules
-    // read the text as written. Text that only looks like an escape is not an escape.
     [Test]
     [Arguments("ok-plain", "actions/checkout@v4")]
     [Arguments("ok-single-quoted", "'actions/checkout@v4'")]
     [Arguments("ok-double-quoted", "\"actions/checkout@v4\"")]
     [Arguments("ok-double-quoted-local", "\"./.github/actions/a\"")]
     [Arguments("ok-double-quoted-docker", "\"docker://alpine:3\"")]
-    [Arguments("ok-plain-backslash", "actions/cache@v\\x34")]          // a plain scalar has no escapes
-    [Arguments("ok-single-quoted-backslash", "'actions/cache@v\\x34'")] // a single-quoted scalar has no backslash escapes
+    [Arguments("ok-plain-backslash", "actions/cache@v\\x34")]
+    [Arguments("ok-single-quoted-backslash", "'actions/cache@v\\x34'")]
     [Arguments("ok-literal-block", "|-\n          actions/checkout@v4")]
     [Arguments("ok-folded-block", ">-\n          actions/checkout@v4")]
     [Arguments("ok-flow-mapping", "{uses: \"actions/checkout@v4\"}")]
@@ -69,17 +67,16 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(result.Diagnostics.Where(static x => x.RuleId == "escaped-uses")).IsEmpty();
     }
 
-    // The message names the YAML value, which GitHub runs.
     [Test]
-    [Arguments("\"\\x65vil-org/a@v1\"", "evil-org/a@v1")]                     // \xHH in the owner
-    [Arguments("\"actions/cache\\x40v4\"", "actions/cache@v4")]              // the separator
-    [Arguments("\"actions/cache@v\\u0034\"", "actions/cache@v4")]            // \uHHHH
-    [Arguments("\"actions\\\\checkout@v4\"", "actions\\checkout@v4")]       // a single-character escape
-    [Arguments("'a''b/c@v1'", "a'b/c@v1")]                                   // '' in a single-quoted scalar
-    [Arguments("\"actions/checkout\\\n          @v4\"", "actions/checkout@v4")] // an escaped line break joins the lines
-    [Arguments("\"actions/checkout\n          @v4\"", "actions/checkout @v4")] // a line break is a space
-    [Arguments("\"./.github/actions/\\x61\"", "./.github/actions/a")]       // a local action
-    [Arguments("\"docker://alpine\\x3a3\"", "docker://alpine:3")]           // a container image
+    [Arguments("\"\\x65vil-org/a@v1\"", "evil-org/a@v1")]
+    [Arguments("\"actions/cache\\x40v4\"", "actions/cache@v4")]
+    [Arguments("\"actions/cache@v\\u0034\"", "actions/cache@v4")]
+    [Arguments("\"actions\\\\checkout@v4\"", "actions\\\\checkout@v4")]
+    [Arguments("'a''b/c@v1'", "a\\x27b/c@v1")]
+    [Arguments("\"actions/checkout\\\n          @v4\"", "actions/checkout@v4")]
+    [Arguments("\"actions/checkout\n          @v4\"", "actions/checkout @v4")]
+    [Arguments("\"./.github/actions/\\x61\"", "./.github/actions/a")]
+    [Arguments("\"docker://alpine\\x3a3\"", "docker://alpine:3")]
     public async Task RuleRegression_EscapedUsesRule_StepWithEscapes_ReportedAsError(string uses, string value)
     {
         var yaml = $"on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: {uses}\n";
@@ -90,6 +87,11 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Error);
         await Assert.That(diagnostic.Message).IsEqualTo($"uses value is written with YAML escapes or line breaks; GitHub reads it as '{value}'");
         await Assert.That(diagnostic.Location.Start).IsEqualTo(yaml.IndexOf(uses[0], yaml.IndexOf("uses: ", StringComparison.Ordinal)) + 1);
+        await Assert.That(diagnostic.Location.Length).IsEqualTo(Encoding.UTF8.GetByteCount(uses[1..^1]));
+        if (uses.Contains('\n'))
+        {
+            await Assert.That(diagnostic.Location.EndLine).IsEqualTo(diagnostic.Location.StartLine + 1);
+        }
     }
 
     [Test]
@@ -129,14 +131,16 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(diagnostic.Location.Start).IsEqualTo(yaml.IndexOf('"') + 1);
     }
 
-    // A control character of the value would act on the terminal that shows the message, so it is written as an escape.
     [Test]
     [Arguments("\"actions/checkout@v4\\e[2K\"", "actions/checkout@v4\\x1B[2K")]
     [Arguments("\"actions/checkout@v4\\t\"", "actions/checkout@v4\\x09")]
-    [Arguments("\"actions/checkout@v4\\u202E\"", "actions/checkout@v4\\u202E")] // a bidirectional override
-    [Arguments("\"actions/checkout@v4\\u2028\"", "actions/checkout@v4\\u2028")] // a line separator
-    [Arguments("\"actions/checkout@v\\u00E9\"", "actions/checkout@vé")]          // a printable character stays
-    public async Task RuleRegression_EscapedUsesRule_ControlCharacterInValue_IsWrittenAsEscape(string uses, string shown)
+    [Arguments("\"actions/checkout@v4\\u202E\"", "actions/checkout@v4\\u202E")]
+    [Arguments("\"actions/checkout@v4\\u2028\"", "actions/checkout@v4\\u2028")]
+    [Arguments("\"actions/checkout@v4\\U000110BD\"", "actions/checkout@v4\\U000110BD")]
+    [Arguments("\"actions/checkout@v4\\\\x09\"", "actions/checkout@v4\\\\x09")]
+    [Arguments("\"actions/checkout@v\\u00E9\"", "actions/checkout@vé")]
+    [Arguments("\"actions/checkout@v\\U0001F431\"", "actions/checkout@v🐱")]
+    public async Task RuleRegression_EscapedUsesRule_ValuePreview_PreservesPrintableTextAndEscapesSpecialCharacters(string uses, string shown)
     {
         var yaml = $"on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: {uses}\n";
 
@@ -144,5 +148,36 @@ public sealed partial class RuleInterfaceTests
         var diagnostic = result.Diagnostics.Single(static x => x.RuleId == "escaped-uses");
 
         await Assert.That(diagnostic.Message).EndsWith($"GitHub reads it as '{shown}'");
+    }
+
+    [Test]
+    [Arguments(128, "", "", false)]
+    [Arguments(128, "b", "", true)]
+    [Arguments(127, "\\U0001F431", "", true)]
+    [Arguments(126, "\\U0001F431", "🐱", false)]
+    [Arguments(127, "\\t", "", true)]
+    public async Task RuleRegression_EscapedUsesRule_ValuePreview_FitsWholeCharacters(int prefixLength, string suffix, string shownSuffix, bool truncated)
+    {
+        const string decodedPrefix = "actions/checkout@v4";
+        var padding = new string('a', prefixLength - decodedPrefix.Length);
+        var yaml = $"on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: \"actions/checkout@v\\x34{padding}{suffix}\"\n";
+
+        using var result = new LintEngine([new EscapedUsesRule()]).Check(Encoding.UTF8.GetBytes(yaml), "escaped-uses.yml");
+        var diagnostic = result.Diagnostics.Single(static x => x.RuleId == "escaped-uses");
+
+        var marker = truncated ? " (truncated)" : "";
+        await Assert.That(diagnostic.Message).EndsWith($"GitHub reads it as '{decodedPrefix}{padding}{shownSuffix}'{marker}");
+    }
+
+    [Test]
+    public async Task RuleRegression_EscapedUsesRule_LongJobId_ShowsOnlyAPrefix()
+    {
+        var id = new string('a', 256);
+        var yaml = $"on: push\njobs:\n  {id}:\n    uses: \"o/r/.github/workflows/a.yml@v\\x31\"\n";
+
+        using var result = new LintEngine([new EscapedUsesRule()]).Check(Encoding.UTF8.GetBytes(yaml), "escaped-uses.yml");
+        var diagnostic = result.Diagnostics.Single(static x => x.RuleId == "escaped-uses");
+
+        await Assert.That(diagnostic.Message).StartsWith($"jobs.'{id[..128]}' (truncated).uses ");
     }
 }

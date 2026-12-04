@@ -9,6 +9,31 @@ namespace Seiton.Core.Tests;
 public sealed partial class RuleInterfaceTests
 {
     [Test]
+    public async Task RuleRegression_UnpinnedUsesRule_EscapedUses_ReportsWithoutPinFix()
+    {
+        var yaml = """
+            on: push
+            jobs:
+              reuse:
+                uses: "actions/example/.github/workflows/build.yml@v\x31"
+              build:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: "actions/checkout@v\x34"
+            """;
+
+        using var result = new LintEngine([new UnpinnedUsesRule()]).Check(Encoding.UTF8.GetBytes(yaml), "workflow.yml");
+        var diagnostics = result.Diagnostics.Where(static x => x.RuleId == "unpinned-uses").ToArray();
+
+        await Assert.That(diagnostics.Length).IsEqualTo(2);
+        foreach (var diagnostic in diagnostics)
+        {
+            await Assert.That(diagnostic.Message).DoesNotContain("--enable-pin-network");
+            await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)).IsFalse();
+        }
+    }
+
+    [Test]
     public async Task RuleRegression_UnpinnedUsesRule_SelfRepositoryReferences_NoDiagnostics()
     {
         var yaml = """

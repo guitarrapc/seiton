@@ -2906,7 +2906,7 @@ gh actions-lock .github/workflows/ci.yml   # one workflow
 - Network remediation requires connectivity/API quota and is more reliable with `GITHUB_TOKEN` set. Verify that resolved SHAs match the intended release line and policy before merge.
 - When the same unpinned action appears in multiple steps or jobs, `--fix --enable-pin-network` pins each occurrence independently.
 - The version comment is left out where it would break the YAML or become part of the value, such as in `{uses: actions/checkout@v6}` on one line or in a block scalar (`uses: >-`).
-- A quoted `uses:` with escapes, such as `"actions/cache@v\x34"`, is read as written, so it is not pinned and the lockfile does not cover it. [`escaped-uses`](#escaped-uses) reports it. Write the reference without escapes first.
+- When [`escaped-uses`](#escaped-uses) reports a quoted `uses:`, rewrite it before using a lockfile or pin fix. Seiton skips lockfile coverage and pin fix suggestions for that spelling.
 - If fix edits from different rules overlap, Seiton applies non-conflicting fixes first and retries remaining fixes on the updated file. If a fix still cannot be applied, the command reports conflicting `rule-id` values and stops on that file.
 - `gh actions-lock` can also rewrite `uses:` refs, for example `v4` to a full version tag. Review its changes to workflow files.
 - Keep exceptions explicit via `ignore-actions` so mutable-ref usage remains auditable.
@@ -2941,7 +2941,7 @@ gh actions-lock .github/workflows/ci.yml   # one workflow
 |---|---|---|
 | ✓ | — | ✗ |
 
-Reports a step or job `uses:` that is a quoted YAML scalar with escapes or a folded line break, so that its YAML value is not the text written in the file. The message names the YAML value, which is the reference that GitHub runs.
+Reports a quoted step or job `uses:` when its decoded YAML value differs from the source slice, for example because of an escape or folded line break. The message previews the decoded YAML value. The parser can use a slice of the source that already equals the decoded value, in which case this rule does not report it.
 
 **Why:** A `uses:` never needs an escape. An escape hides the reference that GitHub runs: `"\x65vil-org/a@v1"` runs `evil-org/a@v1`. Reviewers, `grep`, and the other Seiton rules read the text as written. For example, [`forbidden-uses`](#forbidden-uses) with `deny: evil-org/*` does not match `\x65vil-org/a`, and [`unpinned-uses`](#unpinned-uses) does not see `"actions/cache@v\x34"` as `v4`.
 
@@ -2958,7 +2958,7 @@ jobs:
     uses: "o/r/.github/workflows/a.yml@v\x31"   # ERROR: GitHub reads it as 'o/r/.github/workflows/a.yml@v1'
 ```
 
-**Remediation:** Write the reference without escapes or line breaks, after you confirm that the value in the message is the reference you intend to run:
+**Remediation:** Confirm the decoded reference, then write it without escapes or line breaks. If the preview is marked `(truncated)`, check the rest of the value in the workflow.
 
 ```yaml
       - uses: actions/cache@v4
@@ -2966,7 +2966,7 @@ jobs:
 
 **When fixing:**
 
-- There is no auto-fix. The message shows the YAML value. A control character in it is shown as an escape, such as `\x1B`.
+- The preview escapes control and formatting characters, line and paragraph separators, literal backslashes, and apostrophes.
 - Single quotes count too: `'a''b'` is the value `a'b`. A backslash in a plain or single-quoted scalar is not an escape, so `'actions/cache@v\x34'` is not reported.
 
 ---

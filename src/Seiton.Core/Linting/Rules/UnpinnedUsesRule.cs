@@ -13,6 +13,9 @@ namespace Seiton.Core.Linting.Rules;
 /// <summary>Flags action references not pinned to a full commit SHA.</summary>
 public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
 {
+    private const string PinFixHint = " (fixable with --fix --enable-pin-network)";
+    private const string EscapedUsesHelp = "write the reference without YAML escapes or line breaks before pinning";
+
     private static readonly string s_createLockfileHelp =
         $"from the repository root, run '{LockfileCommand.Build()}' to lock actions in {ActionsLockfile.RelativePath}";
 
@@ -159,11 +162,17 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
 
         var jobId = job.Id.Decode();
         var usesText = workflowCall.Uses.Decode();
+        var usesRefLocation = BuildRefLocation(workflowCall.Uses.Slice, uses, Config.Utf8Yaml, usesLocation);
+        if (workflowCall.Uses.HasEscapes)
+        {
+            AddJobWarning(job, $"jobs.'{jobId}'.uses '{usesText}' is not pinned to a full-length commit SHA", usesRefLocation, EscapedUsesHelp);
+            return;
+        }
+
         var url = ActionRefHelpers.BuildGitHubUrl(usesText);
         var urlSuffix = url is not null ? $". see {url}" : "";
         var help = BuildOwnerHintOnce(parsedJob.ActionPath);
-        var usesRefLocation = BuildRefLocation(workflowCall.Uses.Slice, uses, Config.Utf8Yaml, usesLocation);
-        AddJobWarning(job, $"jobs.'{jobId}'.uses '{usesText}' is not pinned to a full-length commit SHA{urlSuffix} (fixable with --fix --enable-pin-network)", usesRefLocation, PinDiagnosticMetadata.ForUsesRef(usesText), help);
+        AddJobWarning(job, $"jobs.'{jobId}'.uses '{usesText}' is not pinned to a full-length commit SHA{urlSuffix}{PinFixHint}", usesRefLocation, PinDiagnosticMetadata.ForUsesRef(usesText), help);
     }
 
     public override void VisitStep(StepRef step)
@@ -174,7 +183,8 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         }
 
         var actionExec = step.Exec.AsAction();
-        var uses = actionExec.Uses.Value;
+        var usesRef = actionExec.Uses;
+        var uses = usesRef.Value;
         if (uses.Length == 0)
         {
             // Empty uses value: the parser already reported an error for this step.
@@ -249,6 +259,14 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
                 AddStepInfo(step, $"ignored '{ignoredUsesText}' (matched ignore-actions pattern)", usesLocation);
             }
 
+            return;
+        }
+
+        // A match against the spelling in the file cannot establish which ref is locked.
+        if (usesRef.HasEscapes)
+        {
+            var location = BuildRefLocation(usesRef.Slice, uses, Config.Utf8Yaml, usesLocation);
+            AddStepWarning(step, $"'{usesRef.Decode()}' is not pinned to a full-length commit SHA", location, EscapedUsesHelp);
             return;
         }
 
@@ -436,7 +454,7 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         var usesText = Decode(usesSlice);
         var url = ActionRefHelpers.BuildGitHubUrl(usesText);
         var urlSuffix = url is not null ? $". see {url}" : "";
-        var msg = $"'{usesText}' is not pinned to a full-length commit SHA{urlSuffix} (fixable with --fix --enable-pin-network)";
+        var msg = $"'{usesText}' is not pinned to a full-length commit SHA{urlSuffix}{PinFixHint}";
         _lastUnpinnedStepUsesSlice = usesSlice;
         _lastUnpinnedStepMessage = msg;
         _lastDecodedUsesText = usesText;

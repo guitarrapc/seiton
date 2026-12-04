@@ -287,7 +287,8 @@ Parse-time validation (expressions, numbers, closed value sets) reads the decode
 | Read | Use it for |
 |---|---|
 | `Value` | Positions, fix edits, and content that is compared as written |
-| `UnescapedValue` + `SourceIndexOf` | An expression: the body of `if:`, and every `${{ }}` in a value. The shell quoting around an expression in `run:`. The message of `escaped-uses` |
+| `UnescapedValue` + `SourceIndexOf` | An expression: the body of `if:`, and every `${{ }}` in a value. The shell quoting around an expression in `run:` |
+| `UnescapedValue` | The value shown in the `escaped-uses` diagnostic |
 
 **Why `Value` stays the source text**: about 90 places in the parser and the rules compute a position or a fix edit as "start of the slice + index in `Value`". They are all correct only while an index in `Value` is an index in the document. If `Value` became the decoded value, each of these places would need a mapping, and one missed place would make a fix write to the wrong bytes of the document. With a second, explicit read, a place that is not changed keeps its old result.
 

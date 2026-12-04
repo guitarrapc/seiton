@@ -92,7 +92,7 @@ public sealed partial class RuleInterfaceTests
             "actions/checkout@main:action.yml", "actions/checkout@v1..v2", "actions/checkout@${x}", "\" actions/checkout@v7.0.1\"", "\"actions/checkout@v7.0.1 \"",
             "actions/checkout/sub@evil@v7.0.1", "actions/checkout@v7.0.1@x", "actions/checkout/../../evil@v7.0.1", "actions/checkout/./x@v7.0.1",
             "actions/checkout//x@v7.0.1", "actions/checkout/@v7.0.1", "actions/checkout/a%2e%2e@v7.0.1", "actions/checkout/a b@v7.0.1",
-            "\"actions/checkout/a\\\\..\\\\..@v7.0.1\"", "actions/checkout/.github/workflows/x.yml@v7.0.1", "actions/checkout/.github/workflows/x.yaml@v7.0.1",
+            "actions/checkout/a\\..\\..@v7.0.1", "actions/checkout/.github/workflows/x.yml@v7.0.1", "actions/checkout/.github/workflows/x.yaml@v7.0.1",
             "actions/checkout@${{ github.sha }}",
         })
         {
@@ -300,6 +300,20 @@ public sealed partial class RuleInterfaceTests
                 await Assert.That(diagnostics[0].Help?.Contains("actions.lock") ?? false).IsEqualTo(help is not null).Because($"{path}: {name}");
             }
         }
+    }
+
+    [Test]
+    public async Task UnpinnedUsesRule_Lockfile_EscapedStepInOnboardedWorkflow_RequiresRewrite()
+    {
+        using var repository = new LockfileRepository();
+        repository.WriteLockfile("ci.yml", ["actions/checkout@v7"]);
+
+        var diagnostic = repository.LintStep("ci.yml", "\"actions/checkout@v\\x37\"").Single();
+
+        await Assert.That(diagnostic.Message).Contains(NotPinned);
+        await Assert.That(diagnostic.Help).Contains("write the reference without YAML escapes or line breaks");
+        await Assert.That(PinDiagnosticMetadata.TryGetLockfileWorkflow(diagnostic, out _)).IsFalse();
+        await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)).IsFalse();
     }
 
     [Test]
