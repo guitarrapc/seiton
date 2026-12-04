@@ -174,6 +174,7 @@ Column definitions:
 | `popular-action-inputs` | ✓ | — | Validate known action input names against popular-action metadata. Suggest near-matches via edit distance. |
 | `outdated-action-runner` | ✓ | — | Error when a popular action's `runs.using` runtime is deprecated (catalog-driven, checks against maintained deprecated-runtime set). |
 | `unpinned-uses` | ✓ | — | Warn when remote `uses:` is not pinned to a full commit SHA; on GitHub.com accept `$/` self-repository references as implicitly bound to the running commit and validate local action resolvability. Reject `$/` for GHES targets and diagnose invalid repository-escaping paths. Accept a step that the workflow dependency lockfile covers (§4.5.4). |
+| `escaped-uses` | ✓ | — | Error when the decoded YAML value of a quoted step or job `uses:` differs from its source slice. The message previews the decoded value. See §4.5.5. |
 | `unpinned-image` | ✓ | — | Warn when docker image references are not pinned by digest (`@sha256:<64-hex>`). |
 | `dangerous-triggers` | ✓ | — | Warn when dangerous trigger events are used (built-in set plus additive config). |
 | `job-permissions-required` | ✓ | — | Warn when a job omits explicit `permissions`. Auto-fix infers minimum scopes from known popular actions. Deliberately applies to reusable-workflow call jobs too: the caller-side `permissions` caps the callee's token, so callers declare scopes matched to the callee (strict `{}` default when unknown). |
@@ -291,8 +292,8 @@ A step is **covered** when all of these hold:
 
 - The file is directly in `.github/workflows/` of its repository, and the lockfile is at `.github/workflows/actions.lock` of the same repository. Repository root discovery is that of §4.5.2.
 - The lockfile lists the workflow under its repository-relative path (case-sensitive). Such a workflow is **onboarded**. The path has the names on disk, also when the file was given in another case on a file system that ignores case.
-- The workflow's entry lists `owner/repo@ref` for the step, and `dependencies` has an entry for that key. The lookup uses the decoded YAML value. For example, `github/codeql-action/init@v4` is looked up as `github/codeql-action@v4`. Owner and repository ignore ASCII case. The ref is case-sensitive.
-- The decoded value is exactly `owner/repo[/path]@ref`. A second `@`, `${`, surrounding white space, an empty, `.`, or `..` segment, a segment with a character outside ASCII letters, digits, `.`, `_`, and `-`, and the path of a workflow file are never covered. Without this condition, some of these values would match the entry of another action, because the lookup ignores the path.
+- The workflow's entry lists `owner/repo@ref` for the step, and `dependencies` has an entry for that key. The lookup uses the source slice and skips references whose decoded value differs from that slice (§4.5.5). For example, `github/codeql-action/init@v4` is looked up as `github/codeql-action@v4`. Owner and repository ignore ASCII case. The ref is case-sensitive.
+- The value is exactly `owner/repo[/path]@ref`. A second `@`, `${`, surrounding white space, an empty, `.`, or `..` segment, a segment with a character outside ASCII letters, digits, `.`, `_`, and `-`, and the path of a workflow file are never covered. Without this condition, some of these values would match the entry of another action, because the lookup ignores the path.
 
 Not covered: reusable workflow calls, local actions, and container images. GitHub does not lock them.
 
@@ -337,6 +338,18 @@ Not verified: that the commit exists, that it is reachable from its ref, the rec
 A workflow path with a character outside ASCII letters, digits, `.`, `_`, `-`, and `/` is also replaced by `WORKFLOW_PATH` in the command, because the command is meant to be copied into a shell.
 
 **Known limits.** Any configured `network.github.ghes-api-url` is treated as GitHub Enterprise Server, so GitHub Enterprise Cloud with data residency gets no relaxation. The online rules (`online` in §4.4) still evaluate the ref as written, not the locked commit.
+
+#### 4.5.5 Escapes in `uses:`
+
+**Design decision**: rules compare the source slice of `uses:`. `escaped-uses` reports a quoted step or job `uses:` when the decoded YAML value differs from that slice. When the parser can represent the decoded value as a source subslice, the slice already equals the value and this rule does not report it (parser spec §2.6).
+
+- A `uses:` has no reason to have an escape. Every valid reference can be written without one. An escape only hides the reference that GitHub runs: `"\x65vil-org/a@<sha>"` runs `evil-org/a`. A reviewer, `grep`, and the other rules see `\x65vil-org`, so `forbidden-uses` with `deny: evil-org/*` does not match it.
+- A position found in the decoded value needs to be mapped back to the source before a rule can highlight or edit it (parser spec §2.6). The dedicated diagnostic highlights the source slice and previews its decoded value.
+- The message shows a preview of the YAML value. It uses `\xHH`, `\uHHHH`, or `\UHHHHHHHH` for control, format, line separator, and paragraph separator characters. It also escapes literal backslashes and apostrophes to preserve the meaning of the quoted preview. If only a prefix fits, the message ends with `(truncated)`.
+- No fix. A fix would write the YAML value in place of the source text, and the user must confirm that the value is the reference they intend to run.
+- Not reported: a plain scalar on several lines, because its line break is a space, which a valid reference does not have. An escape that the YAML parser rejects, such as `\/`, makes the file fail to parse.
+
+**Pinning and lockfiles.** When the source slice differs from the decoded value, `unpinned-uses` requires the reference to be rewritten before it offers network pinning or lockfile remediation. A source slice with escapes can name a different ref from the YAML value, so it cannot establish lockfile coverage.
 
 ## 5. Lint Configuration Contract
 
@@ -489,6 +502,7 @@ The following table defines the normative default severity for each rule. Implem
 | `popular-action-inputs` | warning | |
 | `outdated-action-runner` | error | |
 | `unpinned-uses` | mixed | error (invalid Docker ref format), warning (unpinned SHA), info (ignored-action and locked-action verbose) |
+| `escaped-uses` | error | |
 | `unpinned-image` | warning | |
 | `dangerous-triggers` | warning | |
 | `job-permissions-required` | warning | |
@@ -1246,6 +1260,7 @@ The following table classifies each default rule by fix feasibility.
 | `run-env-context-direct-use` | △ Partial fixable | Replace `${{ env.VAR }}` with `$VAR` (or `${VAR}` for POSIX shells) inside `run:` text. Diagnostics are suppressed in no-expand contexts (single-quoted shell strings and single-quoted heredocs) by default; with `strict: true`, shell single-quoted contexts are diagnosed and only standalone simple single-quoted tokens are auto-fixable. Compound expressions emit a help hint instead of a fix. |
 | `job-permissions-required` | ✓ Fixable | Insert `permissions:` as a new key immediately after `runs-on:` (or after `uses:` for reusable workflow jobs, or after job id key if both are absent). When the job's steps reference popular actions with known permission requirements (from supplemental-required-permissions.json), the fix inserts the merged minimum required scopes (e.g., `contents: read` for `actions/checkout`). When no known action requirements are found, the fix inserts `permissions: {}`. |
 | `unpinned-uses` | ✗ Not auto-fixable | Requires resolving current SHA for the referenced action/workflow at fix time (external I/O). Network-assisted remediation (§12) is withheld for the references listed in §4.5.4. |
+| `escaped-uses` | ✗ Not auto-fixable | The user confirms the decoded reference before rewriting it. The diagnostic includes a preview of the value. |
 | `unpinned-image` | ✗ Not auto-fixable | Requires resolving current digest for the referenced image at fix time (external I/O). |
 | `dangerous-triggers` | ✗ Not auto-fixable | Correct replacement is semantic (remove event, or restructure trigger) and context-dependent. |
 | `permissions` | ✗ Not auto-fixable | Correct value is context-dependent; `deny-write-all` / `deny-read-all` handle the scalar form. |
@@ -1580,7 +1595,7 @@ The comment must not become part of the value, and it must not hide the rest of 
 
 If the ref is already a 40-hex SHA, it is considered already pinned; no fix is generated.
 
-A quoted step value with escapes or line breaks is reported by its YAML value. The fix still edits the source text, and the SHA is resolved from the owner, repository, and ref written there. It is offered only when they are the owner, repository, and ref of the value, as in `"actions/cache/p\x61th@v4"`, and the escape in the path stays. Otherwise the diagnostic gets no fix, and its message does not say that it is fixable.
+When a quoted value decodes to a different value from its source slice, rewrite it before using a pin fix (§4.5.5). The SHA is resolved from the owner, repository, and ref in the source slice.
 
 **Edit anchor resolution:** Pin fixes replace the full `uses:` reference string (for example `actions/checkout@v6`), but the diagnostic `TextRange` may cover only the `@ref` suffix. When the same reference string appears multiple times in one file, edit offset resolution must use the diagnostic anchor (the `@ref` range start) to select the occurrence whose byte span contains that anchor—not the file's first textual match.
 
