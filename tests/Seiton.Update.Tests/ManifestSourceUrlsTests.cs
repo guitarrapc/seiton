@@ -97,12 +97,13 @@ public sealed class ManifestSourceUrlsTests
                     [
                         "https://raw.githubusercontent.com/github/docs/main/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md",
                         "https://json.schemastore.org/github-workflow.json",
+                        "https://raw.githubusercontent.com/actions/languageservices/main/workflow-parser/src/workflow-v1.0.json",
                     ],
                     FetchedAtUtc = "2026-01-01T00:00:00+00:00",
                     RawFileHashes = [],
                 },
             ]);
-            await Assert.That(() => ManifestSourceUrls.Resolve(dir, "webhooks", 2))
+            await Assert.That(() => ManifestSourceUrls.Resolve(dir, "webhooks", 3))
                 .Throws<InvalidOperationException>();
         }
         finally
@@ -110,6 +111,58 @@ public sealed class ManifestSourceUrlsTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Test]
+    public async Task Resolve_WhenWebhooksUrlsAreOfficial_ReturnsThreeUrls()
+    {
+        var dir = NewTempDir();
+        try
+        {
+            WriteManifest(dir, [WebhooksEntry("https://raw.githubusercontent.com/actions/languageservices/main/workflow-parser/src/workflow-v1.0.json")]);
+
+            var urls = ManifestSourceUrls.Resolve(dir, "webhooks", 3);
+
+            await Assert.That(urls.Count).IsEqualTo(3);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Test]
+    [Arguments("https://raw.githubusercontent.com/other-user/languageservices/main/workflow-parser/src/workflow-v1.0.json")] // fork
+    [Arguments("https://raw.githubusercontent.com/actions/languageservices/some-branch/workflow-parser/src/workflow-v1.0.json")] // other branch
+    [Arguments("https://raw.githubusercontent.com/actions/languageservices/main/workflow-parser/src/action-v1.0.json")] // other schema
+    [Arguments("https://example.com/actions/languageservices/main/workflow-parser/src/workflow-v1.0.json")] // other host
+    public async Task Resolve_WhenWebhooksLanguageServicesUrlNotOfficial_Throws(string languageServicesUrl)
+    {
+        var dir = NewTempDir();
+        try
+        {
+            WriteManifest(dir, [WebhooksEntry(languageServicesUrl)]);
+
+            await Assert.That(() => ManifestSourceUrls.Resolve(dir, "webhooks", 3))
+                .Throws<InvalidOperationException>();
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static SourceManifestEntry WebhooksEntry(string languageServicesUrl) => new()
+    {
+        Dataset = "webhooks",
+        SourceUrls =
+        [
+            "https://json.schemastore.org/github-workflow.json",
+            "https://raw.githubusercontent.com/github/docs/main/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md",
+            languageServicesUrl,
+        ],
+        FetchedAtUtc = "2026-01-01T00:00:00+00:00",
+        RawFileHashes = [],
+    };
 
     [Test]
     public async Task Resolve_WhenDuplicateDataset_Throws()

@@ -14,6 +14,9 @@ internal sealed class GitHubWebhookFetcher
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
 
+    // SchemaStore schema, GitHub Docs events reference, actions/languageservices schema.
+    private const int SourceUrlCount = 3;
+
     public async Task<SourceManifestEntry> FetchAsync(string repoRoot, bool excludeSchemaOnly = false)
     {
         await FetchSourceFilesAsync(repoRoot);
@@ -23,7 +26,8 @@ internal sealed class GitHubWebhookFetcher
         var paths = Paths(repoRoot);
         var schemaHash = SourceContentHasher.ComputeSha256(File.ReadAllText(paths.RawSchemaPath));
         var docsHash = SourceContentHasher.ComputeSha256(File.ReadAllText(paths.RawDocsPath));
-        var sourceUrls = ManifestSourceUrls.Resolve(repoRoot, "webhooks", 2).ToList();
+        var languageServicesHash = SourceContentHasher.ComputeSha256(File.ReadAllText(paths.RawLanguageServicesPath));
+        var sourceUrls = ManifestSourceUrls.Resolve(repoRoot, "webhooks", SourceUrlCount).ToList();
 
         return new SourceManifestEntry
         {
@@ -34,6 +38,7 @@ internal sealed class GitHubWebhookFetcher
             {
                 [Path.GetFileName(paths.RawSchemaPath)] = schemaHash,
                 [Path.GetFileName(paths.RawDocsPath)] = docsHash,
+                [Path.GetFileName(paths.RawLanguageServicesPath)] = languageServicesHash,
             },
         };
     }
@@ -46,12 +51,14 @@ internal sealed class GitHubWebhookFetcher
         client.DefaultRequestHeaders.UserAgent.ParseAdd("Seiton.Update/1.0");
         client.Timeout = TimeSpan.FromSeconds(60);
 
-        var urls = ManifestSourceUrls.Resolve(repoRoot, "webhooks", 2);
+        var urls = ManifestSourceUrls.Resolve(repoRoot, "webhooks", SourceUrlCount);
         var schemaContent = await client.GetStringAsync(urls[0]);
         var docsContent = await client.GetStringAsync(urls[1]);
+        var languageServicesContent = await client.GetStringAsync(urls[2]);
         var schemaHash = SourceContentHasher.ComputeSha256(schemaContent);
         var docsHash = SourceContentHasher.ComputeSha256(docsContent);
-        UpdateLogger.Info($"[fetch:webhooks:sources] downloaded schema={schemaContent.Length} bytes ({schemaHash[..16]}...), docs={docsContent.Length} bytes ({docsHash[..16]}...)");
+        var languageServicesHash = SourceContentHasher.ComputeSha256(languageServicesContent);
+        UpdateLogger.Info($"[fetch:webhooks:sources] downloaded schema={schemaContent.Length} bytes ({schemaHash[..16]}...), docs={docsContent.Length} bytes ({docsHash[..16]}...), languageservices={languageServicesContent.Length} bytes ({languageServicesHash[..16]}...)");
 
         var paths = Paths(repoRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(paths.RawSchemaPath)!);
@@ -59,15 +66,17 @@ internal sealed class GitHubWebhookFetcher
 
         File.WriteAllText(paths.RawSchemaPath, TextNormalization.NormalizeToLf(schemaContent));
         File.WriteAllText(paths.RawDocsPath, TextNormalization.NormalizeToLf(docsContent));
+        File.WriteAllText(paths.RawLanguageServicesPath, TextNormalization.NormalizeToLf(languageServicesContent));
 
         UpdateLogger.Info($"[fetch:webhooks:sources] wrote {paths.RawSchemaPath}");
         UpdateLogger.Info($"[fetch:webhooks:sources] wrote {paths.RawDocsPath}");
+        UpdateLogger.Info($"[fetch:webhooks:sources] wrote {paths.RawLanguageServicesPath}");
     }
 
     public void ParseLocalSourceFiles(string repoRoot)
     {
         var paths = Paths(repoRoot);
-        if (!File.Exists(paths.RawSchemaPath) || !File.Exists(paths.RawDocsPath))
+        if (!File.Exists(paths.RawSchemaPath) || !File.Exists(paths.RawDocsPath) || !File.Exists(paths.RawLanguageServicesPath))
         {
             throw new FileNotFoundException(
                 "Webhook raw source files are missing. Run fetch-webhooks-sources first.",
@@ -116,19 +125,36 @@ internal sealed class GitHubWebhookFetcher
                 .ToList(),
         };
 
+        // Drift report source only. Stage 3 compares it with the snapshot and never merges it.
+        var parsedLanguageServices = new ParsedSchemaSnapshot
+        {
+            SchemaVersion = 1,
+            Source = "actions-languageservices-workflow-schema-raw",
+            RawSources = Stage2ArtifactRawSources.FromFiles((paths.RawLanguageServicesPath, Path.GetFileName(paths.RawLanguageServicesPath))),
+            Events = LanguageServicesWorkflowSchemaParser.ParseEvents(File.ReadAllText(paths.RawLanguageServicesPath))
+                .Select(static x => new ParsedWebhookEvent
+                {
+                    Name = x.Name,
+                    ActivityTypes = x.ActivityTypes is null ? null : x.ActivityTypes.ToList(),
+                })
+                .ToList(),
+        };
+
         Directory.CreateDirectory(Path.GetDirectoryName(paths.ParsedSchemaPath)!);
         Directory.CreateDirectory(Path.GetDirectoryName(paths.ParsedDocsPath)!);
         File.WriteAllText(paths.ParsedSchemaPath, TextNormalization.NormalizeToLf(JsonSerializer.Serialize(parsedSchema, JsonOptions)));
         File.WriteAllText(paths.ParsedDocsPath, TextNormalization.NormalizeToLf(JsonSerializer.Serialize(parsedDocs, JsonOptions)));
+        File.WriteAllText(paths.ParsedLanguageServicesPath, TextNormalization.NormalizeToLf(JsonSerializer.Serialize(parsedLanguageServices, JsonOptions)));
 
         UpdateLogger.Info($"[parse:webhooks:sources] wrote {paths.ParsedSchemaPath}");
         UpdateLogger.Info($"[parse:webhooks:sources] wrote {paths.ParsedDocsPath}");
+        UpdateLogger.Info($"[parse:webhooks:sources] wrote {paths.ParsedLanguageServicesPath}");
     }
 
     public void MergeParsedSources(string repoRoot, bool excludeSchemaOnly = false)
     {
         var paths = Paths(repoRoot);
-        if (!File.Exists(paths.ParsedSchemaPath) || !File.Exists(paths.ParsedDocsPath))
+        if (!File.Exists(paths.ParsedSchemaPath) || !File.Exists(paths.ParsedDocsPath) || !File.Exists(paths.ParsedLanguageServicesPath))
         {
             throw new FileNotFoundException(
                 "Webhook parsed source files are missing. Run parse-webhooks-sources first.",
@@ -168,9 +194,19 @@ internal sealed class GitHubWebhookFetcher
                 StringComparer.Ordinal);
 
         var events = MergeOfficialSources(schemaEvents, docsEventNames, docsActivityTypes, excludeSchemaOnly);
+        events = ApplySupplementalActivityTypes(events, paths.SupplementalActivityTypesPath);
         UpdateLogger.Info($"[merge:webhooks:sources] normalized {events.Count} events.");
 
         WriteOfficialSourceDiffReport(repoRoot, schemaEvents, docsEventNames, docsActivityTypes, excludeSchemaOnly);
+
+        var parsedLanguageServices = JsonSerializer.Deserialize<ParsedSchemaSnapshot>(File.ReadAllText(paths.ParsedLanguageServicesPath), new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+        }) ?? throw new InvalidDataException($"Invalid parsed languageservices snapshot: {paths.ParsedLanguageServicesPath}");
+        var languageServicesEvents = parsedLanguageServices.Events
+            .Select(static x => WebhookEventModel.Create(x.Name, x.ActivityTypes is null ? null : x.ActivityTypes.ToArray()))
+            .ToArray();
+        WriteLanguageServicesDriftReport(paths.LanguageServicesDriftReportPath, events, languageServicesEvents);
 
         var snapshotJson = SerializeSnapshot(events);
         var existing = File.Exists(paths.MergedSnapshotPath)
@@ -204,9 +240,13 @@ internal sealed class GitHubWebhookFetcher
         {
             RawSchemaPath = Path.Combine(baseDir, "raw", "github-workflow.schema.json"),
             RawDocsPath = Path.Combine(baseDir, "raw", "events-that-trigger-workflows.docs.md"),
+            RawLanguageServicesPath = Path.Combine(baseDir, "raw", "languageservices-workflow-v1.0.json"),
             ParsedSchemaPath = Path.Combine(baseDir, "parsed", "schema-webhook-events.json"),
             ParsedDocsPath = Path.Combine(baseDir, "parsed", "docs-webhook-events.json"),
+            ParsedLanguageServicesPath = Path.Combine(baseDir, "parsed", "languageservices-webhook-events.json"),
+            SupplementalActivityTypesPath = Path.Combine(baseDir, "supplemental-activity-types.json"),
             MergedSnapshotPath = Path.Combine(baseDir, "webhook_types.json"),
+            LanguageServicesDriftReportPath = Path.Combine(repoRoot, "data", "sources", "reports", "languageservices-webhooks-drift.md"),
         };
     }
 
@@ -257,6 +297,59 @@ internal sealed class GitHubWebhookFetcher
                 merged[supplemental.Name] = WebhookEventModel.Create(supplemental.Name, supplemental.ActivityTypes);
             }
         }
+
+        return merged.Values
+            .OrderBy(static x => x.Name, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    // Activity types that GitHub accepts but the official sources do not list yet (for example "stacked").
+    // The file is hand-written. An entry can only extend an event that the official sources already know.
+    private static IReadOnlyList<WebhookEventModel> ApplySupplementalActivityTypes(
+        IReadOnlyList<WebhookEventModel> events,
+        string supplementalPath)
+    {
+        if (!File.Exists(supplementalPath))
+        {
+            return events;
+        }
+
+        var supplemental = JsonSerializer.Deserialize<SupplementalActivityTypesSnapshot>(File.ReadAllText(supplementalPath), new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true,
+        }) ?? throw new InvalidDataException($"Invalid supplemental activity types file: {supplementalPath}");
+
+        var merged = events.ToDictionary(static x => x.Name, StringComparer.Ordinal);
+        var added = 0;
+        foreach (var entry in supplemental.Events)
+        {
+            if (!merged.TryGetValue(entry.Name, out var existing))
+            {
+                throw new InvalidDataException(
+                    $"{Path.GetFileName(supplementalPath)}: event '{entry.Name}' is not in the official sources. Check the event name.");
+            }
+
+            if (existing.ActivityTypes is null)
+            {
+                throw new InvalidDataException(
+                    $"{Path.GetFileName(supplementalPath)}: event '{entry.Name}' accepts any activity type, so it cannot be extended. Remove the entry.");
+            }
+
+            var redundant = entry.ActivityTypes.Where(x => existing.ActivityTypes.Contains(x, StringComparer.Ordinal)).ToArray();
+            if (redundant.Length > 0)
+            {
+                UpdateLogger.Warn($"[merge:webhooks:sources] {Path.GetFileName(supplementalPath)}: '{entry.Name}' already has [{string.Join(", ", redundant)}] in the official sources. Remove them from the file.");
+            }
+
+            var types = existing.ActivityTypes
+                .Concat(entry.ActivityTypes)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            added += types.Length - existing.ActivityTypes.Count;
+            merged[entry.Name] = WebhookEventModel.Create(entry.Name, types);
+        }
+
+        UpdateLogger.Info($"[merge:webhooks:sources] merged {added} supplemental activity types from {Path.GetFileName(supplementalPath)}");
 
         return merged.Values
             .OrderBy(static x => x.Name, StringComparer.Ordinal)
@@ -663,6 +756,100 @@ internal sealed class GitHubWebhookFetcher
         File.WriteAllText(reportPath, TextNormalization.NormalizeToLf(sb.ToString()));
     }
 
+    // Compares the canonical snapshot with the actions/languageservices schema. The report accepts nothing:
+    // a difference is a prompt for a person to check and, when confirmed, to edit the supplemental file.
+    // No timestamp: the weekly workflow opens a pull request when this file changes.
+    private static void WriteLanguageServicesDriftReport(
+        string reportPath,
+        IReadOnlyList<WebhookEventModel> snapshotEvents,
+        IReadOnlyList<WebhookEventModel> languageServicesEvents)
+    {
+        var snapshotMap = snapshotEvents.ToDictionary(static x => x.Name, StringComparer.Ordinal);
+        var languageServicesMap = languageServicesEvents.ToDictionary(static x => x.Name, StringComparer.Ordinal);
+
+        var sb = new StringBuilder();
+        sb.AppendLine("# Drift Report: webhooks snapshot and actions/languageservices");
+        sb.AppendLine();
+        sb.AppendLine("- snapshot: webhook_types.json (official sources and supplemental-activity-types.json)");
+        sb.AppendLine("- languageservices: workflow-v1.0.json of actions/languageservices (raw file in-repo)");
+        sb.AppendLine();
+        sb.AppendLine("Policy: this report changes nothing in the snapshot. When a difference is a value that GitHub accepts, add it to supplemental-activity-types.json.");
+        sb.AppendLine();
+
+        sb.AppendLine("## Activity Type Differences");
+        var differences = 0;
+        foreach (var snapshotEvent in snapshotEvents.OrderBy(static x => x.Name, StringComparer.Ordinal))
+        {
+            if (!languageServicesMap.TryGetValue(snapshotEvent.Name, out var languageServicesEvent))
+            {
+                continue;
+            }
+
+            var snapshotTypes = snapshotEvent.ActivityTypes;
+            var languageServicesTypes = languageServicesEvent.ActivityTypes;
+            if (snapshotTypes is null && languageServicesTypes is null)
+            {
+                continue;
+            }
+
+            if (snapshotTypes is null || languageServicesTypes is null)
+            {
+                differences++;
+                sb.AppendLine($"- {snapshotEvent.Name}");
+                sb.AppendLine($"  - snapshot: {FormatTypes(snapshotTypes)}");
+                sb.AppendLine($"  - languageservices: {FormatTypes(languageServicesTypes)}");
+                continue;
+            }
+
+            var onlyLanguageServices = languageServicesTypes.Except(snapshotTypes, StringComparer.Ordinal).ToArray();
+            var onlySnapshot = snapshotTypes.Except(languageServicesTypes, StringComparer.Ordinal).ToArray();
+            if (onlyLanguageServices.Length == 0 && onlySnapshot.Length == 0)
+            {
+                continue;
+            }
+
+            differences++;
+            sb.AppendLine($"- {snapshotEvent.Name}");
+            if (onlyLanguageServices.Length > 0)
+            {
+                sb.AppendLine($"  - only in languageservices: {FormatTypes(onlyLanguageServices)}");
+            }
+
+            if (onlySnapshot.Length > 0)
+            {
+                sb.AppendLine($"  - only in snapshot: {FormatTypes(onlySnapshot)}");
+            }
+        }
+
+        if (differences == 0)
+        {
+            sb.AppendLine("- none");
+        }
+
+        AppendEventNameSection(sb, "Events Only in languageservices", languageServicesMap.Keys.Where(x => !snapshotMap.ContainsKey(x)));
+        AppendEventNameSection(sb, "Events Only in Snapshot", snapshotMap.Keys.Where(x => !languageServicesMap.ContainsKey(x)));
+
+        Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
+        File.WriteAllText(reportPath, TextNormalization.NormalizeToLf(sb.ToString()));
+    }
+
+    private static void AppendEventNameSection(StringBuilder sb, string title, IEnumerable<string> names)
+    {
+        sb.AppendLine();
+        sb.AppendLine($"## {title}");
+        var ordered = names.OrderBy(static x => x, StringComparer.Ordinal).ToArray();
+        if (ordered.Length == 0)
+        {
+            sb.AppendLine("- none");
+            return;
+        }
+
+        foreach (var name in ordered)
+        {
+            sb.AppendLine($"- {name}");
+        }
+    }
+
     private static bool AreSameTypes(IReadOnlyList<string>? left, IReadOnlyList<string>? right)
     {
         if (left is null && right is null)
@@ -722,9 +909,24 @@ internal sealed class GitHubWebhookFetcher
     {
         public string RawSchemaPath { get; set; } = string.Empty;
         public string RawDocsPath { get; set; } = string.Empty;
+        public string RawLanguageServicesPath { get; set; } = string.Empty;
         public string ParsedSchemaPath { get; set; } = string.Empty;
         public string ParsedDocsPath { get; set; } = string.Empty;
+        public string ParsedLanguageServicesPath { get; set; } = string.Empty;
+        public string SupplementalActivityTypesPath { get; set; } = string.Empty;
         public string MergedSnapshotPath { get; set; } = string.Empty;
+        public string LanguageServicesDriftReportPath { get; set; } = string.Empty;
+    }
+
+    private sealed class SupplementalActivityTypesSnapshot
+    {
+        public List<SupplementalActivityTypesEvent> Events { get; set; } = [];
+    }
+
+    private sealed class SupplementalActivityTypesEvent
+    {
+        public string Name { get; set; } = string.Empty;
+        public List<string> ActivityTypes { get; set; } = [];
     }
 
     private sealed class ParsedSchemaSnapshot

@@ -153,12 +153,14 @@
       "dataset": "webhooks",
       "sourceUrls": [
         "https://json.schemastore.org/github-workflow.json",
-        "https://raw.githubusercontent.com/github/docs/main/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md"
+        "https://raw.githubusercontent.com/github/docs/main/content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md",
+        "https://raw.githubusercontent.com/actions/languageservices/main/workflow-parser/src/workflow-v1.0.json"
       ],
-      "fetchedAtUtc": "2026-11-28T14:24:46.1597256\u002B00:00",
+      "fetchedAtUtc": "2026-12-04T22:43:23.4958050\u002B00:00",
       "rawFileHashes": {
         "github-workflow.schema.json": "sha256:dc7058e3ec7d8bd25530d63120544f2b0b8331c0ca34db0ec0850fe8e8aa5560",
-        "events-that-trigger-workflows.docs.md": "sha256:3e02f28e2a2f6d4409e1c7bff02d84ad8a4fc8d30c70913dd472ebe56ccb12b8"
+        "events-that-trigger-workflows.docs.md": "sha256:ba31a0fdeec576b1a431164bd855d8dc6e8d4900cfe310de6fecb8d6954a3c40",
+        "languageservices-workflow-v1.0.json": "sha256:9bd2bcdecc4bcf09bf4ad8b6cb0a14ef03de8314e5f44b71965f88ebf5e2d7b8"
       }
     }
   ]

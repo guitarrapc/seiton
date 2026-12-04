@@ -102,9 +102,10 @@ Apply conflict resolution policy across all parsed artifacts to produce one cano
 - Output:
   - Canonical snapshot: `data/sources/{dataset}/{provider}/{snapshot}.json`
   - Official-source diff report: `data/sources/reports/official-{dataset}-source-diff.md` (when applicable)
+  - Drift report (`webhooks` only): `data/sources/reports/languageservices-webhooks-drift.md` (§4.3.1)
 - Network access: **no**
 
-**Supplemental merge pattern**: Some datasets need key sets or entries that are not present in the raw source files parsed in Stage 2 (for example, action metadata keys are not in `workflow-syntax.md`). These are maintained as hand-written `supplemental-*.json` files alongside the canonical snapshot. Stage 3 reads the supplemental file, merges its entries into the parsed model (deduplicating by name, sorting alphabetically), and writes the combined result as the canonical snapshot. This keeps Stage 2 pure (derived only from raw) while allowing the canonical snapshot to include repository-managed additions. Current datasets using this pattern: `runner-labels` (`supplemental-labels.json`), `expected-keys` (`supplemental-keys.json`), `step-schema` (`supplemental-step-schema.json`), `popular-actions` (`supplemental-required-permissions.json`).
+**Supplemental merge pattern**: Some datasets need key sets or entries that are not present in the raw source files parsed in Stage 2 (for example, action metadata keys are not in `workflow-syntax.md`). These are maintained as hand-written `supplemental-*.json` files alongside the canonical snapshot. Stage 3 reads the supplemental file, merges its entries into the parsed model (deduplicating by name, sorting alphabetically), and writes the combined result as the canonical snapshot. This keeps Stage 2 pure (derived only from raw) while allowing the canonical snapshot to include repository-managed additions. Current datasets using this pattern: `runner-labels` (`supplemental-labels.json`), `expected-keys` (`supplemental-keys.json`), `step-schema` (`supplemental-step-schema.json`), `popular-actions` (`supplemental-required-permissions.json`), `webhooks` (`supplemental-activity-types.json`, §4.3.1).
 
 **Curated policy merge pattern (`permissions`)**: GitHub removes a permission scope from the docs table when it retires the underlying feature, but the Actions runner keeps accepting the scope. Dropping it from the known set would report `unknown permission scope` on workflows that still run, so Stage 3 re-adds such scopes to the canonical snapshot and marks them with a `deprecationNote`. Being absent from the docs table and being retired are separate facts, curated separately: the note is applied whether the scope came from the docs table or from the re-add list, so a scope reappearing in the docs does not silently lose it. The generated `PermissionScopes.GetDeprecationNote` drives the `deprecated-permissions` rule while `IsKnownScope` / `GetAllowedValues` keep treating the scope as valid. Unlike the datasets above, both curated lists live in the fetcher rather than in a `data/` JSON file: the deprecation notes are user-facing message text owned by the linter, and the re-add list is kept next to them so a scope's two facts stay in one place.
 
@@ -206,7 +207,7 @@ Cross-walk of maintainer-facing datasets (including satellite **`event-payload-t
 | shells | `shells` | Standard (passthrough merge) | `.../raw/supported-shells.md` | `.../parsed/shells.json` | `shells.json` (copy of parsed) |
 | step-schema | `step-schema` | Standard | `.../raw/github-workflow.schema.json` + `workflow-syntax.md` | `.../parsed/step-schema.json` | `step-schema.json` (parsed + supplemental merge) |
 | bot-actors | — | Hand-authored snapshot | — | — | `bot-actors.json` |
-| webhooks | `webhooks` | Standard | schema JSON + Docs `*.md` | multiple under `parsed/` | `webhook_types.json` |
+| webhooks | `webhooks` | Standard | SchemaStore schema JSON + Docs `*.md` + `actions/languageservices` schema JSON (drift report only) | multiple under `parsed/` | `webhook_types.json` (+ optional `supplemental-activity-types.json`) |
 | event-payload-types | `event-payload-types` | Satellite | `webhooks/github/raw/webhook-events-and-payloads.html` | `webhooks/github/parsed/parsed-event-payload-types.json` | `webhooks/github/event_payload_types.json` |
 | unpinned-tools | — | Hand-authored (sync/verify only) | — | — | `unpinned_tools.json` |
 | reports | — | Reports | — | — | `data/sources/reports/*.md` |
@@ -250,6 +251,18 @@ When official GitHub sources disagree for webhook activity types:
 - SchemaStore metadata is used as fallback for events where Docs values are unavailable/unparseable.
 - Official-source mismatches are recorded in a dedicated official-source diff report.
 - actionlint parity is a separate differential check and never overrides official-source resolution.
+
+**Supplemental activity types.** GitHub can accept an activity type before the events reference lists it. `stacked` on `pull_request` and `pull_request_target` is the first case: the stacked pull requests announcement and the `actions/languageservices` schema have it, the events reference and SchemaStore do not, and Seiton reported a working workflow as an error. `supplemental-activity-types.json` is a hand-written list of such values. Stage 3 adds each value to the event's official list.
+
+- An entry can extend an event with a type list, or an event with no types. An entry for an event that the official sources do not know, or for an event that accepts any type (`repository_dispatch`), stops the merge with an error. The first is a typing mistake. The second has no effect, so the entry is a mistake too.
+- When an official source starts to list a supplemental value, the merge logs a warning that names the value. Remove it from the file then.
+- Each entry carries a `referenceUrl` to the announcement that justifies it.
+
+**languageservices drift report.** The `actions/languageservices` workflow schema (`workflow-v1.0.json`) is the schema behind the GitHub Actions editor extension, and it had `stacked` two months before the announcement. Stage 1 fetches it as the third `webhooks` source, Stage 2 writes its events to `parsed/languageservices-webhook-events.json`, and Stage 3 writes `data/sources/reports/languageservices-webhooks-drift.md`: the differences between the canonical snapshot (after the supplemental merge) and that schema, per event and in both directions.
+
+- The schema is **not** merged into the snapshot. It is not a superset of the official sources: it has activity types for `image_version` while the events reference says the event has none, it does not have `project` `updated`, and it has the `pull_request_comment` event. A person decides each difference and edits the supplemental file.
+- The report has no timestamp. The weekly workflow opens a pull request when this file changes (§9.2), so the file must change only when a difference appears or disappears.
+- Lesson: `pull_request` and `pull_request_target` take their activity types from the SchemaStore fallback, because the Docs table for them is not parseable. A test fixture that cleared the SchemaStore types made both events accept any type, and the supplemental merge then rejected the committed file.
 
 #### 4.3.2 Context Types
 
@@ -416,6 +429,7 @@ Per-dataset commands follow this naming pattern:
 ```
 data/sources/webhooks/github/raw/*
 data/sources/webhooks/github/parsed/*
+data/sources/webhooks/github/supplemental-activity-types.json
 data/sources/webhooks/github/webhook_types.json
 data/sources/webhooks/github/event_payload_types.json
 
@@ -542,10 +556,15 @@ CI `verify` on generated `.g.cs` and `Seiton.Update.Tests` contract tests on com
 
 ```
 schedule + workflow_dispatch
-  → update   # or: fetch --dataset all → sync --dataset all → verify --dataset all
-  → dotnet test (validate)
-  → if changes detected → auto PR
+  → update   # fetch --dataset all → sync --dataset all → verify --dataset all
+  → validate-popular-actions-versions (reported, never fails the job)
+  → if generated code or the languageservices drift report changed → auto PR
+  → dotnet test runs in the pull request's CI
 ```
+
+- The workflow runs `update`. `sync` and `verify` alone read only the committed snapshots, so a job that runs only those two can never see an upstream change. The weekly job ran only those two until 2026-12.
+- "Changes detected" means a diff under `src/Seiton.Core/Generated` or in `data/sources/reports/languageservices-webhooks-drift.md`. Each fetch rewrites `fetchedAtUtc` in the manifest, the timestamp in the official-source diff report, and the fetched webhook payloads HTML page with its hash, so "any diff" is true every week. When a pull request is opened, it commits every changed file, so raw, parsed, snapshot, and manifest stay consistent.
+- A newer major of a popular action is a prompt to edit `targets.json` (§4.3.4), and is not a reason to hold back the other datasets. The result of `validate-popular-actions-versions` goes to the job summary, a warning annotation, and the pull request body. When no pull request is opened that week, only the job summary and the annotation carry it.
 
 ### 9.3 Manual Update
 
