@@ -24,15 +24,7 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
 
     public override void VisitStep(StepRef step)
     {
-        if (Config.Utf8Yaml is null
-            || string.IsNullOrEmpty(Config.FilePath)
-            || !Path.IsPathFullyQualified(Config.FilePath)
-            || !File.Exists(Config.FilePath))
-        {
-            return;
-        }
-
-        if (step.Exec.Kind != StepExecKind.Action)
+        if (Config.Utf8Yaml is null || step.Exec.Kind != StepExecKind.Action)
         {
             return;
         }
@@ -43,7 +35,16 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
             return;
         }
 
+        // The steps that are not local actions do not look at the disk.
         var uses = action.Uses.Value;
+        if (!ActionRefHelpers.IsLocalActionUses(uses)
+            || string.IsNullOrEmpty(Config.FilePath)
+            || !Path.IsPathFullyQualified(Config.FilePath)
+            || !File.Exists(Config.FilePath))
+        {
+            return;
+        }
+
         if (!TryResolveLocalActionYamlPath(uses, out var actionYamlPath, out var actionDisplayPath, out var invalidRef))
         {
             if (invalidRef)

@@ -592,6 +592,71 @@ public sealed partial class RuleInterfaceTests
         }
     }
 
+    // Only local action steps are checked, and only when the workflow file is on disk. In-memory content with a full path
+    // that does not exist is not checked.
+    [Test]
+    public async Task LintEngine_LocalActionInputsRule_ChecksLocalActionStepsOfWorkflowOnDisk()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-local-action-on-disk-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var workflowsDir = Path.Combine(rootDir, ".github", "workflows");
+        var actionsDir = Path.Combine(rootDir, ".github", "actions", "my-action");
+        Directory.CreateDirectory(workflowsDir);
+        Directory.CreateDirectory(actionsDir);
+        var callerPath = Path.Combine(workflowsDir, "caller.yml");
+
+        try
+        {
+            File.WriteAllText(Path.Combine(actionsDir, "action.yml"), NormalizeYaml("""
+            name: My action
+            description: d
+            inputs:
+                known:
+                    required: false
+            runs:
+              using: composite
+              steps:
+                - run: echo hi
+                  shell: bash
+            """), Encoding.UTF8);
+
+            var callerYaml = Encoding.UTF8.GetBytes(NormalizeYaml("""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo hi
+                        - uses: actions/checkout@v4
+                          with:
+                            extra: x
+                        - uses: docker://alpine:3
+                        - uses: ./.github/actions/my-action
+                          with:
+                            extra: x
+                        - uses: ./.github/actions/my-action@v1
+            """));
+            var engine = new LintEngine([new LocalActionInputsRule()]);
+
+            using (var notOnDisk = engine.Check(callerYaml, callerPath))
+            {
+                await Assert.That(notOnDisk.Diagnostics.Any(x => x.RuleId == "local-action-inputs")).IsFalse();
+            }
+
+            File.WriteAllBytes(callerPath, callerYaml);
+            using var onDisk = engine.Check(callerYaml, callerPath);
+
+            await Assert.That(onDisk.Diagnostics.Where(x => x.RuleId == "local-action-inputs").Select(x => x.Message))
+                .IsEquivalentTo(["unknown local action input 'extra'; declared inputs are: known", "local action uses must not contain '@ref'"]);
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir))
+            {
+                Directory.Delete(rootDir, recursive: true);
+            }
+        }
+    }
+
     [Test]
     public async Task LintEngine_LocalActionInputsRule_MissingDescription_Error()
     {
