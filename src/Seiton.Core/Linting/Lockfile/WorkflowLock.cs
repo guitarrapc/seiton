@@ -179,18 +179,18 @@ internal readonly struct WorkflowLock
         var isRootDirectory = rootLength == 0 || (rootLength == 2 && fullPath[1] == ':');
         var repositoryRoot = fullPath[..(isRootDirectory ? rootLength + 1 : rootLength)];
         var typedPath = fullPath[(rootLength + 1)..];
-        if (!ActionsLockfileStore.IsRepositoryRoot(repositoryRoot, fullPath) || !store.IsInWorkflowDirectory(repositoryRoot, typedPath))
+        if (!store.IsRepositoryRoot(repositoryRoot, fullPath) || !store.IsInWorkflowDirectory(repositoryRoot, typedPath))
         {
             return default;
         }
 
-        var result = store.Load(repositoryRoot);
+        var result = store.Load(repositoryRoot, out var workflowFileNames);
         if (result == default)
         {
             return new WorkflowLock(WorkflowLockStatus.NoLockfile);
         }
 
-        var workflowPath = store.GetWorkflowPath(repositoryRoot, typedPath);
+        var workflowPath = ActionsLockfileStore.GetWorkflowPath(repositoryRoot, typedPath, workflowFileNames);
         if (result.Lockfile is null)
         {
             return new WorkflowLock(workflowPath, result);

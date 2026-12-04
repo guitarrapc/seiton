@@ -557,14 +557,17 @@ internal static class ActionRefHelpers
     }
 
     internal static bool TryGetRepositoryRoot(string filePath, out string repositoryRoot)
+        => TryGetRepositoryRoot(filePath, cache: null, out repositoryRoot);
+
+    /// <param name="cache">Keeps what the disk said about each directory. Without it, each call asks the disk.</param>
+    internal static bool TryGetRepositoryRoot(string filePath, RepositoryRootCache? cache, out string repositoryRoot)
     {
         if (Path.IsPathFullyQualified(filePath))
         {
             var directory = Path.GetDirectoryName(Path.GetFullPath(filePath));
             while (!string.IsNullOrEmpty(directory))
             {
-                var gitEntry = Path.Combine(directory, ".git");
-                if (Directory.Exists(gitEntry) || File.Exists(gitEntry))
+                if (cache?.HasGitEntry(directory) ?? HasGitEntry(directory))
                 {
                     repositoryRoot = NormalizePath(directory);
                     return true;
@@ -575,6 +578,13 @@ internal static class ActionRefHelpers
         }
 
         return TryGetGithubDirectoryRoot(filePath, out repositoryRoot);
+    }
+
+    /// <summary>Whether <paramref name="directory"/> has a <c>.git</c> directory or file on disk.</summary>
+    internal static bool HasGitEntry(string directory)
+    {
+        var gitEntry = Path.Combine(directory, ".git");
+        return Directory.Exists(gitEntry) || File.Exists(gitEntry);
     }
 
     internal static bool TryGetGithubDirectoryRoot(string filePath, out string repositoryRoot)

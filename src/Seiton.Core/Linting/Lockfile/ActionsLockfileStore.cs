@@ -6,17 +6,21 @@ namespace Seiton.Core.Linting.Lockfile;
 /// </summary>
 internal sealed class ActionsLockfileStore
 {
+    private readonly RepositoryRootCache _repositoryRoots;
     private readonly Dictionary<string, LockfileEntry> _lockfiles = new(ActionRefHelpers.FileSystemPathComparer);
     private readonly Dictionary<string, DirectoryEntry> _workflowDirectories = new(ActionRefHelpers.FileSystemPathComparer);
     private readonly Dictionary<string, bool> _hasExactWorkflowDirectory = new(ActionRefHelpers.FileSystemPathComparer);
 
-    /// <summary>Whether <paramref name="directory"/>, which contains the <c>.github</c> directory of the file, is the repository root.</summary>
-    internal static bool IsRepositoryRoot(string directory, string filePath)
+    internal ActionsLockfileStore(RepositoryRootCache repositoryRoots)
     {
-        var gitEntry = Path.Combine(directory, ".git");
-        return Directory.Exists(gitEntry)
-            || File.Exists(gitEntry)
-            || (ActionRefHelpers.TryGetRepositoryRoot(filePath, out var root)
+        _repositoryRoots = repositoryRoots;
+    }
+
+    /// <summary>Whether <paramref name="directory"/>, which contains the <c>.github</c> directory of the file, is the repository root.</summary>
+    internal bool IsRepositoryRoot(string directory, string filePath)
+    {
+        return _repositoryRoots.HasGitEntry(directory)
+            || (ActionRefHelpers.TryGetRepositoryRoot(filePath, _repositoryRoots, out var root)
                 && ActionRefHelpers.FileSystemPathComparer.Equals(root, directory));
     }
 
@@ -43,28 +47,46 @@ internal sealed class ActionsLockfileStore
     }
 
     /// <summary>Gets the repository-relative path of a file in <c>.github/workflows</c> with the name on disk.</summary>
-    internal string GetWorkflowPath(string repositoryRoot, string typedPath)
+    /// <param name="workflowFileNames">The names that <see cref="Load(string, out string[])"/> listed for this file.</param>
+    internal static string GetWorkflowPath(string repositoryRoot, string typedPath, string[]? workflowFileNames)
     {
         var typedName = typedPath[ActionsLockfile.WorkflowDirectory.Length..];
         var name = typedName;
-        if (GetWorkflowDirectory(repositoryRoot) is { } directory
-            && File.Exists(Path.Combine(repositoryRoot, typedPath))
-            && !Array.Exists(directory.FileNames, fileName => fileName == typedName))
+
+        // A name that is on the list as typed needs no look at the disk.
+        if (workflowFileNames is not null
+            && Array.IndexOf(workflowFileNames, typedName) < 0
+            && File.Exists(Path.Combine(repositoryRoot, typedPath)))
         {
-            name = Array.Find(directory.FileNames, fileName => fileName.Equals(typedName, StringComparison.OrdinalIgnoreCase)) ?? typedName;
+            name = Array.Find(workflowFileNames, fileName => fileName.Equals(typedName, StringComparison.OrdinalIgnoreCase)) ?? typedName;
         }
 
         return ActionsLockfile.WorkflowDirectory + name;
     }
 
     /// <summary>Loads the lockfile of a repository. The result is default when it has none.</summary>
-    internal ActionsLockfileParseResult Load(string repositoryRoot)
+    internal ActionsLockfileParseResult Load(string repositoryRoot) => Load(repositoryRoot, out _);
+
+    /// <summary>Loads the lockfile of a repository. The result is default when it has none.</summary>
+    /// <param name="workflowFileNames">
+    /// The names of the files in <c>.github/workflows</c> when the result is not default, or null when they cannot be listed.
+    /// </param>
+    internal ActionsLockfileParseResult Load(string repositoryRoot, out string[]? workflowFileNames)
     {
+        workflowFileNames = null;
         var file = new FileInfo(Path.Combine(repositoryRoot, ActionsLockfile.RelativePath));
-        if (!file.Exists || GetWorkflowDirectory(repositoryRoot) is { HasLockfile: false })
+        if (!file.Exists)
         {
             return default;
         }
+
+        var directory = GetWorkflowDirectory(repositoryRoot);
+        if (directory is { HasLockfile: false })
+        {
+            return default;
+        }
+
+        workflowFileNames = directory?.FileNames;
 
         if (_lockfiles.TryGetValue(repositoryRoot, out var entry)
             && entry.Length == file.Length
