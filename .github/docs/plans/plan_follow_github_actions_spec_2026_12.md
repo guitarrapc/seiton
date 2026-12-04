@@ -337,8 +337,28 @@ Each row is one pull request. Every step is independent of the others except whe
 **Baseline on `da46698`** (`main`, 2026-12-05, recorded before F8):
 
 - `dotnet test`: `Seiton.Core.Tests` 3074 passed and 1 skipped, `Seiton.Tests` 462 passed, `Seiton.Update.Tests` 236 passed. `Seiton.Playground.Tests` was not run.
-- `CoreLintBenchmark` allocated, fix off / fix on: Small 3.74 / 5.13 KB, Medium 10.81 / 23.05 KB, Large 34.02 / 83.55 KB. These equal the committed report. The mean is not a baseline, because a test run overlapped the measurement.
-- `CoreParsingBenchmark` was not run. F8 does not change the parser.
+- Benchmarks: see the table below.
+
+**Benchmark baseline on `ea400f48`** (`main` with F8, 2026-12-05). Both commits were measured back to back with the default BenchmarkDotNet job (`CI=1`) and no other load: `da46698` (before F8) in a second worktree, then `ea400f48`. Compare later steps with the `ea400f48` columns.
+
+| Benchmark | Case | Allocated (both commits) | Mean `da46698` | Mean `ea400f48` |
+|---|---|---:|---:|---:|
+| `LintEngine.Check` | Small, fix off | 3.74 KB | 48.47 μs | 52.23 μs † |
+| `LintEngine.Check` | Small, fix on | 5.13 KB | 51.36 μs | 47.25 μs |
+| `LintEngine.Check` | Medium, fix off | 10.81 KB | 457.10 μs † | 555.74 μs † |
+| `LintEngine.Check` | Medium, fix on | 23.05 KB | 417.26 μs † | 472.41 μs † |
+| `LintEngine.Check` | Large, fix off | 34.02 KB | 1,737.63 μs | 1,715.03 μs |
+| `LintEngine.Check` | Large, fix on | 83.55 KB | 1,869.59 μs | 1,690.40 μs |
+| `WorkflowParser.Parse` | Small | 248 B | 29.03 μs | 30.58 μs † |
+| `WorkflowParser.Parse` | Medium | 848 B | 242.01 μs † | 231.10 μs † |
+| `WorkflowParser.Parse` | Large | 2608 B | 1,051.20 μs | 1,176.05 μs † |
+| `ExpressionExtractor.ExtractParseAndValidate` | Small | 2992 B | 3.92 μs | 5.51 μs † |
+| `ExpressionExtractor.ExtractParseAndValidate` | Medium | 31376 B | 45.52 μs | 43.94 μs |
+| `ExpressionExtractor.ExtractParseAndValidate` | Large | 146472 B | 251.24 μs † | 222.25 μs |
+
+† The standard deviation of that run is more than 5% of the mean, so the value is not a reliable mean baseline. `LintEngine.Check` Medium had about 20% in both runs. Measure the base commit again, back to back, before a mean in such a row is compared.
+
+Allocated bytes are equal in both commits in all 12 cases. In the four rows where both runs are stable, the mean with F8 is 1.3% to 9.6% lower, so F8 shows no regression.
 
 **Per step.** Follow `.claude/skills/test-first-development/SKILL.md`: failing test, implementation, full `dotnet test`, `verify --dataset all` when data changed.
 
