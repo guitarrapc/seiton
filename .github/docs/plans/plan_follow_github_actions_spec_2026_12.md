@@ -6,7 +6,7 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-F1 (offline rules) is merged in #233. F8 is implemented on branch `follow-spec/f8-popular-actions`. The other findings are not started.
+F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are implemented on branch `follow-spec/f5-f7-stacked-weekly`. The other findings are not started.
 
 | Item | Value |
 |---|---|
@@ -14,7 +14,7 @@ F1 (offline rules) is merged in #233. F8 is implemented on branch `follow-spec/f
 | Base commit | `24f5984` (`main`) |
 | Latest release | 1.8.0 |
 | Findings | 15 (6 high, 6 medium, 3 low). F15 was added on 2026-12-03 (§1). |
-| Decisions open | 10 (§5). D2, D5, and D11 need the owner's decision before their step starts. D1 is decided. |
+| Decisions open | 9 (§5). D2 and D11 need the owner's decision before their step starts. D1 and D5 are decided. |
 
 ## 1. How the gaps were found
 
@@ -164,6 +164,16 @@ Not included: `pull_request`, `pull_request_review`, `pull_request_review_commen
 
 **Why not merge the languageservices schema directly.** It is not a clean superset. It also has `image_version` types (`created`, `ready`, `deleted`) while the events reference says activity types do not apply, and it carries the `drives` permission, which is hidden until general availability. A report shows such differences without accepting them.
 
+**Implemented** (2026-12-05, `Seiton_Update_spec.md` §4.3.1). What differs from the plan above:
+
+- The languageservices schema became the third `webhooks` source URL in `manifest.json`, with its own raw and parsed files. The drift report needs the schema in the repository, and the manifest is where every fetched URL is guarded.
+- The supplemental merge fails for an event that the official sources do not know and for an event that accepts any type. It extends an event that has no types today.
+- The first drift report has three differences, all known: `image_version` types only in languageservices, `project` `updated` only in the snapshot, and the `pull_request_comment` event only in languageservices. `on.image_version.types: [created]` is therefore still an error in Seiton. That is a separate decision and is not part of F5.
+- `pull_request` and `pull_request_target` take their types from the SchemaStore fallback, because the Docs table for them is not parseable.
+- The refetch also picked up one markup change in the events reference (a `{% raw %}` wrapper). No event or activity type changed.
+- Tests: `Seiton.Core.Tests` 3081 passed and 1 skipped, `Seiton.Tests` 462, `Seiton.Update.Tests` 263.
+- Benchmarks: allocated bytes equal the §6 baseline in all 12 cases (`ShortRun`). A first run that shared the machine with other commands showed about 140 B more in three `LintEngine.Check` cases. The base commit in a second worktree and a rerun of the branch with no other load both gave the baseline values, so that difference was measurement noise.
+
 ### 3.6 F6: `xcode-27` OS family
 
 **Upstream.** `xcode-27` and `xcode-27-xlarge` run macOS 27 on arm64.
@@ -179,6 +189,13 @@ Not included: `pull_request`, `pull_request_review`, `pull_request_review_commen
 **Change.** Run `update` in place of `sync` and `verify`, and run `validate-popular-actions-versions` as a step whose result is written to the pull request body and does not block it.
 
 **Change detection must change with it.** A rerun of `update` with no upstream change still modified five files: `manifest.json` (timestamps), the webhook diff report (timestamp), the webhook HTML page, and the hash of that page in two JSON files. `git diff --quiet` would open a pull request every week. Decide "has changes" from `src/Seiton.Core/Generated` and the drift report of §3.5.
+
+**Implemented** (2026-12-05, `Seiton_Update_spec.md` §9.2). What differs from the plan above:
+
+- The result of `validate-popular-actions-versions` also goes to the job summary and a warning annotation. In a week with no pull request, those two are the only places that show it.
+- The step passes `github.token` as `GITHUB_TOKEN`. The validator calls the GitHub tags API once per target, and the limit without a token is 60 calls per hour for each runner address.
+- Checked locally: a full `update` with no upstream change left `src/Seiton.Core/Generated` and the drift report unchanged, and modified the same five files as above. The step scripts ran under `bash -e -o pipefail` for the up-to-date case and for a simulated stale target (exit code 4). Seiton reports 0 issues for the workflow file.
+- Not checked: a run on GitHub. The app token, the push, and `gh pr create --body-file` run only there. Start the workflow once with `workflow_dispatch` after the merge.
 
 ### 3.8 F8: Popular actions catalog
 
@@ -319,7 +336,7 @@ Each row is one pull request. Every step is independent of the others except whe
 | D2 | Severity for node20 actions? | Warning. GitHub runs them on Node 24, so an error would overstate it and would newly fail every workflow on `checkout@v4`. Keep node12 and node16 as errors with a corrected message. | Yes |
 | D3 | Severity for a local action with `runs.using: node20`? | Warning, the same as D2. | With D2 |
 | D4 | Follow the docs in full for low-trust triggers, or only events an outsider can trigger? | In full. The 2026-06-26 announcement limits it to events that outsiders can trigger, but the current reference does not. A save on any of these events is refused, so the step warning is correct for all of them. | No |
-| D5 | How to accept `stacked`: curated supplemental entry plus drift report, or merge the languageservices schema? | Curated entry plus drift report (§3.5). This replaces the audit's first proposal to add the schema as a third merged source. | Yes |
+| D5 | How to accept `stacked`: curated supplemental entry plus drift report, or merge the languageservices schema? | Curated entry plus drift report (§3.5). This replaces the audit's first proposal to add the schema as a third merged source. | **Decided 2026-12-05: curated entry plus drift report** |
 | D6 | Does the deprecated-label record carry dates? | Carry the replacement and URL for the message. Keep dates as data for maintainers, not for logic. | No |
 | D7 | Should a stale popular-actions major fail the weekly job? | No. Report it in the pull request body. | No |
 | D8 | Byte threshold for the file size check? | 512,000 (§3.13). | No |
@@ -374,7 +391,7 @@ Allocated bytes are equal in both commits in all 12 cases. In the four rows wher
 | F2 | `Seiton_Linter_spec.md` §4.4 and the severity table; `Seiton_Update_spec.md` §4.3.4, §4.3.5; `docs/rules.md` |
 | F3 | `Seiton_Linter_spec.md` §4.4, §5.8.2; `Seiton_Update_spec.md` §3.1.3; `docs/rules.md`; `docs/configuration.md` |
 | F4 | `Seiton_Linter_spec.md` §4.4, §5.8.4; `Seiton_Configuration_spec.md`; `docs/rules.md`; `docs/configuration.md` |
-| F5, F7 | `Seiton_Update_spec.md` §3.1.3, §4.3.1 |
+| F5, F7 | `Seiton_Update_spec.md` §3.1.3, §4.0, §4.3.1, §6, §9.2 |
 | F10 | `Seiton_Linter_spec.md` §4.4; `docs/rules.md` |
 | F12, F13 | `Seiton_Parser_spec.md` §3.12 |
 | F6, F8, F9, F11, F14 | The files named in §3 |

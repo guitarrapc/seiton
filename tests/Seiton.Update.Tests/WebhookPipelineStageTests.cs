@@ -410,6 +410,312 @@ public sealed class WebhookPipelineStageTests
         }
     }
 
+    // Stage 2: actions/languageservices schema (drift report source)
+
+    [Test]
+    public async Task ParseLocalSourceFiles_LanguageServicesSnapshot_MatchesCommittedParsedFile()
+    {
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithRaw(repoRoot);
+
+        try
+        {
+            var fetcher = new GitHubWebhookFetcher();
+            fetcher.ParseLocalSourceFiles(tempRepo);
+
+            var actual = File.ReadAllText(
+                Path.Combine(tempRepo, "data", "sources", "webhooks", "github", "parsed", "languageservices-webhook-events.json"))
+                .Replace("\r\n", "\n");
+            var expected = File.ReadAllText(
+                Path.Combine(repoRoot, "data", "sources", "webhooks", "github", "parsed", "languageservices-webhook-events.json"))
+                .Replace("\r\n", "\n");
+
+            await Assert.That(actual).IsEqualTo(expected);
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
+    // Stage 3: supplemental activity types
+
+    [Test]
+    [Arguments("pull_request")]
+    [Arguments("pull_request_target")]
+    public async Task MergeParsedSources_CommittedSupplemental_AddsStackedToPullRequestEvents(string eventName)
+    {
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithParsed(repoRoot);
+
+        try
+        {
+            new GitHubWebhookFetcher().MergeParsedSources(tempRepo);
+
+            var types = ReadSnapshotTypes(tempRepo, eventName);
+            await Assert.That(types).Contains("stacked");
+            await Assert.That(types).IsEquivalentTo(types.OrderBy(static x => x, StringComparer.Ordinal).ToArray());
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task MergeParsedSources_SupplementalTypes_AreMergedSortedAndDeduplicated()
+    {
+        // Docs give check_suite = [completed]. "completed" is listed again and must not be duplicated.
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithParsed(repoRoot);
+
+        try
+        {
+            WriteSupplemental(tempRepo, """
+            { "schemaVersion": 1, "events": [ { "name": "check_suite", "activityTypes": ["zzz_fake", "completed", "aaa_fake"] } ] }
+            """);
+
+            new GitHubWebhookFetcher().MergeParsedSources(tempRepo);
+
+            await Assert.That(string.Join(',', ReadSnapshotTypes(tempRepo, "check_suite"))).IsEqualTo("aaa_fake,completed,zzz_fake");
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task MergeParsedSources_SupplementalForEventWithoutTypes_AddsTypes()
+    {
+        // push has no activity types today. GitHub can add types to such an event later.
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithParsed(repoRoot);
+
+        try
+        {
+            WriteSupplemental(tempRepo, """
+            { "schemaVersion": 1, "events": [ { "name": "push", "activityTypes": ["fake"] } ] }
+            """);
+
+            new GitHubWebhookFetcher().MergeParsedSources(tempRepo);
+
+            await Assert.That(string.Join(',', ReadSnapshotTypes(tempRepo, "push"))).IsEqualTo("fake");
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task MergeParsedSources_WithoutSupplementalFile_KeepsOfficialTypes()
+    {
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithParsed(repoRoot);
+
+        try
+        {
+            File.Delete(SupplementalPath(tempRepo));
+
+            new GitHubWebhookFetcher().MergeParsedSources(tempRepo);
+
+            await Assert.That(string.Join(',', ReadSnapshotTypes(tempRepo, "check_suite"))).IsEqualTo("completed");
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
+    [Test]
+    [Arguments("not_an_event")]        // unknown event: a typo must not be dropped silently
+    [Arguments("repository_dispatch")] // unconstrained types: every value is already accepted, so the entry is a mistake
+    public async Task MergeParsedSources_SupplementalForUnknownOrUnconstrainedEvent_Throws(string eventName)
+    {
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithParsed(repoRoot);
+
+        try
+        {
+            WriteSupplemental(tempRepo, $$"""
+            { "schemaVersion": 1, "events": [ { "name": "{{eventName}}", "activityTypes": ["fake"] } ] }
+            """);
+
+            await Assert.That(() => new GitHubWebhookFetcher().MergeParsedSources(tempRepo))
+                .Throws<InvalidDataException>();
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
+    // Stage 3: actions/languageservices drift report
+
+    [Test]
+    public async Task MergeParsedSources_DriftReport_ListsDifferencesInBothDirections()
+    {
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithParsed(repoRoot);
+
+        try
+        {
+            // check_suite is [completed] in the snapshot. watch is [started] in the snapshot.
+            WriteParsedLanguageServices(tempRepo, """
+            {
+              "schemaVersion": 1,
+              "source": "test",
+              "events": [
+                { "name": "check_suite", "activityTypes": ["completed", "fake_new_type"] },
+                { "name": "fake_languageservices_only_event", "activityTypes": [] },
+                { "name": "repository_dispatch", "activityTypes": ["fake_constrained"] },
+                { "name": "watch", "activityTypes": [] }
+              ]
+            }
+            """);
+
+            new GitHubWebhookFetcher().MergeParsedSources(tempRepo);
+
+            var report = File.ReadAllText(DriftReportPath(tempRepo)).Replace("\r\n", "\n");
+            await Assert.That(report).Contains("- check_suite\n  - only in languageservices: [fake_new_type]\n");
+            await Assert.That(report).Contains("- watch\n  - only in snapshot: [started]\n");
+            await Assert.That(report).Contains("- repository_dispatch\n  - snapshot: null\n  - languageservices: [fake_constrained]\n");
+            await Assert.That(report).Contains("## Events Only in languageservices\n- fake_languageservices_only_event\n");
+            await Assert.That(report).Contains("## Events Only in Snapshot\n");
+            await Assert.That(report).Contains("- push\n");
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task MergeParsedSources_DriftReport_OmitsEventsThatAgree()
+    {
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithParsed(repoRoot);
+
+        try
+        {
+            WriteParsedLanguageServices(tempRepo, """
+            {
+              "schemaVersion": 1,
+              "source": "test",
+              "events": [
+                { "name": "check_suite", "activityTypes": ["completed"] },
+                { "name": "repository_dispatch", "activityTypes": null }
+              ]
+            }
+            """);
+
+            new GitHubWebhookFetcher().MergeParsedSources(tempRepo);
+
+            var report = File.ReadAllText(DriftReportPath(tempRepo)).Replace("\r\n", "\n");
+            await Assert.That(report).Contains("## Activity Type Differences\n- none\n");
+            await Assert.That(report).Contains("## Events Only in languageservices\n- none\n");
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task MergeParsedSources_DriftReport_HasNoTimestampAndIsIdempotent()
+    {
+        // The weekly workflow opens a pull request when this file changes, so it must not change on its own.
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithParsed(repoRoot);
+
+        try
+        {
+            var fetcher = new GitHubWebhookFetcher();
+            fetcher.MergeParsedSources(tempRepo);
+            var first = File.ReadAllText(DriftReportPath(tempRepo));
+
+            fetcher.MergeParsedSources(tempRepo);
+            var second = File.ReadAllText(DriftReportPath(tempRepo));
+
+            await Assert.That(second).IsEqualTo(first);
+            await Assert.That(first).DoesNotContain("generated-at");
+            await Assert.That(first).DoesNotContain(DateTime.UtcNow.Year.ToString(System.Globalization.CultureInfo.InvariantCulture) + "-");
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task MergeParsedSources_DriftReport_MatchesCommittedReport()
+    {
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithParsed(repoRoot);
+
+        try
+        {
+            new GitHubWebhookFetcher().MergeParsedSources(tempRepo);
+
+            var actual = File.ReadAllText(DriftReportPath(tempRepo)).Replace("\r\n", "\n");
+            var expected = File.ReadAllText(DriftReportPath(repoRoot)).Replace("\r\n", "\n");
+
+            await Assert.That(actual).IsEqualTo(expected);
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task MergeParsedSources_MissingParsedLanguageServicesFile_Throws()
+    {
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithParsed(repoRoot);
+
+        try
+        {
+            File.Delete(Path.Combine(tempRepo, "data", "sources", "webhooks", "github", "parsed", "languageservices-webhook-events.json"));
+
+            await Assert.That(() => new GitHubWebhookFetcher().MergeParsedSources(tempRepo))
+                .Throws<FileNotFoundException>();
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
+    private static string SupplementalPath(string root)
+        => Path.Combine(root, "data", "sources", "webhooks", "github", "supplemental-activity-types.json");
+
+    private static string DriftReportPath(string root)
+        => Path.Combine(root, "data", "sources", "reports", "languageservices-webhooks-drift.md");
+
+    private static void WriteSupplemental(string tempRepo, string json)
+        => File.WriteAllText(SupplementalPath(tempRepo), json);
+
+    private static void WriteParsedLanguageServices(string tempRepo, string json)
+        => File.WriteAllText(
+            Path.Combine(tempRepo, "data", "sources", "webhooks", "github", "parsed", "languageservices-webhook-events.json"),
+            json);
+
+    private static string[] ReadSnapshotTypes(string tempRepo, string eventName)
+    {
+        var snapshotPath = Path.Combine(tempRepo, "data", "sources", "webhooks", "github", "webhook_types.json");
+        using var doc = JsonDocument.Parse(File.ReadAllText(snapshotPath));
+        return doc.RootElement
+            .GetProperty("events")
+            .EnumerateArray()
+            .First(e => e.GetProperty("name").GetString() == eventName)
+            .GetProperty("activityTypes")
+            .EnumerateArray()
+            .Select(static t => t.GetString()!)
+            .ToArray();
+    }
+
     private static string CreateTempRepoWithRaw(string repoRoot)
     {
         var tempRepo = Path.Combine(Path.GetTempPath(), "seiton-update-tests-" + Guid.NewGuid().ToString("N"));
@@ -454,6 +760,8 @@ public sealed class WebhookPipelineStageTests
         // Also need the reports dir for the diff report output
         Directory.CreateDirectory(Path.Combine(tempRepo, "data", "sources", "reports"));
 
+        File.Copy(SupplementalPath(repoRoot), SupplementalPath(tempRepo));
+
         return tempRepo;
     }
 
@@ -484,7 +792,7 @@ public sealed class WebhookPipelineStageTests
         using var doc = JsonDocument.Parse(File.ReadAllText(parsedSchemaPath));
 
         var events = doc.RootElement.GetProperty("events").EnumerateArray()
-            .Select(e => new { name = e.GetProperty("name").GetString()!, activityTypes = (object?)null })
+            .Select(e => new { name = e.GetProperty("name").GetString()!, activityTypes = (object?)e.GetProperty("activityTypes") })
             .Append(new { name = eventName, activityTypes = (object?)null })
             .OrderBy(e => e.name, StringComparer.Ordinal)
             .ToArray();
