@@ -16,12 +16,16 @@ internal sealed class LocalReusableWorkflowOutputResolver
     private readonly Dictionary<string, string[]?> _cache = new(ActionRefHelpers.FileSystemPathComparer);
 
     public LocalReusableWorkflowOutputResolver(string workflowFilePath)
+        : this(workflowFilePath, ActionRefHelpers.TryGetRepositoryRoot(ActionRefHelpers.NormalizePath(workflowFilePath), out var repositoryRoot) ? repositoryRoot : null)
+    {
+    }
+
+    /// <param name="repositoryRoot">The repository root of the workflow, or null when it has none.</param>
+    public LocalReusableWorkflowOutputResolver(string workflowFilePath, string? repositoryRoot)
     {
         _workflowDirectory = ActionRefHelpers.NormalizePath(Path.GetDirectoryName(workflowFilePath) ?? string.Empty);
         var normalizedWorkflowPath = ActionRefHelpers.NormalizePath(workflowFilePath);
-        _repositoryRoot = ActionRefHelpers.TryGetRepositoryRoot(normalizedWorkflowPath, out var repositoryRoot)
-            ? repositoryRoot
-            : null;
+        _repositoryRoot = repositoryRoot;
         _githubDirectoryRoot = ActionRefHelpers.TryGetGithubDirectoryRoot(normalizedWorkflowPath, out var githubDirectoryRoot)
             ? githubDirectoryRoot
             : null;

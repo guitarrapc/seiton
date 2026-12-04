@@ -82,9 +82,10 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
 
         if (!string.IsNullOrEmpty(Config.FilePath) && Path.IsPathFullyQualified(Config.FilePath))
         {
-            _localActionOutputResolver = new LocalActionOutputResolver(Config.FilePath);
+            var repositoryRoot = Config.GetRepositoryRoot();
+            _localActionOutputResolver = new LocalActionOutputResolver(Config.FilePath, repositoryRoot);
             _localActionOutputResolverFunc = mem => _localActionOutputResolver.ResolveOutputNames(mem.Span);
-            _localReusableOutputResolver = new LocalReusableWorkflowOutputResolver(Config.FilePath);
+            _localReusableOutputResolver = new LocalReusableWorkflowOutputResolver(Config.FilePath, repositoryRoot);
             _localReusableOutputResolverFunc = mem => _localReusableOutputResolver.ResolveOutputNames(mem.Span);
         }
         else
@@ -136,7 +137,7 @@ public sealed class ExprUndefinedVarRule() : RuleBase(RuleId.ExprUndefinedVar)
 
         if (!string.IsNullOrEmpty(Config.FilePath) && Path.IsPathFullyQualified(Config.FilePath))
         {
-            _localActionOutputResolver = new LocalActionOutputResolver(Config.FilePath);
+            _localActionOutputResolver = new LocalActionOutputResolver(Config.FilePath, Config.GetRepositoryRoot());
             _localActionOutputResolverFunc = mem => _localActionOutputResolver.ResolveOutputNames(mem.Span);
         }
         else

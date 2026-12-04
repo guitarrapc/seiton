@@ -47,6 +47,7 @@ public sealed class LintConfig
     private int[]? _noExpandHereDocBounds;
     private string? _repositoryRoot;
     private bool _repositoryRootResolved;
+    private RepositoryRootCache? _repositoryRootCache;
     private ActionsLockfileStore? _lockfileStore;
     private WorkflowLock _workflowLock;
     private bool _workflowLockResolved;
@@ -232,13 +233,16 @@ public sealed class LintConfig
         {
             _repositoryRootResolved = true;
             _repositoryRoot = !string.IsNullOrEmpty(FilePath)
-                && ActionRefHelpers.TryGetRepositoryRoot(FilePath, out var repositoryRoot)
+                && ActionRefHelpers.TryGetRepositoryRoot(FilePath, RepositoryRoots, out var repositoryRoot)
                     ? repositoryRoot
                     : null;
         }
 
         return _repositoryRoot;
     }
+
+    /// <summary>What the disk said about the directories of the files that this engine linted.</summary>
+    private RepositoryRootCache RepositoryRoots => _repositoryRootCache ??= new RepositoryRootCache();
 
     /// <summary>
     /// Gets what the workflow dependency lockfile says about the linted file.
@@ -256,7 +260,7 @@ public sealed class LintConfig
                 && Path.IsPathFullyQualified(FilePath)
                 && string.IsNullOrEmpty(Network.GitHub.GhesApiUrl))
             {
-                _lockfileStore ??= new ActionsLockfileStore();
+                _lockfileStore ??= new ActionsLockfileStore(RepositoryRoots);
                 if (isWorkflow)
                 {
                     _workflowLock = WorkflowLock.ResolveWorkflow(FilePath, _lockfileStore);

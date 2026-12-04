@@ -1058,6 +1058,75 @@ public sealed partial class RuleInterfaceTests
     }
 
     [Test]
+    public async Task UnpinnedUsesRule_Lockfile_EngineSeesNewWorkflowFile()
+    {
+        using var repository = new LockfileRepository();
+        repository.WriteLockfileText($"""
+            version: 'v0.0.3'
+            workflows:
+                '.github/workflows/ci.yml':
+                    - 'actions/checkout@v7.0.1'
+                '.github/workflows/new.yml':
+                    - 'actions/checkout@v7.0.1'
+            dependencies:
+                'actions/checkout@v7.0.1':
+                    ref: 'v7.0.1'
+                    commit: 'sha1-{LockedCommit}'
+                    owner_id: 44036562
+                    repo_id: 197814629
+
+            """.Replace("\r\n", "\n"));
+        var engine = new LintEngine([new UnpinnedUsesRule()]);
+        var yaml = Encoding.UTF8.GetBytes(StepWorkflow("actions/checkout@v7.0.1"));
+        var directory = Path.GetDirectoryName(repository.WriteFile(".github/workflows/ci.yml", ""))!;
+        Directory.SetLastWriteTimeUtc(directory, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        await Assert.That(repository.LintStep("ci.yml", "actions/checkout@v7.0.1", engine: engine).Length).IsEqualTo(0);
+
+        // The path names no file, so it is the path as written, which the lockfile does not list.
+        using (var beforeFile = engine.Check(yaml, repository.GetPath(".github/workflows/New.yml")))
+        {
+            await Assert.That(beforeFile.DiagnosticCount).IsEqualTo(1);
+        }
+
+        // A file creation soon after the listing can leave the time of the directory as it was.
+        repository.WriteFile(".github/workflows/new.yml", "");
+        Directory.SetLastWriteTimeUtc(directory, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc));
+        await Assert.That(repository.LintStep("new.yml", "actions/checkout@v7.0.1", engine: engine).Length).IsEqualTo(0);
+
+        // On a file system that ignores case, the other spelling opens new.yml, so the lockfile entry of new.yml applies.
+        using var otherSpelling = engine.Check(yaml, repository.GetPath(".github/workflows/New.yml"));
+        await Assert.That(otherSpelling.DiagnosticCount).IsEqualTo(repository.DistinguishesCase ? 1 : 0);
+    }
+
+    [Test]
+    public async Task UnpinnedUsesRule_Lockfile_EngineSeesRenamedDirectory()
+    {
+        using var repository = new LockfileRepository();
+        repository.WriteLockfile("ci.yml", ["actions/checkout@v7.0.1"]);
+        var engine = new LintEngine([new UnpinnedUsesRule()]);
+        await Assert.That(repository.LintStep("ci.yml", "actions/checkout@v7.0.1", engine: engine).Length).IsEqualTo(0);
+
+        // The workflow directory moves away with its lockfile, and a new one without a lockfile takes its place.
+        Directory.Move(repository.GetPath(".github/workflows"), repository.GetPath(".github/old"));
+        var withoutLockfile = repository.LintStep("ci.yml", "actions/checkout@v7.0.1", engine: engine).Single();
+        await Assert.That(withoutLockfile.Message).DoesNotContain("actions.lock");
+        await Assert.That(PinDiagnosticMetadata.TryGetLockfileWorkflow(withoutLockfile, out var workflow)).IsTrue();
+        await Assert.That(workflow).IsEqualTo("");
+
+        // The lockfile of the moved directory applies at its new path in another repository.
+        using var moved = new LockfileRepository();
+        Directory.Delete(moved.GetPath("."), recursive: true);
+        Directory.Move(repository.GetPath("."), moved.GetPath("."));
+        Directory.Delete(moved.GetPath(".github/workflows"), recursive: true);
+        Directory.Move(moved.GetPath(".github/old"), moved.GetPath(".github/workflows"));
+        await Assert.That(moved.LintStep("ci.yml", "actions/checkout@v7.0.1", engine: engine).Length).IsEqualTo(0);
+
+        // A new repository at the old path has no lockfile.
+        Directory.CreateDirectory(repository.GetPath(".git"));
+        await Assert.That(repository.LintStep("ci.yml", "actions/checkout@v7.0.1", engine: engine).Single().Message).DoesNotContain("actions.lock");
+    }
+
+    [Test]
     public async Task UnpinnedUsesRule_Lockfile_EngineKeepsRepositoriesApart()
     {
         using var locked = new LockfileRepository();
