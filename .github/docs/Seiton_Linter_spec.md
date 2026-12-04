@@ -291,8 +291,8 @@ A step is **covered** when all of these hold:
 
 - The file is directly in `.github/workflows/` of its repository, and the lockfile is at `.github/workflows/actions.lock` of the same repository. Repository root discovery is that of §4.5.2.
 - The lockfile lists the workflow under its repository-relative path (case-sensitive). Such a workflow is **onboarded**. The path has the names on disk, also when the file was given in another case on a file system that ignores case.
-- The workflow's entry lists `owner/repo@ref` for the step, and `dependencies` has an entry for that key. The lookup uses the decoded YAML value. For example, `github/codeql-action/init@v4` is looked up as `github/codeql-action@v4`. Owner and repository ignore ASCII case. The ref is case-sensitive.
-- The decoded value is exactly `owner/repo[/path]@ref`. A second `@`, `${`, surrounding white space, an empty, `.`, or `..` segment, a segment with a character outside ASCII letters, digits, `.`, `_`, and `-`, and the path of a workflow file are never covered. Without this condition, some of these values would match the entry of another action, because the lookup ignores the path.
+- The workflow's entry lists `owner/repo@ref` for the step, and `dependencies` has an entry for that key. The lookup uses the value as written. For example, `github/codeql-action/init@v4` is looked up as `github/codeql-action@v4`. Owner and repository ignore ASCII case. The ref is case-sensitive.
+- The value is exactly `owner/repo[/path]@ref`. A second `@`, `${`, surrounding white space, an empty, `.`, or `..` segment, a segment with a character outside ASCII letters, digits, `.`, `_`, and `-`, and the path of a workflow file are never covered. Without this condition, some of these values would match the entry of another action, because the lookup ignores the path.
 
 Not covered: reusable workflow calls, local actions, and container images. GitHub does not lock them.
 
@@ -1580,7 +1580,7 @@ The comment must not become part of the value, and it must not hide the rest of 
 
 If the ref is already a 40-hex SHA, it is considered already pinned; no fix is generated.
 
-A quoted step value with escapes or line breaks is reported by its YAML value. The fix still edits the source text, and the SHA is resolved from the owner, repository, and ref written there. It is offered only when they are the owner, repository, and ref of the value, as in `"actions/cache/p\x61th@v4"`, and the escape in the path stays. Otherwise the diagnostic gets no fix, and its message does not say that it is fixable.
+A quoted value with escapes is read as written. The SHA is resolved from the owner, repository, and ref in the source text. GitHub names have no `\`, so an escape in one of them resolves to no SHA.
 
 **Edit anchor resolution:** Pin fixes replace the full `uses:` reference string (for example `actions/checkout@v6`), but the diagnostic `TextRange` may cover only the `@ref` suffix. When the same reference string appears multiple times in one file, edit offset resolution must use the diagnostic anchor (the `@ref` range start) to select the occurrence whose byte span contains that anchor—not the file's first textual match.
 

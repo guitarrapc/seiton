@@ -155,6 +155,7 @@ public sealed class PinFixFormatterTests
     [Arguments("      - uses: !!str 'a/b@v4'\n", "      - uses: !!str 'a/b@SHA' # v4.1.0\n")]
     [Arguments("      - uses:\n          \"a/b@v4\"\n", "      - uses:\n          \"a/b@SHA\" # v4.1.0\n")]
     [Arguments("      - uses: \"a/b/p\\x61th@v4\"\n", "      - uses: \"a/b/p\\x61th@SHA\" # v4.1.0\n")]
+    [Arguments("      - uses: \"a/b@v4\\x20\"\n", "      - uses: \"a/b@SHA\" # v4.1.0\n")]
     [Arguments("      - uses: \" a/b@v4\"\n", "      - uses: \" a/b@SHA\" # v4.1.0\n")]
     [Arguments("      - uses: '\n          a/b@v4'\n        id: x\n", "      - uses: '\n          a/b@SHA' # v4.1.0\n        id: x\n")]
     [Arguments("      - uses: \"a/b/p\n          ath@v4\"\n", "      - uses: \"a/b/p\n          ath@SHA\" # v4.1.0\n")]
@@ -197,6 +198,8 @@ public sealed class PinFixFormatterTests
     [Arguments("      - uses: |\n          a/b@v4\n        id: x\n")]
     [Arguments("      - uses: \"a/b@v4 \"\n")]
     [Arguments("      - uses: 'a/b@v4 '\n")]
+    [Arguments("      - uses: \"a/b@v4\n          \"\n        id: x\n")]
+    [Arguments("      - uses: '\n          a/b@v4\n          '\n        id: x\n")]
     public async Task BuildActionsShaFix_ReturnsNull_WhenValueEndsWithWhiteSpace(string step)
     {
         var source = Encoding.UTF8.GetBytes("on: push\njobs:\n  j:\n    runs-on: ubuntu-24.04\n    steps:\n" + step);
@@ -205,22 +208,6 @@ public sealed class PinFixFormatterTests
 
         await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)).IsTrue();
         await Assert.That(PinFixFormatter.BuildActionsShaFix(diagnostic, new string('a', 40), "v4.1.0", source).HasValue).IsFalse();
-    }
-
-    // The resolver reads the ref of the source text. Here it is not the ref of the value, because an escape or a folded line break writes it.
-    [Test]
-    [Arguments("      - uses: \"a/b@v4\\x20\"\n")]
-    [Arguments("      - uses: \"a/b@v4\n          \"\n        id: x\n")]
-    [Arguments("      - uses: '\n          a/b@v4\n          '\n        id: x\n")]
-    public async Task UnpinnedUsesRule_QuotedRefThatSourceTextDoesNotName_HasNoPinFix(string step)
-    {
-        var source = Encoding.UTF8.GetBytes("on: push\njobs:\n  j:\n    runs-on: ubuntu-24.04\n    steps:\n" + step);
-        using var lintResult = new LintEngine([new UnpinnedUsesRule()]).Check(source, "workflow.yml");
-        var diagnostic = lintResult.CopyDiagnostics().Single();
-
-        await Assert.That(diagnostic.Message).Contains("a/b@v4 ' is not pinned");
-        await Assert.That(diagnostic.Message).DoesNotContain("fixable");
-        await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)).IsFalse();
     }
 
     [Test]

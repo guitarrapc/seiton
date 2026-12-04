@@ -30,8 +30,6 @@ public sealed partial class RuleInterfaceTests
         var cases = new (string Name, string Uses, string[] Pins)[]
         {
             ("tag", "actions/checkout@v7.0.1", ["actions/checkout@v7.0.1"]),
-            ("escaped tag", "\"actions/checkout@v\\x37.0.1\"", ["actions/checkout@v7.0.1"]),
-            ("escaped separator", "\"actions/checkout\\x40v7.0.1\"", ["actions/checkout@v7.0.1"]),
             ("partial version", "actions/checkout@v7", ["actions/checkout@v7"]),
             ("branch", "actions/checkout@main", ["actions/checkout@main"]),
             ("branch with slash", "github/gh-actions-lock@verify/v0.5.1", ["github/gh-actions-lock@verify/v0.5.1"]),
@@ -314,13 +312,16 @@ public sealed partial class RuleInterfaceTests
         };
         foreach (var (name, path, pattern) in cases)
         {
-            foreach (var (uses, separator) in new[] { ("\"act\\x69ons/cache@v9\"", "@"), ("\"actions/cache\\x40v9\"", "\\x40") })
+            foreach (var (uses, message) in new[] { ("\"act\\x69ons/cache@v9\"", "'act\\x69ons/cache@v9' " + NotPinned), ("\"actions/cache\\x40v9\"", "has invalid reference format") })
             {
                 var yaml = pattern.Replace("actions/checkout@v7.0.1", uses);
                 using var repository = new LockfileRepository();
                 var expected = repository.Lint(path, yaml).Single();
-                await Assert.That(expected.Message).StartsWith("'actions/cache@v9' " + NotPinned).Because($"{name}: {uses}");
-                await Assert.That(expected.Location.Start).IsEqualTo(yaml.IndexOf(separator, StringComparison.Ordinal)).Because($"{name}: {uses}");
+                await Assert.That(expected.Message).Contains(message).Because($"{name}: {uses}");
+                if (uses.Contains('@'))
+                {
+                    await Assert.That(expected.Location.Start).IsEqualTo(yaml.IndexOf('@')).Because($"{name}: {uses}");
+                }
 
                 repository.WriteLockfile("other.yml", ["actions/checkout@v7.0.1"]);
                 var actual = repository.Lint(path, yaml).Single();
@@ -335,168 +336,17 @@ public sealed partial class RuleInterfaceTests
         }
     }
 
-    // GitHub reads the YAML value. The local action is in a directory named a, and the escaped SHA is a full SHA.
-    [Test]
-    public async Task UnpinnedUsesRule_EscapedReference_IsClassifiedByItsValueInEachLockfileState()
-    {
-        var cases = new (string Uses, string? Separator)[]
-        {
-            ("\"./.github/actions/\\x61\"", null),
-            ("\"actions/checkout@\\x33d3c42e5aac5ba805825da76410c181273ba90b1\"", null),
-            ("\"actions/cache@v\\x34\"", "@"),
-            ("\"actions/cache\\x40v4\"", "\\x40"),
-        };
-        foreach (var lockfileWorkflow in new[] { null, "other.yml", "ci.yml" })
-        {
-            foreach (var (uses, separator) in cases)
-            {
-                using var repository = new LockfileRepository();
-                repository.WriteFile(".github/actions/a/action.yml", "name: a\ndescription: a\nruns: {using: composite, steps: []}\n");
-                if (lockfileWorkflow is not null)
-                {
-                    repository.WriteLockfile(lockfileWorkflow, []);
-                }
-
-                var yaml = StepWorkflow(uses);
-                var diagnostics = repository.Lint(".github/workflows/ci.yml", yaml);
-
-                var because = $"{lockfileWorkflow ?? "no lockfile"}: {uses}";
-                if (separator is null)
-                {
-                    await Assert.That(diagnostics).IsEmpty().Because(because);
-                    continue;
-                }
-
-                var diagnostic = diagnostics.Single();
-                await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Warning).Because(because);
-                await Assert.That(diagnostic.Message).StartsWith("'actions/cache@v4' ").Because(because);
-                await Assert.That(diagnostic.Location.Start).IsEqualTo(yaml.IndexOf(separator, StringComparison.Ordinal)).Because(because);
-            }
-        }
-    }
-
-    // A pin fix resolves the owner, repository and ref written in the source. Each reference has an escape in one of them
-    // or in the `@`.
-    [Test]
-    [Arguments(null)]
-    [Arguments("other.yml")]
-    public async Task UnpinnedUsesRule_EscapeInOwnerRepositoryOrRef_IsReportedWithoutPinFix(string? lockfileWorkflow)
-    {
-        foreach (var uses in new[] { "\"\\x61ctions/cache@v4\"", "\"actions/c\\x61che@v4\"", "\"actions/cache\\x40v4\"", "\"actions/cache@v\\x34\"" })
-        {
-            using var repository = new LockfileRepository();
-            if (lockfileWorkflow is not null)
-            {
-                repository.WriteLockfile(lockfileWorkflow, []);
-            }
-
-            var diagnostic = repository.LintStep("ci.yml", uses).Single();
-
-            await Assert.That(diagnostic.Message).StartsWith("'actions/cache@v4' " + NotPinned).Because(uses);
-            await Assert.That(diagnostic.Message).DoesNotContain("fixable").Because(uses);
-            await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)).IsFalse().Because(uses);
-            await Assert.That(PinDiagnosticMetadata.TryGetLockfileWorkflow(diagnostic, out _)).IsTrue().Because(uses);
-        }
-    }
-
-    // The source text has the owner, repository and ref of the value, so the fix resolves the value and keeps the escape.
-    [Test]
-    [Arguments(null)]
-    [Arguments("other.yml")]
-    public async Task UnpinnedUsesRule_EscapeInPath_KeepsPinFixOfSourceText(string? lockfileWorkflow)
-    {
-        using var repository = new LockfileRepository();
-        if (lockfileWorkflow is not null)
-        {
-            repository.WriteLockfile(lockfileWorkflow, []);
-        }
-
-        var diagnostic = repository.LintStep("ci.yml", "\"actions/cache/p\\x61th@v4\"").Single();
-
-        await Assert.That(diagnostic.Message).StartsWith("'actions/cache/path@v4' " + NotPinned);
-        await Assert.That(diagnostic.Message).Contains("fixable");
-        await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out var usesRef)).IsTrue();
-        await Assert.That(usesRef).IsEqualTo("actions/cache/p\\x61th@v4");
-    }
-
-    // The plain and the quoted scalar have the same text between the quotes, and they are two values.
-    [Test]
-    [Arguments("actions/cache@v\\x34", "\"actions/cache@v\\x34\"")]
-    [Arguments("\"actions/cache@v\\x34\"", "actions/cache@v\\x34")]
-    public async Task UnpinnedUsesRule_PlainAndEscapedReferenceWithSameText_AreEachReportedByTheirValue(string first, string second)
-    {
-        foreach (var (lockfileWorkflow, expected) in new (string?, string[])[]
-        {
-            (null, ["'actions/cache@v\\x34' fixable", "'actions/cache@v4'"]),
-            ("ci.yml", ["'actions/cache@v\\x34'", "'actions/cache@v4'"]),
-        })
-        {
-            using var repository = new LockfileRepository();
-            if (lockfileWorkflow is not null)
-            {
-                repository.WriteLockfile(lockfileWorkflow, []);
-            }
-
-            var diagnostics = repository.Lint(".github/workflows/ci.yml", StepWorkflow(first + "\n      - uses: " + second));
-
-            await Assert.That(diagnostics.Select(static d => d.Message.Split(' ')[0] + (d.Message.Contains("fixable") ? " fixable" : "")))
-                .IsEquivalentTo(expected).Because(lockfileWorkflow ?? "no lockfile");
-        }
-    }
-
-    [Test]
-    [Arguments("\"act\\x69ons/checkout@v7.0.1\"", "@")]
-    [Arguments("\"actions/checkout\\x40v7.0.1\"", "\\x40")]
-    public async Task UnpinnedUsesRule_Lockfile_EscapedReferenceInActionThatLockfileRecords_ReportedWithoutPinFix(string uses, string separator)
-    {
-        using var repository = new LockfileRepository();
-        repository.WriteLockfile("ci.yml", ["actions/checkout@v7.0.1"]);
-        var yaml = LockedComposite.Replace("actions/checkout@v7.0.1", uses);
-
-        var diagnostic = repository.Lint("action.yml", yaml).Single();
-
-        await Assert.That(diagnostic.Message).StartsWith("'actions/checkout@v7.0.1' " + NotPinned + " but is recorded in");
-        await Assert.That(diagnostic.Location.Start).IsEqualTo(yaml.IndexOf(separator, StringComparison.Ordinal));
-        await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)).IsFalse();
-    }
-
     [Test]
     public async Task UnpinnedUsesRule_Lockfile_UncoveredStep_LocationIsRef()
     {
         using var repository = new LockfileRepository();
         repository.WriteLockfile("ci.yml", []);
+        var yaml = StepWorkflow("actions/checkout@v7.0.1");
 
-        // The separator is written as an escape in the last value, so the escape is the location.
-        foreach (var uses in new[] { "actions/checkout@v7.0.1", "\"act\\x69ons/checkout@v7.0.1\"", "\"actions/checkout\\x40v7.0.1\"" })
-        {
-            var yaml = StepWorkflow(uses);
-            var separator = uses.Contains("x40") ? "\\x40" : "@";
+        var diagnostic = repository.Lint(".github/workflows/ci.yml", yaml).Single();
 
-            var diagnostic = repository.Lint(".github/workflows/ci.yml", yaml).Single();
-
-            await Assert.That(diagnostic.Location.Start).IsEqualTo(yaml.IndexOf(separator, StringComparison.Ordinal)).Because(uses);
-            await Assert.That(diagnostic.Message).StartsWith("'actions/checkout@v7.0.1'").Because(uses);
-        }
-    }
-
-    [Test]
-    [Arguments("\"actions/checkout@v\\x37\"")]
-    [Arguments("\"act\\x69ons/checkout@v7\"")]
-    public async Task UnpinnedUsesRule_Lockfile_EscapedReferenceThatEntryCanCover_SuggestsLocking(string uses)
-    {
-        foreach (var lockfileWorkflow in new[] { null, "other.yml" })
-        {
-            using var repository = new LockfileRepository();
-            if (lockfileWorkflow is not null)
-            {
-                repository.WriteLockfile(lockfileWorkflow, []);
-            }
-
-            var diagnostic = repository.LintStep("ci.yml", uses).Single();
-
-            await Assert.That(diagnostic.Help!).Contains("gh actions-lock").Because(lockfileWorkflow ?? "no lockfile");
-            await Assert.That(PinDiagnosticMetadata.TryGetLockfileWorkflow(diagnostic, out _)).IsTrue().Because(lockfileWorkflow ?? "no lockfile");
-        }
+        await Assert.That(diagnostic.Location.Start).IsEqualTo(yaml.IndexOf('@'));
+        await Assert.That(diagnostic.Message).StartsWith("'actions/checkout@v7.0.1'");
     }
 
     [Test]
