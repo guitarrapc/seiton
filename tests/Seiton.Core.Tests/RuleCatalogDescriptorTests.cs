@@ -9,9 +9,9 @@ public sealed class RuleCatalogDescriptorTests
     {
         var descriptors = RuleCatalog.GetAllRuleDescriptors();
 
-        // Total rules: 60 default + 4 online = 64
+        // Total rules: 61 default + 4 online = 65
         // (Syntax is not in the catalog)
-        await Assert.That(descriptors.Count).IsEqualTo(64);
+        await Assert.That(descriptors.Count).IsEqualTo(65);
     }
 
     [Test]

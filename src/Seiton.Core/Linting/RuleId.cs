@@ -66,6 +66,7 @@ public enum RuleId
     Artipacked,
     BackgroundSteps,
     DeprecatedPermissions,
+    EscapedUses,
 
     // Composite / internal-only (not in RuleCatalog)
     Syntax,

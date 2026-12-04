@@ -280,14 +280,14 @@ WorkflowCallEventOutput: `Name`, `Description?`, `Value` (required)
 | Block scalar | the lines with their indentation | the lines without it |
 | Plain scalar on several lines | the lines with their indentation | the lines joined: one line break is a space |
 
-Parse-time validation (expressions, numbers, closed value sets) reads the decoded value. Lint rules read `Value`, except for expressions and the shell quoting around an expression in `run:` (see "The unescaped value" below).
+Parse-time validation (expressions, numbers, closed value sets) reads the decoded value. Lint rules read `Value`, except for expressions and the shell quoting around an expression in `run:` (see "The unescaped value" below). A `uses:` is read as written: `escaped-uses` reports one whose `UnescapedValue` is not its `Value` (linter spec §4.5.5).
 
 **The unescaped value.** A string node of a value also gives its decoded YAML value as `UnescapedValue`. For a quoted scalar with escapes, the AST keeps the decoded bytes beside the source slice. For every other scalar, `UnescapedValue` is `Value`. A block scalar and a plain scalar on several lines are among these: their `Value` already is what rules read, and it keeps that meaning. `SourceIndexOf` maps an index in `UnescapedValue` to the index in `Value` where that byte is written, so a position found in the decoded value is reported where the text is in the document. An index inside one escape maps to the start of the escape.
 
 | Read | Use it for |
 |---|---|
 | `Value` | Positions, fix edits, and content that is compared as written |
-| `UnescapedValue` + `SourceIndexOf` | An expression: the body of `if:`, and every `${{ }}` in a value. The shell quoting around an expression in `run:`. |
+| `UnescapedValue` + `SourceIndexOf` | An expression: the body of `if:`, and every `${{ }}` in a value. The shell quoting around an expression in `run:`. The message of `escaped-uses` |
 
 **Why `Value` stays the source text**: about 90 places in the parser and the rules compute a position or a fix edit as "start of the slice + index in `Value`". They are all correct only while an index in `Value` is an index in the document. If `Value` became the decoded value, each of these places would need a mapping, and one missed place would make a fix write to the wrong bytes of the document. With a second, explicit read, a place that is not changed keeps its old result.
 
