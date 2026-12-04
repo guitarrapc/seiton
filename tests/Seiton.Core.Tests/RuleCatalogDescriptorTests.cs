@@ -5,13 +5,18 @@ namespace Seiton.Core.Tests;
 public sealed class RuleCatalogDescriptorTests
 {
     [Test]
+    public async Task SyntaxRule_Id_PreservesExistingEnumValue()
+    {
+        await Assert.That((int)new Seiton.Core.Linting.Rules.SyntaxRule().Id).IsEqualTo(64);
+    }
+
+    [Test]
     public async Task GetAllRuleDescriptors_ReturnsAllRegisteredRules()
     {
         var descriptors = RuleCatalog.GetAllRuleDescriptors();
 
-        // Total rules: 60 default + 4 online = 64
-        // (Syntax is not in the catalog)
-        await Assert.That(descriptors.Count).IsEqualTo(64);
+        // The synthetic syntax rule is excluded from the catalog.
+        await Assert.That(descriptors.Count).IsEqualTo(65);
     }
 
     [Test]

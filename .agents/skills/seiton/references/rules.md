@@ -91,6 +91,7 @@ rules:
 | artipacked | mixed | no | workflow | on |
 | background-steps | mixed | no | workflow | on |
 | deprecated-permissions | warning | no | both | on |
+| escaped-uses | error | no | both | on |
 | known-vulnerable-actions | error | no | workflow | opt-in |
 | impostor-commit | error | no | workflow | opt-in |
 | ref-confusion | error | no | workflow | opt-in |
@@ -130,7 +131,7 @@ Online rules (`known-vulnerable-actions`, `impostor-commit`, `ref-confusion`, `s
 
 ### Pinning & Supply Chain
 
-`unpinned-uses`, `unpinned-image`, `unpinned-tools`, `checkout-persist-credentials`, `archived-uses`, `forbidden-uses`, `ref-version-mismatch`, `stale-action-refs`, `use-trusted-publishing`
+`unpinned-uses`, `escaped-uses`, `unpinned-image`, `unpinned-tools`, `checkout-persist-credentials`, `archived-uses`, `forbidden-uses`, `ref-version-mismatch`, `stale-action-refs`, `use-trusted-publishing`
 
 ### Permissions
 

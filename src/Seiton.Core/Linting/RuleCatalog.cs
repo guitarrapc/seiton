@@ -81,6 +81,7 @@ internal static class RuleCatalog
         (RuleId.CheckoutUnsafePr, 61, false, static () => new CheckoutUnsafePrRule()),
         (RuleId.BackgroundSteps, 62, false, static () => new BackgroundStepsRule()),
         (RuleId.DeprecatedPermissions, 63, false, static () => new DeprecatedPermissionsRule()),
+        (RuleId.EscapedUses, 64, false, static () => new EscapedUsesRule()),
     ];
 
     // Online rules: opt-in only (disabled by default), participate in WorkflowVisitor
@@ -321,6 +322,7 @@ internal static class RuleCatalog
         RuleId.Artipacked => "mixed",
         RuleId.BackgroundSteps => "mixed",
         RuleId.DeprecatedPermissions => "warning",
+        RuleId.EscapedUses => "error",
         _ => throw new ArgumentOutOfRangeException(nameof(ruleId), ruleId, "No default severity defined for this rule."),
     };
 

@@ -72,12 +72,13 @@ artipacked                               yes       local    mixed      no    wor
 checkout-unsafe-pr                       yes       local    warning    yes   both       default
 background-steps                         yes       local    mixed      no    workflow   default
 deprecated-permissions                   yes       local    warning    no    both       default
+escaped-uses                             yes       local    error      no    both       default
 known-vulnerable-actions                 no        online   error      no    workflow   opt-in (not configured)
 impostor-commit                          no        online   error      no    workflow   opt-in (not configured)
 ref-confusion                            no        online   error      no    workflow   opt-in (not configured)
 stale-action-refs                        no        online   warning    no    workflow   opt-in (not configured)
 
-64 rules total (59 enabled, 5 disabled)
+65 rules total (60 enabled, 5 disabled)
 
 To enable an opt-in rule, add to .github/seiton.yaml:
   rules:
@@ -164,6 +165,7 @@ Online rules use the GitHub API. Set GITHUB_TOKEN (or SEITON_GITHUB_TOKEN) to av
 ### Supply Chain
 
 - [unpinned-uses](#unpinned-uses)
+- [escaped-uses](#escaped-uses)
 - [unpinned-image](#unpinned-image)
 - [unpinned-tools](#unpinned-tools)
 - [archived-uses](#archived-uses)
@@ -2904,7 +2906,7 @@ gh actions-lock .github/workflows/ci.yml   # one workflow
 - Network remediation requires connectivity/API quota and is more reliable with `GITHUB_TOKEN` set. Verify that resolved SHAs match the intended release line and policy before merge.
 - When the same unpinned action appears in multiple steps or jobs, `--fix --enable-pin-network` pins each occurrence independently.
 - The version comment is left out where it would break the YAML or become part of the value, such as in `{uses: actions/checkout@v6}` on one line or in a block scalar (`uses: >-`).
-- A quoted step `uses:` with an escape or a line break in its owner, repository, `@`, or ref, such as `"actions/cache@v\x34"`, is reported as its YAML value (`actions/cache@v4`) and is not pinned. Write the reference on one line without escapes to pin it.
+- When [`escaped-uses`](#escaped-uses) reports a quoted `uses:`, rewrite it before using a lockfile or pin fix. Seiton skips lockfile coverage and pin fix suggestions for that spelling.
 - If fix edits from different rules overlap, Seiton applies non-conflicting fixes first and retries remaining fixes on the updated file. If a fix still cannot be applied, the command reports conflicting `rule-id` values and stops on that file.
 - `gh actions-lock` can also rewrite `uses:` refs, for example `v4` to a full version tag. Review its changes to workflow files.
 - Keep exceptions explicit via `ignore-actions` so mutable-ref usage remains auditable.
@@ -2930,6 +2932,42 @@ gh actions-lock .github/workflows/ci.yml   # one workflow
 
 - `ignore-actions`: Define action patterns excluded from SHA-pinning checks (`owner` required, `refs` optional).
 - See: [configuration.md#unpinned-usesignore-actions](configuration.md#unpinned-usesignore-actions)
+
+---
+
+### `escaped-uses`
+
+| Default | Network | Auto-fix |
+|---|---|---|
+| ✓ | — | ✗ |
+
+Reports a quoted step or job `uses:` when its decoded YAML value differs from the source slice, for example because of an escape or folded line break. The message previews the decoded YAML value. The parser can use a slice of the source that already equals the decoded value, in which case this rule does not report it.
+
+**Why:** A `uses:` never needs an escape. An escape hides the reference that GitHub runs: `"\x65vil-org/a@v1"` runs `evil-org/a@v1`. Reviewers, `grep`, and the other Seiton rules read the text as written. For example, [`forbidden-uses`](#forbidden-uses) with `deny: evil-org/*` does not match `\x65vil-org/a`, and [`unpinned-uses`](#unpinned-uses) does not see `"actions/cache@v\x34"` as `v4`.
+
+**Example trigger:**
+
+```yaml
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: "actions/c\x61che@v4"   # ERROR: GitHub reads it as 'actions/cache@v4'
+  reuse:
+    uses: "o/r/.github/workflows/a.yml@v\x31"   # ERROR: GitHub reads it as 'o/r/.github/workflows/a.yml@v1'
+```
+
+**Remediation:** Confirm the decoded reference, then write it without escapes or line breaks. If the preview is marked `(truncated)`, check the rest of the value in the workflow.
+
+```yaml
+      - uses: actions/cache@v4
+```
+
+**When fixing:**
+
+- The preview escapes control and formatting characters, line and paragraph separators, literal backslashes, and apostrophes.
+- Single quotes count too: `'a''b'` is the value `a'b`. A backslash in a plain or single-quoted scalar is not an escape, so `'actions/cache@v\x34'` is not reported.
 
 ---
 

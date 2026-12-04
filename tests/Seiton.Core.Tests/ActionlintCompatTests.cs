@@ -76,6 +76,7 @@ public sealed class ActionlintCompatTests
         "secrets-whole-context-access",
         "concurrency-limits",
         "deprecated-permissions",
+        "escaped-uses",
         "syntax",
     };
 

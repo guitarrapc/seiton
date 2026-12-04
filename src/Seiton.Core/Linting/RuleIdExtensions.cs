@@ -74,6 +74,7 @@ internal static class RuleIdExtensions
         RuleId.Artipacked => "artipacked",
         RuleId.BackgroundSteps => "background-steps",
         RuleId.DeprecatedPermissions => "deprecated-permissions",
+        RuleId.EscapedUses => "escaped-uses",
         RuleId.Syntax => "syntax",
         _ => throw new ArgumentOutOfRangeException(nameof(id), id, null),
     };
