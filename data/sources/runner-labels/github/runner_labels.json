@@ -35,5 +35,36 @@
     "xcode-27-xlarge"
   ],
   "previewLabels": [],
-  "deprecatedLabels": []
+  "deprecatedLabels": [
+    {
+      "label": "ubuntu-22.04",
+      "replacements": [
+        "ubuntu-24.04",
+        "ubuntu-26.04"
+      ],
+      "referenceUrl": "https://github.com/actions/runner-images/issues/14254"
+    },
+    {
+      "label": "ubuntu-22.04-arm",
+      "replacements": [
+        "ubuntu-24.04-arm",
+        "ubuntu-26.04-arm"
+      ],
+      "referenceUrl": "https://github.com/actions/runner-images/issues/14254"
+    },
+    {
+      "label": "windows-11-vs2026-arm",
+      "replacements": [
+        "windows-11-arm"
+      ],
+      "referenceUrl": "https://github.com/actions/runner-images/issues/15373"
+    },
+    {
+      "label": "windows-2025-vs2026",
+      "replacements": [
+        "windows-2025"
+      ],
+      "referenceUrl": "https://github.com/actions/runner-images/issues/15373"
+    }
+  ]
 }

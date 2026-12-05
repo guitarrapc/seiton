@@ -1,7 +1,36 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "source": "seiton-curated-runner-deprecations",
-  "description": "Hosted runner labels under GitHub deprecation policy. Labels stay in stableLabels while still documented; this list drives deprecation warnings separately from availability.",
+  "description": "Hosted runner labels under GitHub deprecation policy. Labels stay in stableLabels while still documented; this list drives deprecation warnings separately from availability. Each entry needs label, replacements (in the order to recommend), and referenceUrl; the lint message is built from them. deprecatedFrom and retiresOn are notes for maintainers and are not merged. Remove an entry after the label is retired and the docs no longer list it.",
   "referenceUrl": "https://github.blog/changelog/",
-  "deprecatedLabels": []
+  "deprecatedLabels": [
+    {
+      "label": "ubuntu-22.04",
+      "replacements": ["ubuntu-24.04", "ubuntu-26.04"],
+      "referenceUrl": "https://github.com/actions/runner-images/issues/14254",
+      "deprecatedFrom": "2026-09-17",
+      "retiresOn": "2027-04-17"
+    },
+    {
+      "label": "ubuntu-22.04-arm",
+      "replacements": ["ubuntu-24.04-arm", "ubuntu-26.04-arm"],
+      "referenceUrl": "https://github.com/actions/runner-images/issues/14254",
+      "deprecatedFrom": "2026-09-17",
+      "retiresOn": "2027-04-17"
+    },
+    {
+      "label": "windows-2025-vs2026",
+      "replacements": ["windows-2025"],
+      "referenceUrl": "https://github.com/actions/runner-images/issues/15373",
+      "deprecatedFrom": "2026-12-01",
+      "retiresOn": null
+    },
+    {
+      "label": "windows-11-vs2026-arm",
+      "replacements": ["windows-11-arm"],
+      "referenceUrl": "https://github.com/actions/runner-images/issues/15373",
+      "deprecatedFrom": "2026-12-01",
+      "retiresOn": null
+    }
+  ]
 }

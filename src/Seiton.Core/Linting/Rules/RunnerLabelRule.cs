@@ -76,6 +76,7 @@ public sealed class RunnerLabelRule() : RuleBase(RuleId.RunnerLabel)
 
             if (RunnerLabels.IsKnownHostedLabel(labelUtf8) || RunnerLabels.IsSelfHostedPresetLabel(labelUtf8))
             {
+                ReportIfDeprecatedLabel(job, label, labelUtf8);
                 continue;
             }
 
@@ -217,7 +218,7 @@ public sealed class RunnerLabelRule() : RuleBase(RuleId.RunnerLabel)
     }
 
     /// <summary>Returns a bitmask for the OS family: 1=linux, 2=windows, 4=macos, 0=unknown.
-    /// Matches both hosted label prefixes (ubuntu-, windows-, macos-) and bare self-hosted preset labels (linux, windows, macos).</summary>
+    /// Matches both hosted label prefixes (ubuntu-, windows-, macos-, xcode-) and bare self-hosted preset labels (linux, windows, macos).</summary>
     private static byte GetOsFamily(ReadOnlySpan<byte> labelUtf8)
     {
         if (StartsWithAsciiIgnoreCase(labelUtf8, "ubuntu-"u8)
@@ -233,6 +234,7 @@ public sealed class RunnerLabelRule() : RuleBase(RuleId.RunnerLabel)
         }
 
         if (StartsWithAsciiIgnoreCase(labelUtf8, "macos-"u8)
+            || StartsWithAsciiIgnoreCase(labelUtf8, "xcode-"u8)
             || (labelUtf8.Length == 5 && StartsWithAsciiIgnoreCase(labelUtf8, "macos"u8)))
         {
             return 4;
@@ -304,6 +306,21 @@ public sealed class RunnerLabelRule() : RuleBase(RuleId.RunnerLabel)
         }
 
         return additionalKnownHostedLabels.Contains(NormalizeAsciiLower(labelUtf8));
+    }
+
+    /// <summary>
+    /// Reports a known hosted label that GitHub has deprecated. The label still runs, so this is a separate
+    /// diagnostic from the unknown-label one and <c>known-hosted-labels</c> does not affect it.
+    /// A retired label that the docs no longer list is unknown, not deprecated.
+    /// </summary>
+    private void ReportIfDeprecatedLabel(JobRef job, StringRef label, ReadOnlySpan<byte> labelUtf8)
+    {
+        if (!RunnerLabels.TryGetDeprecatedHostedLabel(labelUtf8, out var replacementList, out var referenceUrl))
+        {
+            return;
+        }
+
+        AddJobWarning(job, $"label \"{label.Decode()}\" is deprecated. use {replacementList} instead. see {referenceUrl}", label.Range);
     }
 
     private string BuildUnknownLabelMessage(string labelText)
@@ -382,6 +399,7 @@ public sealed class RunnerLabelRule() : RuleBase(RuleId.RunnerLabel)
                             || RunnerLabels.IsKnownHostedLabel(labelUtf8)
                             || RunnerLabels.IsSelfHostedPresetLabel(labelUtf8))
                         {
+                            ReportIfDeprecatedLabel(job, scalar, labelUtf8);
                             continue;
                         }
 
@@ -435,6 +453,7 @@ public sealed class RunnerLabelRule() : RuleBase(RuleId.RunnerLabel)
                                 || RunnerLabels.IsKnownHostedLabel(elemUtf8)
                                 || RunnerLabels.IsSelfHostedPresetLabel(elemUtf8))
                             {
+                                ReportIfDeprecatedLabel(job, element, elemUtf8);
                                 continue;
                             }
 

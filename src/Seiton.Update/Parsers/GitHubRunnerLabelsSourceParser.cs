@@ -38,9 +38,10 @@ internal sealed class GitHubRunnerLabelsSourceParser
             .ToArray();
 
         var deprecated = (snapshot.DeprecatedLabels ?? [])
-            .Where(static x => !string.IsNullOrWhiteSpace(x))
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(static x => x, StringComparer.Ordinal)
+            .Where(static x => !string.IsNullOrWhiteSpace(x.Label))
+            .DistinctBy(static x => x.Label, StringComparer.Ordinal)
+            .OrderBy(static x => x.Label, StringComparer.Ordinal)
+            .Select(static x => new DeprecatedRunnerLabel(x.Label!, x.Replacements ?? [], x.ReferenceUrl ?? string.Empty))
             .ToArray();
 
         return new RunnerLabelsModel(stable, preview, deprecated);
@@ -50,6 +51,13 @@ internal sealed class GitHubRunnerLabelsSourceParser
     {
         public List<string>? StableLabels { get; set; }
         public List<string>? PreviewLabels { get; set; }
-        public List<string>? DeprecatedLabels { get; set; }
+        public List<DeprecatedLabelEntry>? DeprecatedLabels { get; set; }
+    }
+
+    private sealed class DeprecatedLabelEntry
+    {
+        public string? Label { get; set; }
+        public List<string>? Replacements { get; set; }
+        public string? ReferenceUrl { get; set; }
     }
 }

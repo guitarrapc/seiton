@@ -18,7 +18,7 @@ internal static class RunnerLabels
     internal const string SelfHostedPresetLabelList = "\"arm\", \"arm64\", \"linux\", \"macos\", \"self-hosted\", \"windows\", \"x64\"";
 
     /// <summary>Comma-separated list of deprecated hosted runner labels for diagnostic messages.</summary>
-    internal const string DeprecatedLabelList = "";
+    internal const string DeprecatedLabelList = "\"ubuntu-22.04\", \"ubuntu-22.04-arm\", \"windows-11-vs2026-arm\", \"windows-2025-vs2026\"";
 
     internal static bool IsKnownHostedLabel(ReadOnlySpan<byte> labelUtf8)
     {
@@ -90,6 +90,49 @@ internal static class RunnerLabels
     /// <summary>Returns <c>true</c> when the label is a curated deprecated hosted runner label.</summary>
     internal static bool IsDeprecatedHostedLabel(ReadOnlySpan<byte> labelUtf8)
     {
+        return EqualsAsciiIgnoreCase(labelUtf8, "ubuntu-22.04"u8)
+            || EqualsAsciiIgnoreCase(labelUtf8, "ubuntu-22.04-arm"u8)
+            || EqualsAsciiIgnoreCase(labelUtf8, "windows-11-vs2026-arm"u8)
+            || EqualsAsciiIgnoreCase(labelUtf8, "windows-2025-vs2026"u8);
+    }
+
+    /// <summary>
+    /// Returns <c>true</c> when the label is a curated deprecated hosted runner label.
+    /// <paramref name="replacementList"/> is the labels to use instead, formatted for diagnostic messages.
+    /// <paramref name="referenceUrl"/> is the announcement of the deprecation.
+    /// </summary>
+    internal static bool TryGetDeprecatedHostedLabel(ReadOnlySpan<byte> labelUtf8, out string replacementList, out string referenceUrl)
+    {
+        if (EqualsAsciiIgnoreCase(labelUtf8, "ubuntu-22.04"u8))
+        {
+            replacementList = "\"ubuntu-24.04\" or \"ubuntu-26.04\"";
+            referenceUrl = "https://github.com/actions/runner-images/issues/14254";
+            return true;
+        }
+
+        if (EqualsAsciiIgnoreCase(labelUtf8, "ubuntu-22.04-arm"u8))
+        {
+            replacementList = "\"ubuntu-24.04-arm\" or \"ubuntu-26.04-arm\"";
+            referenceUrl = "https://github.com/actions/runner-images/issues/14254";
+            return true;
+        }
+
+        if (EqualsAsciiIgnoreCase(labelUtf8, "windows-11-vs2026-arm"u8))
+        {
+            replacementList = "\"windows-11-arm\"";
+            referenceUrl = "https://github.com/actions/runner-images/issues/15373";
+            return true;
+        }
+
+        if (EqualsAsciiIgnoreCase(labelUtf8, "windows-2025-vs2026"u8))
+        {
+            replacementList = "\"windows-2025\"";
+            referenceUrl = "https://github.com/actions/runner-images/issues/15373";
+            return true;
+        }
+
+        replacementList = string.Empty;
+        referenceUrl = string.Empty;
         return false;
     }
 

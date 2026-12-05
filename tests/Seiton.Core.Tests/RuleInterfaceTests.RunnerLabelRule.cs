@@ -357,6 +357,40 @@ public sealed partial class RuleInterfaceTests
                         - run: echo ng
             """,
             ["\"windows\" conflicts with label \"ubuntu-latest\""]),
+            // Xcode labels select a macOS image.
+            new RuleCase(
+            "ng-xcode-label-conflicts-with-ubuntu",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: [xcode-27, ubuntu-24.04]
+                    steps:
+                        - run: echo ng
+            """,
+            ["\"ubuntu-24.04\" conflicts with label \"xcode-27\""]),
+            new RuleCase(
+            "ng-windows-label-conflicts-with-xcode",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: [windows-2025, xcode-27-xlarge]
+                    steps:
+                        - run: echo ng
+            """,
+            ["\"xcode-27-xlarge\" conflicts with label \"windows-2025\""]),
+            new RuleCase(
+            "ok-xcode-and-macos-same-family",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: [xcode-27, macos-26]
+                    steps:
+                        - run: echo ok
+            """,
+            []),
             new RuleCase(
             "ok-single-os-label",
             """
@@ -407,6 +441,20 @@ public sealed partial class RuleInterfaceTests
                         - run: echo ng
             """,
             ["\"windows-latest\" conflicts with label \"ubuntu-latest\"", "\"macos-latest\" conflicts with label \"ubuntu-latest\"", "\"windows\" conflicts with label \"ubuntu-latest\""]),
+            new RuleCase(
+            "ng-matrix-xcode-conflict-with-static",
+            """
+            on: push
+            jobs:
+                build:
+                    strategy:
+                        matrix:
+                            os: [xcode-27, ubuntu-24.04]
+                    runs-on: [ubuntu-latest, '${{matrix.os}}']
+                    steps:
+                        - run: echo ng
+            """,
+            ["\"xcode-27\" conflicts with label \"ubuntu-latest\""]),
             new RuleCase(
             "ok-matrix-same-os-family",
             """
@@ -575,5 +623,261 @@ public sealed partial class RuleInterfaceTests
         var runnerLabelDiags = result.Diagnostics.Where(d => d.RuleId == "runner-label").ToArray();
         await Assert.That(runnerLabelDiags.Length).IsEqualTo(0)
             .Because("x64 is a self-hosted preset label and should not be reported as unknown");
+    }
+
+
+    [Test]
+    public async Task RuleRegression_RunnerLabelRule_DeprecatedLabel_TableDriven()
+    {
+        const string Ubuntu2204Reference = "see https://github.com/actions/runner-images/issues/14254";
+        const string Vs2026Reference = "see https://github.com/actions/runner-images/issues/15373";
+
+        var cases = new[]
+        {
+            new RuleCase(
+            "ng-deprecated-ubuntu-22-04",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-22.04
+                    steps:
+                        - run: echo ng
+            """,
+            ["label \"ubuntu-22.04\" is deprecated. use \"ubuntu-24.04\" or \"ubuntu-26.04\" instead. " + Ubuntu2204Reference]),
+            new RuleCase(
+            "ng-deprecated-ubuntu-22-04-arm",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-22.04-arm
+                    steps:
+                        - run: echo ng
+            """,
+            ["label \"ubuntu-22.04-arm\" is deprecated. use \"ubuntu-24.04-arm\" or \"ubuntu-26.04-arm\" instead. " + Ubuntu2204Reference]),
+            new RuleCase(
+            "ng-deprecated-windows-2025-vs2026",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: windows-2025-vs2026
+                    steps:
+                        - run: echo ng
+            """,
+            ["label \"windows-2025-vs2026\" is deprecated. use \"windows-2025\" instead. " + Vs2026Reference]),
+            new RuleCase(
+            "ng-deprecated-windows-11-vs2026-arm",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: windows-11-vs2026-arm
+                    steps:
+                        - run: echo ng
+            """,
+            ["label \"windows-11-vs2026-arm\" is deprecated. use \"windows-11-arm\" instead. " + Vs2026Reference]),
+            new RuleCase(
+            "ng-deprecated-label-in-sequence",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: [ubuntu-22.04]
+                    steps:
+                        - run: echo ng
+            """,
+            ["label \"ubuntu-22.04\" is deprecated."]),
+            new RuleCase(
+            "ng-deprecated-mapping-label",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on:
+                        labels: [ubuntu-22.04-arm]
+                    steps:
+                        - run: echo ng
+            """,
+            ["label \"ubuntu-22.04-arm\" is deprecated."]),
+            // Labels compare without case, the same as known labels. The message keeps the written form.
+            new RuleCase(
+            "ng-deprecated-label-other-case",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: Ubuntu-22.04
+                    steps:
+                        - run: echo ng
+            """,
+            ["label \"Ubuntu-22.04\" is deprecated. use \"ubuntu-24.04\" or \"ubuntu-26.04\" instead."]),
+            new RuleCase(
+            "ng-matrix-deprecated-scalar",
+            """
+            on: push
+            jobs:
+                build:
+                    strategy:
+                        matrix:
+                            os: [ubuntu-22.04, ubuntu-24.04, windows-2025-vs2026]
+                    runs-on: ${{ matrix.os }}
+                    steps:
+                        - run: echo ng
+            """,
+            ["label \"ubuntu-22.04\" is deprecated.", "label \"windows-2025-vs2026\" is deprecated."]),
+            new RuleCase(
+            "ng-matrix-deprecated-array-element",
+            """
+            on: push
+            jobs:
+                build:
+                    strategy:
+                        matrix:
+                            os:
+                                - [ubuntu-22.04-arm]
+                                - [ubuntu-24.04-arm]
+                    runs-on: ${{ matrix.os }}
+                    steps:
+                        - run: echo ng
+            """,
+            ["label \"ubuntu-22.04-arm\" is deprecated."]),
+            new RuleCase(
+            "ok-replacement-labels",
+            """
+            on: push
+            jobs:
+                a:
+                    runs-on: ubuntu-24.04
+                    steps:
+                        - run: echo ok
+                b:
+                    runs-on: ubuntu-26.04-arm
+                    steps:
+                        - run: echo ok
+                c:
+                    runs-on: windows-2025
+                    steps:
+                        - run: echo ok
+                d:
+                    runs-on: windows-11-arm
+                    steps:
+                        - run: echo ok
+            """,
+            []),
+            new RuleCase(
+            "ok-matrix-replacement-labels",
+            """
+            on: push
+            jobs:
+                build:
+                    strategy:
+                        matrix:
+                            os: [ubuntu-24.04, windows-2025, [windows-11-arm]]
+                    runs-on: ${{ matrix.os }}
+                    steps:
+                        - run: echo ok
+            """,
+            []),
+            // With "self-hosted", every other label is the name of a custom runner.
+            new RuleCase(
+            "ok-self-hosted-with-deprecated-name",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: [self-hosted, ubuntu-22.04]
+                    steps:
+                        - run: echo ok
+            """,
+            []),
+            new RuleCase(
+            "ok-matrix-self-hosted-with-deprecated-name",
+            """
+            on: push
+            jobs:
+                build:
+                    strategy:
+                        matrix:
+                            os:
+                                - [self-hosted, ubuntu-22.04]
+                    runs-on: ${{ matrix.os }}
+                    steps:
+                        - run: echo ok
+            """,
+            []),
+            new RuleCase(
+            "ok-expression-label-skip",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: ${{ vars.RUNNER || 'ubuntu-22.04' }}
+                    steps:
+                        - run: echo ok
+            """,
+            []),
+        };
+
+        await AssertRuleCases(new RunnerLabelRule(), "runner-label", cases);
+    }
+
+
+    [Test]
+    public async Task RunnerLabelRule_DeprecatedLabel_IsOneWarningPerLabel()
+    {
+        var yaml = """
+        on: push
+        jobs:
+          build:
+            runs-on: ubuntu-22.04
+            steps:
+              - run: echo ng
+        """;
+
+        var engine = new LintEngine([new RunnerLabelRule()]);
+        using var result = engine.Check(Encoding.UTF8.GetBytes(yaml), "deprecated-label.yml");
+
+        var diags = result.Diagnostics.Where(d => d.RuleId == "runner-label").ToArray();
+        await Assert.That(diags.Length).IsEqualTo(1);
+        await Assert.That(diags[0].Severity).IsEqualTo(Seiton.Core.Parsing.DiagnosticSeverity.Warning);
+        await Assert.That(diags[0].Message).DoesNotContain("is unknown");
+        await Assert.That(diags[0].Location.StartLine).IsEqualTo(4);
+    }
+
+
+    [Test]
+    public async Task RunnerLabelRule_DeprecatedLabel_NotSilencedByKnownHostedLabels()
+    {
+        // known-hosted-labels suppresses only the unknown-label diagnostic.
+        var yaml = """
+        on: push
+        jobs:
+          build:
+            runs-on: ubuntu-22.04
+            steps:
+              - run: echo ng
+          custom:
+            runs-on: my-custom-runner
+            steps:
+              - run: echo ok
+        """;
+
+        var engine = new LintEngine([new RunnerLabelRule()]);
+        using var result = engine.Check(
+            Encoding.UTF8.GetBytes(yaml),
+            "deprecated-label-known-hosted.yml",
+            new LintConfig
+            {
+                Rules = new Dictionary<string, RuleConfig>
+                {
+                    ["runner-label"] = new RuleConfig { KnownHostedLabels = (string[])["ubuntu-22.04", "my-custom-runner"] },
+                },
+            });
+
+        var diags = result.Diagnostics.Where(d => d.RuleId == "runner-label").ToArray();
+        await Assert.That(diags.Length).IsEqualTo(1);
+        await Assert.That(diags[0].Message).Contains("label \"ubuntu-22.04\" is deprecated.");
     }
 }

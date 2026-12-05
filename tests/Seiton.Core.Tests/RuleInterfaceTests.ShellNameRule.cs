@@ -297,6 +297,55 @@ public sealed partial class RuleInterfaceTests
             """,
             ["sh", "not available on"]),
             new RuleCase(
+            "ng-cmd-on-macos",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: macos-26
+                    steps:
+                        - run: echo ng
+                          shell: cmd
+            """,
+            ["shell 'cmd' is not available on macos runners"]),
+            // Xcode labels select a macOS image.
+            new RuleCase(
+            "ng-cmd-on-xcode",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: xcode-27
+                    steps:
+                        - run: echo ng
+                          shell: cmd
+            """,
+            ["shell 'cmd' is not available on macos runners"]),
+            new RuleCase(
+            "ng-powershell-on-xcode-xlarge",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: xcode-27-xlarge
+                    steps:
+                        - run: echo ng
+                          shell: powershell
+            """,
+            ["shell 'powershell' is not available on macos runners"]),
+            new RuleCase(
+            "ok-bash-on-xcode",
+            """
+            on: push
+            jobs:
+                build:
+                    runs-on: xcode-27
+                    steps:
+                        - run: echo ok
+                          shell: bash
+            """,
+            []),
+            new RuleCase(
             "ok-sh-on-ubuntu",
             """
             on: push

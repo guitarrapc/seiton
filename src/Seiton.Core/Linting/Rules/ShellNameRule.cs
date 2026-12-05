@@ -173,7 +173,8 @@ public sealed class ShellNameRule() : RuleBase(RuleId.ShellName)
             return OsFamily.Windows;
         }
 
-        if (StartsWithAsciiIgnoreCase(labelUtf8, "macos-"u8))
+        if (StartsWithAsciiIgnoreCase(labelUtf8, "macos-"u8)
+            || StartsWithAsciiIgnoreCase(labelUtf8, "xcode-"u8))
         {
             return OsFamily.MacOS;
         }

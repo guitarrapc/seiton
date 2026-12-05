@@ -184,7 +184,7 @@ Then customize [`samples/readme/.github/seiton.yaml`](samples/readme/.github/sei
 rules:
   runner-no-latest:
     fix-mapping:
-      ubuntu-latest: "ubuntu-24.04"
+      ubuntu-latest: "ubuntu-26.04"
 fix:
   defaults:
     job-timeout-minutes: 30

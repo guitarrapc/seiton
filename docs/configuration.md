@@ -221,9 +221,9 @@ rules:
   # Or configure fix-mapping for auto-fix support.
   # runner-no-latest:
   #   fix-mapping:
-  #     ubuntu-latest: "ubuntu-24.04"
+  #     ubuntu-latest: "ubuntu-26.04"
   #     windows-latest: "windows-2025"
-  #     macos-latest: "macos-15"
+  #     macos-latest: "macos-26"
 
   # Override a rule's severity.
   checkout-persist-credentials:
@@ -243,7 +243,7 @@ rules:
   runner-label:
     known-hosted-labels:
       - ubuntu-24.04-arm
-      - windows-2025-vs2026
+      - my-org-runner-v2
 
   # Treat additional registries as public (no credentials required).
   credentials:
@@ -438,7 +438,7 @@ When enabled, shell single-quoted contexts are diagnosed. no-expand heredoc (`<<
 <a id="runner-labelknown-hosted-labels"></a>
 #### `runner-label.known-hosted-labels`
 
-Additional GitHub-hosted runner labels treated as known by `runner-label` (additive, case-insensitive normalization).
+Additional GitHub-hosted runner labels treated as known by `runner-label` (additive, case-insensitive normalization). This list affects only the unknown-label warning. A label that GitHub has deprecated is still reported.
 
 ```yaml
 rules:
@@ -456,9 +456,9 @@ Label replacement map (`source -> pinned`) used by `runner-no-latest` detection 
 rules:
   runner-no-latest:
     fix-mapping:
-      ubuntu-latest: "ubuntu-24.04"
+      ubuntu-latest: "ubuntu-26.04"
       windows-latest: "windows-2025"
-      macos-latest: "macos-15"
+      macos-latest: "macos-26"
       my-org-runner-latest: "my-org-runner-v2"
 ```
 

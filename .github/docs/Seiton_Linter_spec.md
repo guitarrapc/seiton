@@ -179,8 +179,8 @@ Column definitions:
 | `dangerous-triggers` | ✓ | — | Warn when dangerous trigger events are used (built-in set plus additive config). |
 | `job-permissions-required` | ✓ | — | Warn when a job omits explicit `permissions`. Auto-fix infers minimum scopes from known popular actions. Deliberately applies to reusable-workflow call jobs too: the caller-side `permissions` caps the callee's token, so callers declare scopes matched to the callee (strict `{}` default when unknown). |
 | `needs-graph` | ✓ | — | Error on invalid `needs` graph: unknown targets and circular dependencies. Reports full cycle path (see §4.5). |
-| `shell-name` | ✓ | — | Error when shell names are outside the supported set for workflow/job defaults and `run` steps. |
-| `runner-label` | ✓ | — | Warn on unknown runner labels; error on conflicting OS families (including matrix-expanded labels). Recognizes bare self-hosted preset labels. |
+| `shell-name` | ✓ | — | Error when shell names are outside the supported set for workflow/job defaults and `run` steps. Warn when the shell is not available on the OS of the `runs-on` label (`ubuntu-*` is Linux, `windows-*` is Windows, `macos-*` and `xcode-*` are macOS). |
+| `runner-label` | ✓ | — | Warn on unknown runner labels and on hosted labels that GitHub has deprecated; error on conflicting OS families (including matrix-expanded labels). Recognizes bare self-hosted preset labels. `xcode-*` labels belong to the macOS family. The deprecation warning names the replacement labels and the announcement URL. It compares labels only and does not read the clock, so the same file gives the same result on any day. |
 | `runner-no-latest` | ✓ | — | Warn when moving `-latest` runner labels are used; prefer version-pinned labels. Built-in hosted labels are always detected, and `rules.runner-no-latest.fix-mapping` may add custom labels and attach replacement fixes. |
 | `id-naming` | ✓ | — | Error when `job.id` or `step.id` contains invalid identifier characters. |
 | `glob-pattern` | ✓ | — | Error on invalid event filter configuration: glob syntax errors, ref-name forbidden chars, path segment issues, unsupported options, and incompatible filter combinations. |
@@ -508,7 +508,7 @@ The following table defines the normative default severity for each rule. Implem
 | `job-permissions-required` | warning | |
 | `needs-graph` | error | |
 | `shell-name` | mixed | error (invalid shell name), warning (shell-OS incompatibility) |
-| `runner-label` | mixed | warning (unknown labels), error (conflicting OS families), info (additional-known-label verbose) |
+| `runner-label` | mixed | warning (unknown labels, deprecated labels), error (conflicting OS families), info (additional-known-label verbose) |
 | `runner-no-latest` | warning | |
 | `id-naming` | error | |
 | `glob-pattern` | error | |
@@ -582,7 +582,7 @@ rules:
   runner-label:
     known-hosted-labels:
       - ubuntu-24.04-arm
-      - windows-2025-vs2026
+      - my-org-runner-v2
 
   credentials:
     public-registries:
@@ -633,6 +633,7 @@ rules:
 - Allows users to add runner labels treated as known GitHub-hosted labels for `runner-label` rule evaluation.
 - Matching uses normalized label values (ASCII lower-case).
 - Labels added here suppress only `runner-label` unknown-label diagnostics; they do not alter parsing or execution semantics.
+- The deprecated-label warning is not suppressed. A deprecated label is still a known label, so this list is never consulted for it. After GitHub retires the label and the docs stop listing it, the label is unknown and this list applies again.
 
 #### 5.8.3 `credentials` — `public-registries`
 

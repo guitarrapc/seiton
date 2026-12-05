@@ -546,9 +546,9 @@ const CONFIG_TEMPLATES = {
 rules:
   runner-no-latest:
     fix-mapping:
-      ubuntu-latest: "ubuntu-24.04"
+      ubuntu-latest: "ubuntu-26.04"
       windows-latest: "windows-2025"
-      macos-latest: "macos-15"
+      macos-latest: "macos-26"
 `,
   fullFix: `# NOTE: enable-network uses the GitHub API (unauthenticated, 60 req/hr limit).
 # SHA/digest pinning is resolved via api.github.com when "Apply fixes" is clicked.
@@ -564,9 +564,9 @@ fix:
 rules:
   runner-no-latest:
     fix-mapping:
-      ubuntu-latest: "ubuntu-24.04"
+      ubuntu-latest: "ubuntu-26.04"
       windows-latest: "windows-2025"
-      macos-latest: "macos-15"
+      macos-latest: "macos-26"
 `,
   exclusions: `rules:
   checkout-persist-credentials:

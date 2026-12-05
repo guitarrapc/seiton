@@ -85,9 +85,9 @@ rules:
   # Rule-specific: replacement mapping for -latest runners
   runner-no-latest:
     fix-mapping:
-      ubuntu-latest: ubuntu-24.04
+      ubuntu-latest: ubuntu-26.04
       windows-latest: windows-2025
-      macos-latest: macos-15
+      macos-latest: macos-26
 
   # Rule-specific: extend public registries (adds to built-in set)
   credentials:

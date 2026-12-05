@@ -74,7 +74,7 @@ rules:
     #   known-hosted-labels: [ubuntu-24.04-arm]
     # runner-no-latest:
     #   fix-mapping:
-    #     ubuntu-latest: "ubuntu-24.04"
+    #     ubuntu-latest: "ubuntu-26.04"
     # credentials:
     #   public-registries: [registry.example.com]
     # cache-poisoning-trigger:
@@ -221,9 +221,9 @@ exclusions:
 rules:
   runner-no-latest:
     fix-mapping:
-      ubuntu-latest: "ubuntu-24.04"
+      ubuntu-latest: "ubuntu-26.04"
       windows-latest: "windows-2025"
-      macos-latest: "macos-15"
+      macos-latest: "macos-26"
 ```
 
 ### Trust internal actions from pinning

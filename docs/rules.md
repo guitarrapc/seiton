@@ -612,9 +612,9 @@ on:
 |---|---|---|
 | ✓ | — | ✗ |
 
-Warns on unknown GitHub-hosted runner labels in `runs-on`. Self-hosted labels and expression-only values are excluded.
+Warns on unknown GitHub-hosted runner labels in `runs-on`, and on labels that GitHub has deprecated. Reports an error when the labels of one job select different operating systems (`xcode-*` labels are macOS). Self-hosted labels and expression-only values are excluded.
 
-**Why:** Unknown or conflicting runner labels lead to scheduling failures or platform mismatches that destabilize CI.
+**Why:** Unknown or conflicting runner labels lead to scheduling failures or platform mismatches that destabilize CI. A deprecated label still runs today, but GitHub fails jobs on it during brownouts and then removes it. The warning names the labels to use instead and links the announcement.
 
 **Example trigger:**
 
@@ -636,6 +636,15 @@ jobs:
       - run: echo ng
 ```
 
+```yaml
+on: push
+jobs:
+  build:
+    runs-on: ubuntu-22.04    # WARNING: deprecated label, use "ubuntu-24.04" or "ubuntu-26.04"
+    steps:
+      - run: echo ng
+```
+
 **Remediation:**
 
 ```yaml
@@ -649,7 +658,7 @@ jobs:
 
 **Configuration:**
 
-- `known-hosted-labels`: Add runner labels that should be treated as known GitHub-hosted labels (reduces unknown-label false positives).
+- `known-hosted-labels`: Add runner labels that should be treated as known GitHub-hosted labels (reduces unknown-label false positives). It does not turn off the deprecated-label warning.
 - See: [configuration.md#runner-labelknown-hosted-labels](configuration.md#runner-labelknown-hosted-labels)
 
 ---

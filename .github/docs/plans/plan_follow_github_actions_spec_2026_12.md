@@ -6,7 +6,7 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are implemented on branch `follow-spec/f5-f7-stacked-weekly`. The other findings are not started.
+F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are implemented and not merged. The other findings are not started.
 
 | Item | Value |
 |---|---|
@@ -28,23 +28,23 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 
 ## 2. Findings
 
-| ID | Priority | Upstream fact | Seiton today | Effect | Evidence |
-|---|---|---|---|---|---|
-| F1 | High | Workflow dependency lockfiles are generally available (2026-10-28) | Offline rules: implemented. Before: `actions.lock` was ignored. Online rules still ignore it | Before: false positive, and `--fix` made the workflow disagree with its lockfile | Reproduced (dry run), upstream guide |
-| F2 | High | Node 20 removed (2026-09-23) | Only node12 and node16 are known as deprecated | Missed finding | Reproduced |
-| F3 | High | `ubuntu-22.04*` deprecated (2026-09-17), VS2026 labels deprecated (2026-12-01) | `deprecated-labels.json` is empty and no rule reads it | Missed finding | Reproduced |
-| F4 | High | Only seven triggers may write the default-branch cache | Three low-trust triggers are built in | Missed finding | Reproduced |
-| F5 | High | `stacked` activity type (stacked pull requests GA 2026-10-06) | `unsupported activity type: stacked` | False-positive error | Reproduced |
-| F8 | High | New majors of five popular actions | Catalog holds the previous majors | False-positive errors and warnings | Reproduced |
-| F6 | Medium | `xcode-27*` labels run macOS 27 | OS family is not recognized | Missed finding | Reproduced |
-| F7 | Medium | — | The weekly workflow never fetches upstream | Drift is not detected | Source, run history |
-| F9 | Medium | `ubuntu-latest` is 26.04, `macos-latest` is 26 | `fix-mapping` examples use 24.04 and 15 | Copying the example downgrades the image | Source |
-| F10 | Medium | A called workflow may not request more cache access than its caller allows | Not checked | Missed finding | Reproduced |
-| F11 | Medium | `pull_request_target` is blocked by default in public repositories from 2026-12-02 | `dangerous-triggers` documentation does not say so | Outdated guidance | Documentation |
-| F15 | Medium | The server trims trailing newlines in `if:` and `runs-on:` | A block scalar with a trailing newline is reported in both fields | False-positive warnings | Reproduced, upstream pull request |
-| F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced |
-| F13 | Low | Documented limits: 500 KB per workflow file, 21,000 characters per `run`, step `timeout-minutes` integer up to 360 | Not checked | Missed finding | Reproduced |
-| F14 | Low | Archived actions, removed events, deprecated inputs | Short lists and old examples | Missed findings, outdated examples | Partly reproduced |
+| ID | Priority | Upstream fact | Seiton today | Effect | Evidence | Status |
+|---|---|---|---|---|---|---|
+| F1 | High | Workflow dependency lockfiles are generally available (2026-10-28) | Offline rules: implemented. Before: `actions.lock` was ignored. Online rules still ignore it | Before: false positive, and `--fix` made the workflow disagree with its lockfile | Reproduced (dry run), upstream guide | Offline rules: done (#233). Online rules: not started |
+| F2 | High | Node 20 removed (2026-09-23) | Only node12 and node16 are known as deprecated | Missed finding | Reproduced | Not started. Needs D2 and D3 |
+| F3 | High | `ubuntu-22.04*` deprecated (2026-09-17), VS2026 labels deprecated (2026-12-01) | `deprecated-labels.json` is empty and no rule reads it | Missed finding | Reproduced | Implemented (2026-12-05), not merged |
+| F4 | High | Only seven triggers may write the default-branch cache | Three low-trust triggers are built in | Missed finding | Reproduced | Not started |
+| F5 | High | `stacked` activity type (stacked pull requests GA 2026-10-06) | `unsupported activity type: stacked` | False-positive error | Reproduced | Done (#238) |
+| F8 | High | New majors of five popular actions | Catalog holds the previous majors | False-positive errors and warnings | Reproduced | Done (`ea400f48`) |
+| F6 | Medium | `xcode-27*` labels run macOS 27 | OS family is not recognized | Missed finding | Reproduced | Implemented (2026-12-05), not merged |
+| F7 | Medium | — | The weekly workflow never fetches upstream | Drift is not detected | Source, run history | Done (#238) |
+| F9 | Medium | `ubuntu-latest` is 26.04, `macos-latest` is 26 | `fix-mapping` examples use 24.04 and 15 | Copying the example downgrades the image | Source | Implemented (2026-12-05), not merged |
+| F10 | Medium | A called workflow may not request more cache access than its caller allows | Not checked | Missed finding | Reproduced | Not started |
+| F11 | Medium | `pull_request_target` is blocked by default in public repositories from 2026-12-02 | `dangerous-triggers` documentation does not say so | Outdated guidance | Documentation | Not started |
+| F15 | Medium | The server trims trailing newlines in `if:` and `runs-on:` | A block scalar with a trailing newline is reported in both fields | False-positive warnings | Reproduced, upstream pull request | Not started. Needs D11 and one run on GitHub |
+| F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced | Not started. Needs one run on GitHub (D10) |
+| F13 | Low | Documented limits: 500 KB per workflow file, 21,000 characters per `run`, step `timeout-minutes` integer up to 360 | Not checked | Missed finding | Reproduced | Not started |
+| F14 | Low | Archived actions, removed events, deprecated inputs | Short lists and old examples | Missed findings, outdated examples | Partly reproduced | Not started |
 
 ## 3. Work items
 
@@ -140,6 +140,19 @@ Measured `runs.using` per major:
 
 **Fallout.** 14 tracked test files name these labels, 7 of them `.out` snapshots. `RunnerLabelsGeneratedTests.IsDeprecatedHostedLabel_CurrentSnapshot_DoesNotFlagKnownLabels` asserts the opposite for `ubuntu-22.04` and must be replaced. The `known-hosted-labels` example in `docs/configuration.md` lists `windows-2025-vs2026` and needs another label.
 
+**Implemented** (2026-12-05, `Seiton_Linter_spec.md` §4.4 and §5.8.2, `Seiton_Update_spec.md` §3.1.3). What differs from the plan above:
+
+- The message is `label "ubuntu-22.04" is deprecated. use "ubuntu-24.04" or "ubuntu-26.04" instead. see <URL>`. The URL is the `actions/runner-images` issue (#14254 for Ubuntu 22.04, #15373 for the VS2026 labels). The 2026-09-17 changelog post does not mention the Ubuntu 22.04 deprecation, so it is not the reference.
+- An entry of `deprecated-labels.json` changed from a string to an object with `label`, `replacements`, and `referenceUrl`. All three are required and Stage 3 fails without them. `deprecatedFrom` and `retiresOn` stay in the curated file only (D6). The canonical snapshot and `RunnerLabels.TryGetDeprecatedHostedLabel` carry the three required values.
+- The check runs only on a label that passed the known-label check. So a label that GitHub retired and the docs dropped is reported once, as unknown, and a stale entry in the curated list has no effect. `known-hosted-labels` cannot silence the warning, because the list is consulted only for unknown labels.
+- With `self-hosted` among the labels the rule still returns early, so `[self-hosted, ubuntu-22.04]` is not reported. There the name is a custom label.
+- In `runs-on: [ubuntu-latest, '${{ matrix.os }}']` the matrix values are checked only for OS conflicts, as before. The rule does not report unknown labels at that position, so it does not report deprecated labels there.
+- The unknown-label message still lists the four deprecated labels among the available hosted labels. They do run, and the plan did not ask for a change.
+- No `.out` snapshot changed. The seven snapshots name these labels only inside that available-labels list. No fixture workflow runs on a deprecated label.
+- The `known-hosted-labels` examples in `docs/configuration.md` and `Seiton_Linter_spec.md` §5.8 now use `my-org-runner-v2`.
+- Tests: 14 rule cases (9 reported, 5 not reported), one test for severity and count, one for `known-hosted-labels`, four for the generated lookup, and 14 for the merge (one accepted shape, one round trip, 11 rejected entries, the committed file). The three rule tests failed before the rule change.
+- With F6 and F9 in the same change: `Seiton.Core.Tests` 3087 passed and 1 skipped, `Seiton.Tests` 462, `Seiton.Update.Tests` 276. `verify --dataset all` passes. `Seiton.Playground.Tests` ran only the three classes that need no browser (71 passed). `CoreLintBenchmark` allocated bytes are unchanged in all six cases (§6).
+
 ### 3.4 F4: Low-trust triggers
 
 **Upstream.** The dependency caching reference says only `push`, `workflow_dispatch`, `repository_dispatch`, `delete`, `registry_package`, `page_build`, and `schedule` can write caches in the default branch's scope. Any other event that resolves to the default branch gets read-only access. `pull_request_target`, `issue_comment`, and `workflow_run` are given as examples.
@@ -181,6 +194,8 @@ Not included: `pull_request`, `pull_request_review`, `pull_request_review_commen
 **Seiton today.** `[xcode-27, ubuntu-24.04]` gives no conflict, and `shell: cmd` on `xcode-27` gives no warning. With `macos-26` in place of `xcode-27`, both are reported. `RunnerLabelRule.GetOsFamily` and `ShellNameRule.GetOsFamilyFromLabel` know only `ubuntu-`, `windows-`, and `macos-`.
 
 **Change.** Treat the `xcode-` prefix as macOS in both methods.
+
+**Implemented** (2026-12-05, `Seiton_Linter_spec.md` §4.4). No difference from the plan. Tests: four `runner-label` cases (three conflicts, one same-family pair that is not reported) and four `shell-name` cases (`cmd` and `powershell` reported, `bash` not reported, and `cmd` on `macos-26` as the control). All three test tables failed before the change, each at its first `xcode-` case that expects a report.
 
 ### 3.7 F7: The weekly workflow does not fetch
 
@@ -242,6 +257,12 @@ Differences from the snapshot: `setup-node` adds outputs `cache-primary-key` and
 The follow-up sweep found the last four entries. Tests that use `macos-15` as a mapping value test the mapping, not the current image, and do not change.
 
 Other examples keep `ubuntu-24.04`, which is supported and is the convention in `docs_authoring_guidelines.md` §2.3.
+
+**Implemented** (2026-12-05). What differs from the plan above:
+
+- `README.md` had the same `ubuntu-latest: "ubuntu-24.04"` example and was not in the list. It changed too, so 11 files changed.
+- The two installed skill copies were edited in place with the same replacement as the source file. They were not refreshed with `seiton install`.
+- `README.md` links `samples/readme/.github/seiton.yaml` for that example. The file does not exist. The link was left as it is.
 
 ### 3.10 F10: `cache-mode` across reusable workflows
 
@@ -376,6 +397,19 @@ Each row is one pull request. Every step is independent of the others except whe
 † The standard deviation of that run is more than 5% of the mean, so the value is not a reliable mean baseline. `LintEngine.Check` Medium had about 20% in both runs. Measure the base commit again, back to back, before a mean in such a row is compared.
 
 Allocated bytes are equal in both commits in all 12 cases. In the four rows where both runs are stable, the mean with F8 is 1.3% to 9.6% lower, so F8 shows no regression.
+
+**Step 5 (F3, F6, F9) against `a3f1acf2`** (2026-12-05). `a3f1acf2` is `ea400f48` plus F5 and F7 (#238). The measured checkout was the commit before the squash merge, which has the same tree. It was measured in a second worktree, back to back with the branch, with the default job: two runs of the base and three of the branch.
+
+| `LintEngine.Check` case | Allocated (base and branch) | Mean base | Mean branch | Difference |
+|---|---:|---:|---:|---:|
+| Small, fix off | 3.74 KB | 45.59, 45.85 μs | 46.42, 44.90 μs | −2.1% to +1.8% |
+| Small, fix on | 5.13 KB | 46.92, 46.82 μs | 46.55 μs | −0.8% to −0.6% |
+| Medium, fix off | 10.81 KB | 362.49, 350.99 μs | 366.76 μs | +1.2% to +4.5% |
+| Medium, fix on | 23.05 KB | 378.65, 371.83 μs | no stable run | not determined |
+| Large, fix off | 34.02 KB | 1,672.55, 1,722.13 μs | 1,671.69, 1,661.50 μs | −3.5% to −0.1% |
+| Large, fix on | 83.55 KB | 1,748.39, 1,703.38 μs | 1,703.74, 1,711.60 μs | −2.6% to +0.5% |
+
+Only runs with a standard deviation of 5% or less are listed. Allocated bytes are equal in all six cases, which is the criterion. The mean is within +10% in five cases. `Medium, fix on` gave no stable run on the branch in three tries (standard deviation 22% to 25%, medians 471.53, 416.61, and 376.17 μs), so its mean is not verified. This row was unstable on `da46698` and `ea400f48` too. A `ShortRun` of the branch gave 380.01 μs for it with 0.6% deviation. The benchmark workflows contain no deprecated label and no `xcode-` label, so the added work on this path is one failed lookup per known label, and it is the same with fix on and off.
 
 **Per step.** Follow `.claude/skills/test-first-development/SKILL.md`: failing test, implementation, full `dotnet test`, `verify --dataset all` when data changed.
 

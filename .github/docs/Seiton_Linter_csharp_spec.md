@@ -295,7 +295,7 @@ The current default rule scope in C# is:
 | `job-permissions-required` | Auto-fix uses `supplemental-required-permissions.json`. |
 | `needs-graph` | — |
 | `shell-name` | — |
-| `runner-label` | Uses `RunnerLabels.g.cs` generated data. |
+| `runner-label` | Uses `RunnerLabels.g.cs` generated data. The deprecation check runs only on labels that passed the known-label check, so a retired label gets one unknown-label diagnostic and never both. |
 | `runner-no-latest` | — |
 | `id-naming` | — |
 | `glob-pattern` | — |

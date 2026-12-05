@@ -23,12 +23,12 @@ internal sealed partial class RunnerLabelsCSharpGenerator
             .ToArray();
 
         var deprecated = model.DeprecatedLabels
-            .Where(static x => !string.IsNullOrWhiteSpace(x))
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(static x => x, StringComparer.Ordinal)
+            .Where(static x => !string.IsNullOrWhiteSpace(x.Label))
+            .DistinctBy(static x => x.Label, StringComparer.Ordinal)
+            .OrderBy(static x => x.Label, StringComparer.Ordinal)
             .ToArray();
 
-        var deprecatedListStr = string.Join(", ", deprecated.Select(static l => $"\\\"" + l + "\\\""));
+        var deprecatedListStr = string.Join(", ", deprecated.Select(static l => $"\\\"" + l.Label + "\\\""));
 
         var sb = new StringBuilder();
         GeneratorHelper.AppendGeneratedHeader(sb, "sync-runner-labels");
@@ -155,12 +155,41 @@ internal sealed partial class RunnerLabelsCSharpGenerator
             {
                 var op = i == 0 ? "return " : "    || ";
                 var suffix = i == deprecated.Length - 1 ? ";" : string.Empty;
-                sb.AppendLine($"        {op}EqualsAsciiIgnoreCase(labelUtf8, \"{deprecated[i]}\"u8){suffix}");
+                sb.AppendLine($"        {op}EqualsAsciiIgnoreCase(labelUtf8, \"{deprecated[i].Label}\"u8){suffix}");
             }
         }
 
         sb.Append(
             """
+                }
+
+                /// <summary>
+                /// Returns <c>true</c> when the label is a curated deprecated hosted runner label.
+                /// <paramref name="replacementList"/> is the labels to use instead, formatted for diagnostic messages.
+                /// <paramref name="referenceUrl"/> is the announcement of the deprecation.
+                /// </summary>
+                internal static bool TryGetDeprecatedHostedLabel(ReadOnlySpan<byte> labelUtf8, out string replacementList, out string referenceUrl)
+                {
+            """);
+        sb.AppendLine();
+
+        for (var i = 0; i < deprecated.Length; i++)
+        {
+            var replacementListStr = string.Join(" or ", deprecated[i].Replacements.Select(static l => $"\\\"" + l + "\\\""));
+            sb.AppendLine($"        if (EqualsAsciiIgnoreCase(labelUtf8, \"{deprecated[i].Label}\"u8))");
+            sb.AppendLine("        {");
+            sb.AppendLine($"            replacementList = \"{replacementListStr}\";");
+            sb.AppendLine($"            referenceUrl = \"{deprecated[i].ReferenceUrl}\";");
+            sb.AppendLine("            return true;");
+            sb.AppendLine("        }");
+            sb.AppendLine();
+        }
+
+        sb.Append(
+            """
+                    replacementList = string.Empty;
+                    referenceUrl = string.Empty;
+                    return false;
                 }
             """);
 

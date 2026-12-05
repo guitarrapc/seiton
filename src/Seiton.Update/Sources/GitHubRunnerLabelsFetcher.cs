@@ -163,7 +163,7 @@ internal sealed class GitHubRunnerLabelsFetcher
             UpdateLogger.Info($"[merge:runner-labels:sources] merged {supplementalStable.Length + supplementalPreview.Length} supplemental labels from {Path.GetFileName(paths.SupplementalLabelsPath)}");
         }
 
-        var deprecatedLabels = Array.Empty<string>();
+        var deprecatedLabels = Array.Empty<DeprecatedLabelSnapshot>();
         if (File.Exists(paths.DeprecatedLabelsPath))
         {
             var depText = File.ReadAllText(paths.DeprecatedLabelsPath);
@@ -183,11 +183,18 @@ internal sealed class GitHubRunnerLabelsFetcher
                 }
 
                 deprecatedLabels = deprecatedArr.EnumerateArray()
-                    .Select(static e => e.GetString()!)
-                    .Where(static x => !string.IsNullOrWhiteSpace(x))
-                    .Distinct(StringComparer.Ordinal)
-                    .OrderBy(static x => x, StringComparer.Ordinal)
+                    .Select(e => ReadDeprecatedLabel(e, paths.DeprecatedLabelsPath))
+                    .OrderBy(static x => x.Label, StringComparer.Ordinal)
                     .ToArray();
+
+                for (var i = 1; i < deprecatedLabels.Length; i++)
+                {
+                    if (string.Equals(deprecatedLabels[i - 1].Label, deprecatedLabels[i].Label, StringComparison.Ordinal))
+                    {
+                        throw new InvalidDataException(
+                            $"Invalid deprecated-labels snapshot (label '{deprecatedLabels[i].Label}' is listed twice): {paths.DeprecatedLabelsPath}");
+                    }
+                }
             }
 
             UpdateLogger.Info($"[merge:runner-labels:sources] merged {deprecatedLabels.Length} deprecated labels from {Path.GetFileName(paths.DeprecatedLabelsPath)}");
@@ -230,6 +237,67 @@ internal sealed class GitHubRunnerLabelsFetcher
             UpdateLogger.Info("[merge:runner-labels:sources] snapshot already up to date.");
         }
     }
+
+    /// <summary>
+    /// Reads one curated entry. The label, at least one replacement, and an https reference are required,
+    /// because the lint message is built from them. Other properties (dates, notes) are for maintainers and are not merged.
+    /// </summary>
+    private static DeprecatedLabelSnapshot ReadDeprecatedLabel(JsonElement entry, string path)
+    {
+        if (entry.ValueKind != JsonValueKind.Object)
+        {
+            throw new InvalidDataException(
+                $"Invalid deprecated-labels snapshot (each entry of 'deprecatedLabels' must be an object with 'label', 'replacements', and 'referenceUrl'): {path}");
+        }
+
+        var label = ReadRequiredString(entry, "label", path);
+
+        if (!entry.TryGetProperty("replacements", out var replacementsArr)
+            || replacementsArr.ValueKind != JsonValueKind.Array
+            || replacementsArr.GetArrayLength() == 0)
+        {
+            throw new InvalidDataException(
+                $"Invalid deprecated-labels snapshot ('replacements' of label '{label}' must be a non-empty array): {path}");
+        }
+
+        var replacements = new string[replacementsArr.GetArrayLength()];
+        var index = 0;
+        foreach (var replacement in replacementsArr.EnumerateArray())
+        {
+            if (replacement.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(replacement.GetString()))
+            {
+                throw new InvalidDataException(
+                    $"Invalid deprecated-labels snapshot ('replacements' of label '{label}' must contain non-empty strings): {path}");
+            }
+
+            replacements[index++] = replacement.GetString()!;
+        }
+
+        var referenceUrl = ReadRequiredString(entry, "referenceUrl", path);
+        if (!referenceUrl.StartsWith("https://", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                $"Invalid deprecated-labels snapshot ('referenceUrl' of label '{label}' must start with https://): {path}");
+        }
+
+        return new DeprecatedLabelSnapshot(label, replacements, referenceUrl);
+    }
+
+    private static string ReadRequiredString(JsonElement entry, string propertyName, string path)
+    {
+        if (!entry.TryGetProperty(propertyName, out var value)
+            || value.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(value.GetString()))
+        {
+            throw new InvalidDataException(
+                $"Invalid deprecated-labels snapshot ('{propertyName}' must be a non-empty string in each entry of 'deprecatedLabels'): {path}");
+        }
+
+        return value.GetString()!;
+    }
+
+    /// <summary>Shape of one <c>deprecatedLabels</c> entry in the canonical snapshot.</summary>
+    private sealed record DeprecatedLabelSnapshot(string Label, string[] Replacements, string ReferenceUrl);
 
     private static RunnerLabelsPaths Paths(string repoRoot)
     {
