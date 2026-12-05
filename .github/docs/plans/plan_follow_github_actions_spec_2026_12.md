@@ -6,7 +6,7 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are implemented and not merged. The other findings are not started.
+F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are implemented and not merged. F2 is implemented on branch `feature/node20-removal` and not merged. The other findings are not started.
 
 | Item | Value |
 |---|---|
@@ -14,7 +14,7 @@ F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 ar
 | Base commit | `24f5984` (`main`) |
 | Latest release | 1.8.0 |
 | Findings | 15 (6 high, 6 medium, 3 low). F15 was added on 2026-12-03 (§1). |
-| Decisions open | 9 (§5). D2 and D11 need the owner's decision before their step starts. D1 and D5 are decided. |
+| Decisions open | 7 (§5). D11 needs the owner's decision before its step starts. D1, D2, D3, and D5 are decided. |
 
 ## 1. How the gaps were found
 
@@ -31,7 +31,7 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 | ID | Priority | Upstream fact | Seiton today | Effect | Evidence | Status |
 |---|---|---|---|---|---|---|
 | F1 | High | Workflow dependency lockfiles are generally available (2026-10-28) | Offline rules: implemented. Before: `actions.lock` was ignored. Online rules still ignore it | Before: false positive, and `--fix` made the workflow disagree with its lockfile | Reproduced (dry run), upstream guide | Offline rules: done (#233). Online rules: not started |
-| F2 | High | Node 20 removed (2026-09-23) | Only node12 and node16 are known as deprecated | Missed finding | Reproduced | Not started. Needs D2 and D3 |
+| F2 | High | Node 20 removed (2026-09-23) | Only node12 and node16 are known as deprecated | Missed finding | Reproduced | Implemented (2026-12-06), not merged |
 | F3 | High | `ubuntu-22.04*` deprecated (2026-09-17), VS2026 labels deprecated (2026-12-01) | `deprecated-labels.json` is empty and no rule reads it | Missed finding | Reproduced | Implemented (2026-12-05), not merged |
 | F4 | High | Only seven triggers may write the default-branch cache | Three low-trust triggers are built in | Missed finding | Reproduced | Not started |
 | F5 | High | `stacked` activity type (stacked pull requests GA 2026-10-06) | `unsupported activity type: stacked` | False-positive error | Reproduced | Done (#238) |
@@ -122,6 +122,17 @@ Measured `runs.using` per major:
 **Known limits, not changed here.** A SHA-pinned reference with a version comment is not evaluated (`actions/checkout@<sha> # v3.6.0` is silent today), and `runs.using` in an `action.yml` that is linted directly is not checked (a `node16` manifest gives 0 issues). Both existed before. Record them in the rule documentation.
 
 **Fallout.** 499 references of the node20 generation in 78 tracked test files, 11 of them `.out` snapshots.
+
+**Implemented** (2026-12-06, branch `feature/node20-removal`). What differs from the plan above:
+
+- The new threshold is `maxNode20MajorVersion` in `targets.json`, beside `maxDeprecatedMajorVersion`. The updater rejects a value that is not `0` and not greater than `maxDeprecatedMajorVersion` (`Seiton_Update_spec.md` §4.3.4).
+- `runs.using` of each major tag was measured again on 2026-12-06. It matches the table above. `octokit/request-action` `v1.x` is node12, so its `maxDeprecatedMajorVersion` is now 1 (was 0), and major 2 is the node20 generation. `actions/setup-go` `v4` is now an error.
+- `outdated-action-runner` now emits both severities, so its default severity is `mixed`. The message names the runtime (`node16 or older` or `node20`) and says that GitHub runs the action on Node 24. A ref that is not a version tag (`@main`) is still judged by the catalog's `runs.using`, now also with node20 as a warning.
+- The message no longer matches actionlint's "too old to run" text. In the actionlint compatibility fixtures, the 4 exact matches in `outdated_actions` and `outdated_popular_action` became line matches. The compatibility check is informational, so no test fails.
+- `local-action-inputs`: `node20` is a warning. All three deprecated runtimes recommend `node24`, `composite`, or `docker`, and an invalid value lists only these. The runtime is still compared case-insensitively.
+- The known limits are recorded in `docs/rules.md`.
+- The fallout was smaller than counted: 16 `.seiton.out` snapshots and 1 CLI test (`DryRun_EmitsBlankLineBetweenDiffAndDiagnostics`, now on `checkout@v5`). Most rule tests run one rule, so a node20 reference in them reports nothing.
+- Tests: the runtime boundary of every catalog action (each side, plus minor versions, a branch, a SHA, and actions whose runtime changed inside a major), `GetRuntimeSeverity`, the generated thresholds, the merged snapshot, the updater validation, and every `runs.using` class of a local action.
 
 ### 3.3 F3: Deprecated runner labels
 
@@ -354,8 +365,8 @@ Each row is one pull request. Every step is independent of the others except whe
 | ID | Question | Recommendation | Owner decision needed |
 |---|---|---|---|
 | D1 | May `unpinned-uses` accept a step covered by the lockfile? This relaxes a rule. | Yes, only for steps of onboarded workflows, under the conditions in §3.1. | **Decided 2026-12-01: yes** |
-| D2 | Severity for node20 actions? | Warning. GitHub runs them on Node 24, so an error would overstate it and would newly fail every workflow on `checkout@v4`. Keep node12 and node16 as errors with a corrected message. | Yes |
-| D3 | Severity for a local action with `runs.using: node20`? | Warning, the same as D2. | With D2 |
+| D2 | Severity for node20 actions? | Warning. GitHub runs them on Node 24, so an error would overstate it and would newly fail every workflow on `checkout@v4`. Keep node12 and node16 as errors with a corrected message. | **Decided 2026-12-06: warning** |
+| D3 | Severity for a local action with `runs.using: node20`? | Warning, the same as D2. | **Decided 2026-12-06: warning** |
 | D4 | Follow the docs in full for low-trust triggers, or only events an outsider can trigger? | In full. The 2026-06-26 announcement limits it to events that outsiders can trigger, but the current reference does not. A save on any of these events is refused, so the step warning is correct for all of them. | No |
 | D5 | How to accept `stacked`: curated supplemental entry plus drift report, or merge the languageservices schema? | Curated entry plus drift report (§3.5). This replaces the audit's first proposal to add the schema as a third merged source. | **Decided 2026-12-05: curated entry plus drift report** |
 | D6 | Does the deprecated-label record carry dates? | Carry the replacement and URL for the message. Keep dates as data for maintainers, not for logic. | No |
