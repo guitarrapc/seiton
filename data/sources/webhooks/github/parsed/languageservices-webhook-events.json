@@ -1,0 +1,323 @@
+{
+  "schemaVersion": 1,
+  "source": "actions-languageservices-workflow-schema-raw",
+  "rawSources": [
+    {
+      "fileName": "languageservices-workflow-v1.0.json",
+      "sha256": "sha256:9bd2bcdecc4bcf09bf4ad8b6cb0a14ef03de8314e5f44b71965f88ebf5e2d7b8"
+    }
+  ],
+  "events": [
+    {
+      "name": "branch_protection_rule",
+      "activityTypes": [
+        "created",
+        "deleted",
+        "edited"
+      ]
+    },
+    {
+      "name": "check_run",
+      "activityTypes": [
+        "completed",
+        "created",
+        "requested_action",
+        "rerequested"
+      ]
+    },
+    {
+      "name": "check_suite",
+      "activityTypes": [
+        "completed"
+      ]
+    },
+    {
+      "name": "create",
+      "activityTypes": []
+    },
+    {
+      "name": "delete",
+      "activityTypes": []
+    },
+    {
+      "name": "deployment",
+      "activityTypes": []
+    },
+    {
+      "name": "deployment_status",
+      "activityTypes": []
+    },
+    {
+      "name": "discussion",
+      "activityTypes": [
+        "answered",
+        "category_changed",
+        "created",
+        "deleted",
+        "edited",
+        "labeled",
+        "locked",
+        "pinned",
+        "transferred",
+        "unanswered",
+        "unlabeled",
+        "unlocked",
+        "unpinned"
+      ]
+    },
+    {
+      "name": "discussion_comment",
+      "activityTypes": [
+        "created",
+        "deleted",
+        "edited"
+      ]
+    },
+    {
+      "name": "fork",
+      "activityTypes": []
+    },
+    {
+      "name": "gollum",
+      "activityTypes": []
+    },
+    {
+      "name": "image_version",
+      "activityTypes": [
+        "created",
+        "deleted",
+        "ready"
+      ]
+    },
+    {
+      "name": "issue_comment",
+      "activityTypes": [
+        "created",
+        "deleted",
+        "edited"
+      ]
+    },
+    {
+      "name": "issues",
+      "activityTypes": [
+        "assigned",
+        "closed",
+        "deleted",
+        "demilestoned",
+        "edited",
+        "field_added",
+        "field_removed",
+        "labeled",
+        "locked",
+        "milestoned",
+        "opened",
+        "pinned",
+        "reopened",
+        "status_changed",
+        "transferred",
+        "typed",
+        "unassigned",
+        "unlabeled",
+        "unlocked",
+        "unpinned",
+        "untyped"
+      ]
+    },
+    {
+      "name": "label",
+      "activityTypes": [
+        "created",
+        "deleted",
+        "edited"
+      ]
+    },
+    {
+      "name": "merge_group",
+      "activityTypes": [
+        "checks_requested"
+      ]
+    },
+    {
+      "name": "milestone",
+      "activityTypes": [
+        "closed",
+        "created",
+        "deleted",
+        "edited",
+        "opened"
+      ]
+    },
+    {
+      "name": "page_build",
+      "activityTypes": []
+    },
+    {
+      "name": "project",
+      "activityTypes": [
+        "closed",
+        "created",
+        "deleted",
+        "edited",
+        "reopened"
+      ]
+    },
+    {
+      "name": "project_card",
+      "activityTypes": [
+        "converted",
+        "created",
+        "deleted",
+        "edited",
+        "moved"
+      ]
+    },
+    {
+      "name": "project_column",
+      "activityTypes": [
+        "created",
+        "deleted",
+        "moved",
+        "updated"
+      ]
+    },
+    {
+      "name": "public",
+      "activityTypes": []
+    },
+    {
+      "name": "pull_request",
+      "activityTypes": [
+        "assigned",
+        "auto_merge_disabled",
+        "auto_merge_enabled",
+        "closed",
+        "converted_to_draft",
+        "demilestoned",
+        "dequeued",
+        "edited",
+        "enqueued",
+        "labeled",
+        "locked",
+        "milestoned",
+        "opened",
+        "ready_for_review",
+        "reopened",
+        "review_request_removed",
+        "review_requested",
+        "stacked",
+        "synchronize",
+        "unassigned",
+        "unlabeled",
+        "unlocked"
+      ]
+    },
+    {
+      "name": "pull_request_comment",
+      "activityTypes": [
+        "created",
+        "deleted",
+        "edited"
+      ]
+    },
+    {
+      "name": "pull_request_review",
+      "activityTypes": [
+        "dismissed",
+        "edited",
+        "submitted"
+      ]
+    },
+    {
+      "name": "pull_request_review_comment",
+      "activityTypes": [
+        "created",
+        "deleted",
+        "edited"
+      ]
+    },
+    {
+      "name": "pull_request_target",
+      "activityTypes": [
+        "assigned",
+        "auto_merge_disabled",
+        "auto_merge_enabled",
+        "closed",
+        "converted_to_draft",
+        "demilestoned",
+        "dequeued",
+        "edited",
+        "enqueued",
+        "labeled",
+        "locked",
+        "milestoned",
+        "opened",
+        "ready_for_review",
+        "reopened",
+        "review_request_removed",
+        "review_requested",
+        "stacked",
+        "synchronize",
+        "unassigned",
+        "unlabeled",
+        "unlocked"
+      ]
+    },
+    {
+      "name": "push",
+      "activityTypes": []
+    },
+    {
+      "name": "registry_package",
+      "activityTypes": [
+        "published",
+        "updated"
+      ]
+    },
+    {
+      "name": "release",
+      "activityTypes": [
+        "created",
+        "deleted",
+        "edited",
+        "prereleased",
+        "published",
+        "released",
+        "unpublished"
+      ]
+    },
+    {
+      "name": "repository_dispatch",
+      "activityTypes": null
+    },
+    {
+      "name": "schedule",
+      "activityTypes": []
+    },
+    {
+      "name": "status",
+      "activityTypes": []
+    },
+    {
+      "name": "watch",
+      "activityTypes": [
+        "started"
+      ]
+    },
+    {
+      "name": "workflow_call",
+      "activityTypes": []
+    },
+    {
+      "name": "workflow_dispatch",
+      "activityTypes": []
+    },
+    {
+      "name": "workflow_run",
+      "activityTypes": [
+        "completed",
+        "in_progress",
+        "requested"
+      ]
+    }
+  ]
+}

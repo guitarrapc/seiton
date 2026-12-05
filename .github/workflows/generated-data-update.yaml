@@ -35,20 +35,59 @@ jobs:
       - name: Validate popular-actions targets
         run: dotnet run --project src/Seiton.Update -- validate-popular-actions-targets
 
-      - name: Sync generated data
-        run: dotnet run --project src/Seiton.Update -- sync --dataset all
+      # update = fetch --dataset all, sync --dataset all, verify --dataset all.
+      # sync alone reads only the committed snapshots, so it never sees an upstream change.
+      - name: Update generated data from upstream
+        run: dotnet run --project src/Seiton.Update -- update
 
-      - name: Verify generated data
-        run: dotnet run --project src/Seiton.Update -- verify --dataset all
+      # A newer major of a popular action is reported, and does not fail the job.
+      - name: Check popular-actions versions
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          log="${RUNNER_TEMP}/popular-actions-versions.log"
+          report="${RUNNER_TEMP}/popular-actions-versions.md"
+          code=0
+          dotnet run --project src/Seiton.Update -- validate-popular-actions-versions > "$log" 2>&1 || code=$?
+          cat "$log"
 
+          {
+            echo "### popular-actions versions"
+            echo
+            if [ "$code" -eq 0 ]; then
+              echo "All targets are on the latest major."
+            else
+              echo "\`validate-popular-actions-versions\` exited with code ${code}. When a newer major is listed, update \`data/sources/popular-actions/targets.json\`."
+              echo
+              echo '```text'
+              grep -F '[validate:popular-actions:versions]' "$log" | sed -E 's/^\[[^]]+\] //' || true
+              echo '```'
+            fi
+          } > "$report"
+          cat "$report" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$code" -ne 0 ]; then
+            echo "::warning title=popular-actions versions::validate-popular-actions-versions exited with code ${code}. See the job summary."
+          fi
+
+      # Each fetch rewrites timestamps and page hashes, so "any diff" is true every week.
+      # A pull request is worth opening only for generated code or the languageservices drift report.
       - name: Detect generated-data changes
         id: changes
         shell: bash
         run: |
-          if git diff --quiet; then
+          drift_report="data/sources/reports/languageservices-webhooks-drift.md"
+          if git diff --quiet -- src/Seiton.Core/Generated "$drift_report"; then
             echo "has_changes=false" >> "$GITHUB_OUTPUT"
           else
             echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+          if git diff --quiet -- "$drift_report"; then
+            echo "drift_changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "drift_changed=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Commit and push update branch
@@ -71,10 +110,21 @@ jobs:
         if: ${{ steps.changes.outputs.has_changes == 'true' }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          DRIFT_CHANGED: ${{ steps.changes.outputs.drift_changed }}
         shell: bash
         run: |
           title="chore: update generated data snapshots"
-          body=$'Automated update by generated-data-update workflow.\n\n- Ran: sync --dataset all\n- Ran: verify --dataset all'
+          body_file="${RUNNER_TEMP}/pull-request-body.md"
+          {
+            echo "Automated update by generated-data-update workflow."
+            echo
+            echo "- Ran: update (fetch --dataset all, sync --dataset all, verify --dataset all)"
+            if [ "$DRIFT_CHANGED" = "true" ]; then
+              echo "- \`data/sources/reports/languageservices-webhooks-drift.md\` changed. Check each new difference. When GitHub accepts the value, add it to \`data/sources/webhooks/github/supplemental-activity-types.json\`."
+            fi
+            echo
+            cat "${RUNNER_TEMP}/popular-actions-versions.md"
+          } > "$body_file"
 
           pr_number=$(gh pr list \
             --repo "${{ github.repository }}" \
@@ -90,14 +140,14 @@ jobs:
               --base "main" \
               --head "automation/generated-data-update" \
               --title "$title" \
-              --body "$body" \
+              --body-file "$body_file" \
               --label "automated" \
               --label "generated-data"
           else
             gh pr edit "$pr_number" \
               --repo "${{ github.repository }}" \
               --title "$title" \
-              --body "$body" \
+              --body-file "$body_file" \
               --add-label "automated" \
               --add-label "generated-data"
           fi

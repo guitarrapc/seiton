@@ -1196,6 +1196,38 @@ public sealed partial class ParserTests
     }
 
     [Test]
+    [Arguments("pull_request")]
+    [Arguments("pull_request_target")]
+    public async Task Parse_OnPullRequestStackedType_NoError(string eventName)
+    {
+        // "stacked" (stacked pull requests) is not in the events reference; it comes from the supplemental list.
+        var yaml = NormalizeEol($$"""
+        on:
+            {{eventName}}:
+                types: [opened, stacked]
+        jobs: {}
+        """);
+        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "on-types-stacked.yml", out var arena);
+        await Assert.That(result.Diagnostics.Any(x => x.Message.Contains("unsupported activity type", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
+    [Arguments("issues")]
+    [Arguments("pull_request_review")]
+    [Arguments("merge_group")]
+    public async Task Parse_OnStackedTypeForOtherEvent_ReportsError(string eventName)
+    {
+        var yaml = NormalizeEol($$"""
+        on:
+            {{eventName}}:
+                types: [stacked]
+        jobs: {}
+        """);
+        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "on-types-stacked-other.yml", out var arena);
+        await Assert.That(result.Diagnostics.Any(x => x.Message.Contains("unsupported activity type: stacked", StringComparison.Ordinal))).IsTrue();
+    }
+
+    [Test]
     public async Task Parse_OnEventTypesOnUnsupportedEvent_ReportsError()
     {
         var yaml = NormalizeEol("""

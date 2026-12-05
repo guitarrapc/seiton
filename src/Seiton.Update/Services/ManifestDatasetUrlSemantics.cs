@@ -17,12 +17,15 @@ internal static class ManifestDatasetUrlSemantics
             case "unpinned-tools":
                 return;
             case "webhooks":
-                RequireCount(urls, 2, dataset);
+                RequireCount(urls, 3, dataset);
                 EnsureUri(urls[0], dataset, 0, static u =>
                     HostEquals(u, "json.schemastore.org") &&
                     PathEqualsIgnoreCase(u, "/github-workflow.json"));
                 EnsureUri(urls[1], dataset, 1, static u =>
                     IsOfficialGitHubDocsRaw(u, "content/actions/reference/workflows-and-actions/events-that-trigger-workflows.md"));
+                EnsureUri(urls[2], dataset, 2, static u =>
+                    HostEquals(u, "raw.githubusercontent.com") &&
+                    PathEqualsIgnoreCase(u, "/actions/languageservices/main/workflow-parser/src/workflow-v1.0.json"));
                 return;
             case "runner-labels":
                 RequireCount(urls, 2, dataset);

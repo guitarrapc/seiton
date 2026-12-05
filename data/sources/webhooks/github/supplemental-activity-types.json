@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "source": "supplemental-activity-types",
+  "description": "Hand written activity types that GitHub accepts but the events reference does not list yet. Stage 3 adds them to the event's official list. See data/sources/reports/languageservices-webhooks-drift.md for candidates.",
+  "events": [
+    {
+      "name": "pull_request",
+      "activityTypes": ["stacked"],
+      "referenceUrl": "https://github.blog/changelog/2026-10-06-stacked-pull-requests-generally-available"
+    },
+    {
+      "name": "pull_request_target",
+      "activityTypes": ["stacked"],
+      "referenceUrl": "https://github.blog/changelog/2026-10-06-stacked-pull-requests-generally-available"
+    }
+  ]
+}
