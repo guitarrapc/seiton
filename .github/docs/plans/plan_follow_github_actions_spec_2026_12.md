@@ -133,6 +133,8 @@ Measured `runs.using` per major:
 - The known limits are recorded in `docs/rules.md`.
 - The fallout was smaller than counted: 16 `.seiton.out` snapshots and 1 CLI test (`DryRun_EmitsBlankLineBetweenDiffAndDiagnostics`, now on `checkout@v5`). Most rule tests run one rule, so a node20 reference in them reports nothing.
 - Tests: the runtime boundary of every catalog action (each side, plus minor versions, a branch, a SHA, and actions whose runtime changed inside a major), `GetRuntimeSeverity`, the generated thresholds, the merged snapshot, the updater validation, and every `runs.using` class of a local action.
+- The README walkthrough (step 2) now shows the warning for `actions/setup-node@v4`. After `--fix --enable-pin-network` pins it to a SHA, the warning is gone, because a SHA pin is not checked (known limit above).
+- Benchmarks: no change on the clean path, and 456 B per new warning (§6).
 
 ### 3.3 F3: Deprecated runner labels
 
@@ -421,6 +423,19 @@ Allocated bytes are equal in both commits in all 12 cases. In the four rows wher
 | Large, fix on | 83.55 KB | 1,748.39, 1,703.38 μs | 1,703.74, 1,711.60 μs | −2.6% to +0.5% |
 
 Only runs with a standard deviation of 5% or less are listed. Allocated bytes are equal in all six cases, which is the criterion. The mean is within +10% in five cases. `Medium, fix on` gave no stable run on the branch in three tries (standard deviation 22% to 25%, medians 471.53, 416.61, and 376.17 μs), so its mean is not verified. This row was unstable on `da46698` and `ea400f48` too. A `ShortRun` of the branch gave 380.01 μs for it with 0.6% deviation. The benchmark workflows contain no deprecated label and no `xcode-` label, so the added work on this path is one failed lookup per known label, and it is the same with fix on and off.
+
+**Step 4 (F2) against `2be67653`** (2026-12-06). `2be67653` is `a3f1acf2` plus F3, F6, and F9. It was measured in a second worktree, back to back with the branch, with the default job. The workflows of `CoreLintBenchmark` use `actions/checkout@v4`, which is node20, so the branch reports new warnings: 1 (Small), 24 (Medium), and 120 (Large). The base and branch rows below include them.
+
+| `LintEngine.Check` case | Allocated base | Allocated branch | Mean base | Mean branch | Difference |
+|---|---:|---:|---:|---:|---:|
+| Small, fix off | 3.74 KB | 4.19 KB | 43.19 μs | 44.35 μs | +2.7% |
+| Small, fix on | 5.13 KB | 5.57 KB | 45.30 μs | 45.53 μs | +0.5% |
+| Medium, fix off | 10.81 KB | 21.5 KB | 355.16 μs | 359.60 μs | +1.3% |
+| Medium, fix on | 23.05 KB | 33.73 KB | 360.07 μs | 371.39 μs | +3.1% |
+| Large, fix off | 34.02 KB | 87.45 KB | 1,615.60 μs | 1,673.70 μs | +3.6% |
+| Large, fix on | 83.55 KB | 136.98 KB | 1,680.16 μs | 1,728.00 μs | +2.8% |
+
+The standard deviation is 1% or less in all 12 runs. An earlier base run had about 11% and is not listed. The allocated bytes of the base are equal to the `ea400f48` baseline. The added bytes are 456 B per new warning in every case, so all of the increase comes from the new diagnostics. The clean path was checked with a separate measurement (`GC.GetAllocatedBytesForCurrentThread`, 500 calls of `LintEngine.Check` after 200 warm-up calls) of the same workflows with `actions/checkout@v5`, which is node24: base and branch allocate the same bytes in all six cases, and the diagnostic count is the same. The mean is within +10% in all six cases, including the work for the new warnings.
 
 **Per step.** Follow `.claude/skills/test-first-development/SKILL.md`: failing test, implementation, full `dotnet test`, `verify --dataset all` when data changed.
 
