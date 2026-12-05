@@ -6,79 +6,92 @@
       "actionRef": "actions/cache@v6",
       "uses": "actions/cache",
       "rawFileName": "actions_cache.action.yml",
-      "maxDeprecatedMajorVersion": 3
+      "maxDeprecatedMajorVersion": 3,
+      "maxNode20MajorVersion": 4
     },
     {
       "actionRef": "actions/checkout@v7",
       "uses": "actions/checkout",
       "rawFileName": "actions_checkout.action.yml",
-      "maxDeprecatedMajorVersion": 3
+      "maxDeprecatedMajorVersion": 3,
+      "maxNode20MajorVersion": 4
     },
     {
       "actionRef": "actions/download-artifact@v8",
       "uses": "actions/download-artifact",
       "rawFileName": "actions_download-artifact.action.yml",
-      "maxDeprecatedMajorVersion": 3
+      "maxDeprecatedMajorVersion": 3,
+      "maxNode20MajorVersion": 6
     },
     {
       "actionRef": "actions/setup-dotnet@v6",
       "uses": "actions/setup-dotnet",
       "rawFileName": "actions_setup-dotnet.action.yml",
-      "maxDeprecatedMajorVersion": 3
+      "maxDeprecatedMajorVersion": 3,
+      "maxNode20MajorVersion": 4
     },
     {
       "actionRef": "actions/setup-go@v7",
       "uses": "actions/setup-go",
       "rawFileName": "actions_setup-go.action.yml",
-      "maxDeprecatedMajorVersion": 3
+      "maxDeprecatedMajorVersion": 4,
+      "maxNode20MajorVersion": 5
     },
     {
       "actionRef": "actions/setup-node@v7",
       "uses": "actions/setup-node",
       "rawFileName": "actions_setup-node.action.yml",
-      "maxDeprecatedMajorVersion": 3
+      "maxDeprecatedMajorVersion": 3,
+      "maxNode20MajorVersion": 4
     },
     {
       "actionRef": "actions/stale@v11",
       "uses": "actions/stale",
       "rawFileName": "actions_stale.action.yml",
-      "maxDeprecatedMajorVersion": 8
+      "maxDeprecatedMajorVersion": 8,
+      "maxNode20MajorVersion": 9
     },
     {
       "actionRef": "actions/upload-artifact@v7",
       "uses": "actions/upload-artifact",
       "rawFileName": "actions_upload-artifact.action.yml",
-      "maxDeprecatedMajorVersion": 3
+      "maxDeprecatedMajorVersion": 3,
+      "maxNode20MajorVersion": 5
     },
     {
       "actionRef": "docker/login-action@v4",
       "uses": "docker/login-action",
       "rawFileName": "docker_login-action.action.yml",
-      "maxDeprecatedMajorVersion": 2
+      "maxDeprecatedMajorVersion": 2,
+      "maxNode20MajorVersion": 3
     },
     {
       "actionRef": "octokit/request-action@v3.0.0",
       "uses": "octokit/request-action",
       "rawFileName": "octokit_request-action.action.yml",
-      "maxDeprecatedMajorVersion": 0
+      "maxDeprecatedMajorVersion": 1,
+      "maxNode20MajorVersion": 2
     },
     {
       "actionRef": "pypa/gh-action-pypi-publish@release/v1",
       "uses": "pypa/gh-action-pypi-publish",
       "rawFileName": "pypa_gh-action-pypi-publish.action.yml",
-      "maxDeprecatedMajorVersion": 0
+      "maxDeprecatedMajorVersion": 0,
+      "maxNode20MajorVersion": 0
     },
     {
       "actionRef": "reviewdog/action-actionlint@v1",
       "uses": "reviewdog/action-actionlint",
       "rawFileName": "reviewdog_action-actionlint.action.yml",
-      "maxDeprecatedMajorVersion": 0
+      "maxDeprecatedMajorVersion": 0,
+      "maxNode20MajorVersion": 0
     },
     {
       "actionRef": "rhysd/action-setup-vim@v1",
       "uses": "rhysd/action-setup-vim",
       "rawFileName": "rhysd_action-setup-vim.action.yml",
-      "maxDeprecatedMajorVersion": 0
+      "maxDeprecatedMajorVersion": 0,
+      "maxNode20MajorVersion": 0
     }
   ]
 }

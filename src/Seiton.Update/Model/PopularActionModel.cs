@@ -18,4 +18,5 @@ internal sealed record PopularActionModel(
     IReadOnlyList<PopularActionOutputModel> Outputs,
     string RunsUsing,
     int MaxDeprecatedMajorVersion,
+    int MaxNode20MajorVersion,
     IReadOnlyList<PopularActionRequiredPermissionModel> RequiredPermissions);

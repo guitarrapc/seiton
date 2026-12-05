@@ -374,12 +374,33 @@ internal static class PopularActions
                 ActionId.ActionsCheckout => 3,
                 ActionId.ActionsDownloadArtifact => 3,
                 ActionId.ActionsSetupDotnet => 3,
-                ActionId.ActionsSetupGo => 3,
+                ActionId.ActionsSetupGo => 4,
                 ActionId.ActionsSetupNode => 3,
                 ActionId.ActionsStale => 8,
                 ActionId.ActionsUploadArtifact => 3,
                 ActionId.DockerLoginAction => 2,
-                ActionId.OctokitRequestAction => 0,
+                ActionId.OctokitRequestAction => 1,
+                ActionId.PypaGhActionPypiPublish => 0,
+                ActionId.ReviewdogActionActionlint => 0,
+                ActionId.RhysdActionSetupVim => 0,
+                _ => 0,
+            };
+        }
+
+        internal int GetMaxNode20MajorVersion()
+        {
+            return Id switch
+            {
+                ActionId.ActionsCache => 4,
+                ActionId.ActionsCheckout => 4,
+                ActionId.ActionsDownloadArtifact => 6,
+                ActionId.ActionsSetupDotnet => 4,
+                ActionId.ActionsSetupGo => 5,
+                ActionId.ActionsSetupNode => 4,
+                ActionId.ActionsStale => 9,
+                ActionId.ActionsUploadArtifact => 5,
+                ActionId.DockerLoginAction => 3,
+                ActionId.OctokitRequestAction => 2,
                 ActionId.PypaGhActionPypiPublish => 0,
                 ActionId.ReviewdogActionActionlint => 0,
                 ActionId.RhysdActionSetupVim => 0,
