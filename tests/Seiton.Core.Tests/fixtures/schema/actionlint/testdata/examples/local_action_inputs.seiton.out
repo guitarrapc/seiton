@@ -1,2 +1,3 @@
+test.yaml:7:9: local action uses deprecated runner 'node20' (runs.using); GitHub runs it on Node 24. use node24, composite, or docker [action]
 test.yaml:7:9: required input 'message' is not set for local action [action]
 test.yaml:13:22: unknown local action input 'additions'; declared inputs are: addition, message, name [action]

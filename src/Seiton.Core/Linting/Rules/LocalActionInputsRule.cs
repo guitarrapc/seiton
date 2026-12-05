@@ -206,11 +206,21 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
             return;
         }
 
-        if (Utf8EqualsAsciiIgnoreCase(span, "node20"u8)
-            || Utf8EqualsAsciiIgnoreCase(span, "node24"u8)
+        if (Utf8EqualsAsciiIgnoreCase(span, "node24"u8)
             || Utf8EqualsAsciiIgnoreCase(span, "composite"u8)
             || Utf8EqualsAsciiIgnoreCase(span, "docker"u8))
         {
+            return;
+        }
+
+        // GitHub no longer provides node12, node16, or node20 and runs such actions on Node 24.
+        // node20 actions usually work there, so node20 is a warning (D3) and the older runtimes are errors.
+        if (Utf8EqualsAsciiIgnoreCase(span, "node20"u8))
+        {
+            AddStepWarning(
+                step,
+                $"local action uses deprecated runner '{Encoding.UTF8.GetString(span)}' (runs.using); GitHub runs it on Node 24. use node24, composite, or docker",
+                BuildUsesLocation(action));
             return;
         }
 
@@ -219,14 +229,14 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
         {
             AddStepError(
                 step,
-                $"local action uses deprecated runner '{Encoding.UTF8.GetString(span)}' (runs.using); use node20, node24, composite, or docker",
+                $"local action uses deprecated runner '{Encoding.UTF8.GetString(span)}' (runs.using); GitHub runs it on Node 24. use node24, composite, or docker",
                 BuildUsesLocation(action));
             return;
         }
 
         AddStepError(
             step,
-            $"local action has invalid runs.using '{Encoding.UTF8.GetString(span)}'; expected node20, node24, composite, or docker",
+            $"local action has invalid runs.using '{Encoding.UTF8.GetString(span)}'; expected node24, composite, or docker",
             BuildUsesLocation(action));
     }
 

@@ -1,26 +1,19 @@
-﻿using Seiton.Core.Generated;
+﻿using System.Text;
+using Seiton.Core.Generated;
+using Seiton.Core.Parsing;
 using Seiton.Core.Parsing.Ast;
 
 namespace Seiton.Core.Linting.Rules;
 
 /// <summary>
-/// Flags popular actions whose <c>runs.using</c> runtime is deprecated.
-/// The deprecated runner set reflects the GitHub Actions runner deprecation policy.
-/// When GitHub deprecates a new runner version, add it to <see cref="DeprecatedRunners"/>.
+/// Flags popular actions whose <c>runs.using</c> runtime GitHub no longer provides. GitHub runs such actions on Node 24.
+/// node16 or older is an error and node20 (removed 2026-09-23) is a warning.
+/// The runtime generation of each major comes from <c>maxDeprecatedMajorVersion</c> and <c>maxNode20MajorVersion</c>
+/// in <c>data/sources/popular-actions/targets.json</c>. When GitHub removes another runtime, add a threshold there
+/// and a case to <see cref="GetRuntimeSeverity"/>.
 /// </summary>
 public sealed class OutdatedActionRunnerRule() : RuleBase(RuleId.OutdatedActionRunner)
 {
-    // Deprecated Node.js runtimes on GitHub Actions runners.
-    // Update this list when GitHub announces new deprecations.
-    // See: https://github.blog/changelog/ (search "deprecation of node")
-    //   - node12: deprecated since 2022
-    //   - node16: deprecated since 2024
-    private static readonly byte[][] DeprecatedRunners =
-    [
-        "node12"u8.ToArray(),
-        "node16"u8.ToArray(),
-    ];
-
     public override string Name => "Outdated Action Runner Rule";
 
     public override void VisitStep(StepRef step)
@@ -42,30 +35,45 @@ public sealed class OutdatedActionRunnerRule() : RuleBase(RuleId.OutdatedActionR
             return;
         }
 
-        // Check version-aware deprecation first: if the major version is known to use a deprecated runner
-        var maxDeprecated = spec.GetMaxDeprecatedMajorVersion();
-        if (maxDeprecated > 0 && TryExtractMajorVersion(usesValue, out var majorVersion) && majorVersion <= maxDeprecated)
+        // Version-aware check first: the major of the reference decides its runtime generation.
+        if (TryExtractMajorVersion(usesValue, out var majorVersion))
         {
-            var usesStr = actionExec.Uses.Decode();
-            AddStepError(step, $"the runner of \"{usesStr}\" action is too old to run on GitHub Actions. update the action's version to fix this issue", actionExec.Uses.Range);
-            return;
+            var maxDeprecated = spec.GetMaxDeprecatedMajorVersion();
+            if (maxDeprecated > 0 && majorVersion <= maxDeprecated)
+            {
+                AddStepError(step, BuildMessage(actionExec.Uses.Decode(), "node16 or older"), actionExec.Uses.Range);
+                return;
+            }
+
+            var maxNode20 = spec.GetMaxNode20MajorVersion();
+            if (maxNode20 > 0 && majorVersion <= maxNode20)
+            {
+                AddStepWarning(step, BuildMessage(actionExec.Uses.Decode(), "node20"), actionExec.Uses.Range);
+                return;
+            }
         }
 
-        // Fallback: check the catalog's current runs.using value
+        // Fallback: the catalog's runs.using, which is the runtime of the latest major.
         var runsUsing = spec.GetRunsUsing();
-        if (runsUsing.IsEmpty)
+        var severity = GetRuntimeSeverity(runsUsing);
+        if (severity is null)
         {
             return;
         }
 
-        if (!IsDeprecated(runsUsing))
+        var message = BuildMessage(actionExec.Uses.Decode(), Encoding.UTF8.GetString(runsUsing));
+        if (severity == DiagnosticSeverity.Error)
         {
-            return;
+            AddStepError(step, message, actionExec.Uses.Range);
         }
-
-        var usesStr2 = actionExec.Uses.Decode();
-        AddStepError(step, $"the runner of \"{usesStr2}\" action is too old to run on GitHub Actions. update the action's version to fix this issue", actionExec.Uses.Range);
+        else
+        {
+            AddStepWarning(step, message, actionExec.Uses.Range);
+        }
     }
+
+    private static string BuildMessage(string uses, string runtime)
+        => $"the runner of \"{uses}\" action is {runtime}, which GitHub Actions no longer provides. GitHub runs the action on Node 24 instead. update the action's version to fix this issue";
 
     /// <summary>
     /// Extracts the major version number from a uses value like "actions/checkout@v3".
@@ -116,16 +124,22 @@ public sealed class OutdatedActionRunnerRule() : RuleBase(RuleId.OutdatedActionR
         return true;
     }
 
-    internal static bool IsDeprecated(ReadOnlySpan<byte> runsUsing)
+    /// <summary>
+    /// Returns the severity for a <c>runs.using</c> value that GitHub no longer provides, or null when it still provides it.
+    /// The catalog stores the value as written in <c>action.yml</c>, so the comparison is exact.
+    /// </summary>
+    internal static DiagnosticSeverity? GetRuntimeSeverity(ReadOnlySpan<byte> runsUsing)
     {
-        for (var i = 0; i < DeprecatedRunners.Length; i++)
+        if (runsUsing.SequenceEqual("node12"u8) || runsUsing.SequenceEqual("node16"u8))
         {
-            if (runsUsing.SequenceEqual(DeprecatedRunners[i]))
-            {
-                return true;
-            }
+            return DiagnosticSeverity.Error;
         }
 
-        return false;
+        if (runsUsing.SequenceEqual("node20"u8))
+        {
+            return DiagnosticSeverity.Warning;
+        }
+
+        return null;
     }
 }

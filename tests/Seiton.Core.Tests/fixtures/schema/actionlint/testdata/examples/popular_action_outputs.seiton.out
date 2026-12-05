@@ -1,3 +1,4 @@
 test.yaml:8:19: property "cache" is not defined in "steps" context; no properties are defined [expression]
+test.yaml:10:15: the runner of "actions/cache@v4" action is node20, which GitHub Actions no longer provides. GitHub runs the action on Node 24 instead. update the action's version to fix this issue [action]
 test.yaml:10:28: 'actions/cache@v4' is not pinned to a full-length commit SHA. see https://github.com/actions/cache/tree/v4 (fixable with --fix --enable-pin-network) [action]
 test.yaml:18:19: property "cache_hit" is not defined in "steps" context. Available properties are: cache-hit [expression]

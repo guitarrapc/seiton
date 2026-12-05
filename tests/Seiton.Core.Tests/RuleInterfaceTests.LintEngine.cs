@@ -495,31 +495,31 @@ public sealed partial class RuleInterfaceTests
     }
 
     [Test]
-    public async Task LintEngine_LocalActionInputsRule_Node20AndComposite_Allowed()
+    public async Task LintEngine_LocalActionInputsRule_Node24AndComposite_Allowed()
     {
         var rootDir = Path.Combine(Path.GetTempPath(), "seiton-local-action-ok-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
         var workflowsDir = Path.Combine(rootDir, ".github", "workflows");
         var actionsDir = Path.Combine(rootDir, ".github", "actions");
         Directory.CreateDirectory(workflowsDir);
-        Directory.CreateDirectory(Path.Combine(actionsDir, "n20"));
+        Directory.CreateDirectory(Path.Combine(actionsDir, "n24"));
         Directory.CreateDirectory(Path.Combine(actionsDir, "comp"));
 
-        var actionN20 = Path.Combine(actionsDir, "n20", "action.yml");
+        var actionN24 = Path.Combine(actionsDir, "n24", "action.yml");
         var actionComp = Path.Combine(actionsDir, "comp", "action.yml");
         var callerPath = Path.Combine(workflowsDir, "caller.yml");
 
         try
         {
-            File.WriteAllText(actionN20, NormalizeYaml("""
-            name: N20
-            description: Node20 action
+            File.WriteAllText(actionN24, NormalizeYaml("""
+            name: N24
+            description: Node24 action
             runs:
-              using: node20
+              using: node24
               main: index.js
             """), Encoding.UTF8);
 
             // Create the index.js file so file-existence check passes
-            File.WriteAllText(Path.Combine(actionsDir, "n20", "index.js"), "", Encoding.UTF8);
+            File.WriteAllText(Path.Combine(actionsDir, "n24", "index.js"), "", Encoding.UTF8);
 
             File.WriteAllText(actionComp, NormalizeYaml("""
             name: Comp
@@ -537,7 +537,7 @@ public sealed partial class RuleInterfaceTests
                 build:
                     runs-on: ubuntu-latest
                     steps:
-                        - uses: ./.github/actions/n20
+                        - uses: ./.github/actions/n24
                         - uses: ./.github/actions/comp
             """;
 
@@ -555,6 +555,82 @@ public sealed partial class RuleInterfaceTests
                 Directory.Delete(rootDir, recursive: true);
             }
         }
+    }
+
+    [Test]
+    public async Task LintEngine_LocalActionInputsRule_RunsUsing_TableDriven()
+    {
+        // GitHub runs every JavaScript action on Node 24. node12 and node16 are errors, node20 is a warning (D3),
+        // and only node24, composite, and docker are recommended. The runtime name is compared case-insensitively.
+        var cases = new (string Name, string Runs, DiagnosticSeverity? Severity, string[] Expected)[]
+        {
+            ("ng-node12", "  using: node12\n  main: index.js\n", DiagnosticSeverity.Error, ["local action uses deprecated runner 'node12' (runs.using); GitHub runs it on Node 24. use node24, composite, or docker"]),
+            ("ng-node16", "  using: node16\n  main: index.js\n", DiagnosticSeverity.Error, ["local action uses deprecated runner 'node16' (runs.using); GitHub runs it on Node 24. use node24, composite, or docker"]),
+            ("ng-node20", "  using: node20\n  main: index.js\n", DiagnosticSeverity.Warning, ["local action uses deprecated runner 'node20' (runs.using); GitHub runs it on Node 24. use node24, composite, or docker"]),
+            ("ng-node20-upper-case", "  using: Node20\n  main: index.js\n", DiagnosticSeverity.Warning, ["deprecated runner 'Node20'"]),
+            ("ng-unknown-runtime", "  using: node99\n  main: index.js\n", DiagnosticSeverity.Error, ["local action has invalid runs.using 'node99'; expected node24, composite, or docker"]),
+            ("ok-node24", "  using: node24\n  main: index.js\n", null, []),
+            ("ok-node24-upper-case", "  using: NODE24\n  main: index.js\n", null, []),
+            ("ok-composite", "  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n", null, []),
+            ("ok-docker", "  using: docker\n  image: docker://alpine:3.20\n", null, []),
+        };
+
+        foreach (var (name, runs, severity, expected) in cases)
+        {
+            var rootDir = Path.Combine(Path.GetTempPath(), "seiton-local-action-runs-using-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+            var workflowsDir = Path.Combine(rootDir, ".github", "workflows");
+            var actionDir = Path.Combine(rootDir, ".github", "actions", "runtime");
+            Directory.CreateDirectory(workflowsDir);
+            Directory.CreateDirectory(actionDir);
+            var callerPath = Path.Combine(workflowsDir, "caller.yml");
+
+            try
+            {
+                File.WriteAllText(Path.Combine(actionDir, "action.yml"), "name: Runtime\ndescription: runtime case\nruns:\n" + runs, Encoding.UTF8);
+                File.WriteAllText(Path.Combine(actionDir, "index.js"), "", Encoding.UTF8);
+                File.WriteAllText(callerPath, NormalizeYaml("""
+                on: push
+                jobs:
+                    build:
+                        runs-on: ubuntu-latest
+                        steps:
+                            - uses: ./.github/actions/runtime
+                """), Encoding.UTF8);
+
+                using var result = new LintEngine([new LocalActionInputsRule()])
+                    .Check(File.ReadAllBytes(callerPath), callerPath);
+                var diagnostics = result.Diagnostics
+                    .Where(static x => x.RuleId == "local-action-inputs" && x.Message.Contains("runs.using", StringComparison.Ordinal))
+                    .ToArray();
+                var observed = string.Join(" | ", diagnostics.Select(static x => $"{x.Severity}: {x.Message}"));
+
+                if (severity is null)
+                {
+                    if (diagnostics.Length != 0)
+                    {
+                        throw new InvalidOperationException($"case={name} expected no runs.using diagnostic, observed={observed}");
+                    }
+
+                    continue;
+                }
+
+                if (diagnostics.Length != 1
+                    || diagnostics[0].Severity != severity
+                    || !expected.All(e => diagnostics[0].Message.Contains(e, StringComparison.Ordinal)))
+                {
+                    throw new InvalidOperationException($"case={name} expected={severity}: {string.Join(", ", expected)} observed={observed}");
+                }
+            }
+            finally
+            {
+                if (Directory.Exists(rootDir))
+                {
+                    Directory.Delete(rootDir, recursive: true);
+                }
+            }
+        }
+
+        await Assert.That(cases.Length).IsGreaterThan(0);
     }
 
     [Test]

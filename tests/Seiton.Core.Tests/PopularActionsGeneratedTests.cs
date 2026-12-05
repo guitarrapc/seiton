@@ -1,4 +1,7 @@
-﻿using Seiton.Core.Generated;
+﻿using System.Text;
+using Seiton.Core.Generated;
+using Seiton.Core.Linting;
+using Seiton.Core.Parsing;
 using Seiton.Core.Linting.Rules;
 
 namespace Seiton.Core.Tests;
@@ -94,49 +97,44 @@ public sealed class PopularActionsGeneratedTests
         // checkout has "ref" and "commit" as outputs
         await Assert.That(outputs.Length).IsGreaterThan(0);
     }
+
+    [Test]
+    [Arguments("actions/checkout@v7", 3, 4)]
+    [Arguments("actions/setup-go@v7", 4, 5)]
+    [Arguments("actions/download-artifact@v8", 3, 6)]
+    [Arguments("octokit/request-action@v3", 1, 2)]
+    [Arguments("rhysd/action-setup-vim@v1", 0, 0)]
+    public async Task GetRuntimeThresholds_MatchMeasuredMajors(string uses, int maxDeprecated, int maxNode20)
+    {
+        PopularActions.TryGet(Encoding.UTF8.GetBytes(uses), out var spec);
+
+        await Assert.That(spec.GetMaxDeprecatedMajorVersion()).IsEqualTo(maxDeprecated);
+        await Assert.That(spec.GetMaxNode20MajorVersion()).IsEqualTo(maxNode20);
+    }
 }
 
 public sealed class OutdatedActionRunnerRuleLogicTests
 {
     [Test]
-    public async Task IsDeprecated_Node12_ReturnsTrue()
+    [Arguments("node12", DiagnosticSeverity.Error)]
+    [Arguments("node16", DiagnosticSeverity.Error)]
+    [Arguments("node20", DiagnosticSeverity.Warning)]
+    public async Task GetRuntimeSeverity_RemovedRuntime_ReturnsSeverity(string runsUsing, DiagnosticSeverity expected)
     {
-        var result = OutdatedActionRunnerRule.IsDeprecated("node12"u8);
-        await Assert.That(result).IsTrue();
+        var result = OutdatedActionRunnerRule.GetRuntimeSeverity(Encoding.UTF8.GetBytes(runsUsing));
+        await Assert.That(result).IsEqualTo(expected);
     }
 
     [Test]
-    public async Task IsDeprecated_Node16_ReturnsTrue()
+    [Arguments("node24")]
+    [Arguments("composite")]
+    [Arguments("docker")]
+    [Arguments("")]
+    [Arguments("Node20")]
+    public async Task GetRuntimeSeverity_ProvidedOrUnknownRuntime_ReturnsNull(string runsUsing)
     {
-        var result = OutdatedActionRunnerRule.IsDeprecated("node16"u8);
-        await Assert.That(result).IsTrue();
-    }
-
-    [Test]
-    public async Task IsDeprecated_Node20_ReturnsFalse()
-    {
-        var result = OutdatedActionRunnerRule.IsDeprecated("node20"u8);
-        await Assert.That(result).IsFalse();
-    }
-
-    [Test]
-    public async Task IsDeprecated_Composite_ReturnsFalse()
-    {
-        var result = OutdatedActionRunnerRule.IsDeprecated("composite"u8);
-        await Assert.That(result).IsFalse();
-    }
-
-    [Test]
-    public async Task IsDeprecated_Empty_ReturnsFalse()
-    {
-        var result = OutdatedActionRunnerRule.IsDeprecated(ReadOnlySpan<byte>.Empty);
-        await Assert.That(result).IsFalse();
-    }
-
-    [Test]
-    public async Task IsDeprecated_Docker_ReturnsFalse()
-    {
-        var result = OutdatedActionRunnerRule.IsDeprecated("docker"u8);
-        await Assert.That(result).IsFalse();
+        // The catalog stores runs.using as written in action.yml, so the comparison is exact.
+        var result = OutdatedActionRunnerRule.GetRuntimeSeverity(Encoding.UTF8.GetBytes(runsUsing));
+        await Assert.That(result).IsNull();
     }
 }
