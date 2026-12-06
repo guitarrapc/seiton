@@ -432,8 +432,8 @@ YAML anchors are an error in action metadata (§3.1.1).
 - The value is a literal string: `read`, `write`, `write-only`, or `none`. The comparison is case-sensitive.
 - Expressions are not accepted. The context availability table in the GitHub Docs lists no contexts for `cache-mode` or `jobs.<job_id>.cache-mode`, so a `${{ }}` value is reported as an invalid value like any other string outside the set.
 - Validity follows the decoded YAML scalar, not the source text. `cache-mode: "\x77rite"` is the value `write`. The invalid-value message shows the decoded value.
-- The meaning is stored next to the node as `CacheModeKind`: `Unspecified` (key absent or not a scalar), `Read`, `Write`, `WriteOnly`, `None`, or `Invalid`. Consumers decide from the kind and use the node only for presence and location.
-- The node is stored even when the value is invalid, so that later analysis can still locate it.
+- `CacheModeKind` uses `Unspecified` for an absent key and `Invalid` for a malformed value. Its valid values are `Read`, `Write`, `WriteOnly`, and `None`. Rules use the kind to determine whether a job inherits the workflow value.
+- A scalar keeps its node and location even if its value is invalid. A sequence or mapping has no scalar node.
 - An absent key leaves the field empty. The parser does not compute the trigger-dependent default that GitHub applies.
 - In action-metadata mode `cache-mode` is not a root key and is reported as an unexpected key.
 

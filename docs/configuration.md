@@ -252,10 +252,10 @@ rules:
       - mirror.example.net:5000
 
   # Extend the low-trust trigger set that cache-poisoning-trigger considers.
-  # Built-in: pull_request_target, workflow_run, issue_comment
+  # Built-in: pull_request_target and events any user can start (issue_comment, issues, ...). See rules.md.
   cache-poisoning-trigger:
     untrusted-triggers:
-      - discussion
+      - check_suite
 
   # Extend the trigger set that self-hosted-runner-trigger considers untrusted.
   self-hosted-runner-trigger:
@@ -383,7 +383,7 @@ Some rules accept additional configuration keys. All additive list keys append t
 | `runner-label` | `known-hosted-labels` | Additional GitHub-hosted runner labels to treat as known (appended to built-in set). |
 | `runner-no-latest` | `fix-mapping` | Map of label → replacement pairs for auto-fix and custom detection. |
 | `credentials` | `public-registries` | Additional container registries to treat as public (appended to built-in set). |
-| `cache-poisoning-trigger` | `untrusted-triggers` | Additional low-trust triggers; appended to built-in set (`pull_request_target`, `workflow_run`, `issue_comment`). |
+| `cache-poisoning-trigger` | `untrusted-triggers` | Additional low-trust triggers; appended to the built-in set (see [rules.md](rules.md#cache-poisoning-trigger)). |
 | `self-hosted-runner-trigger` | `untrusted-triggers` | Additional trigger events to treat as untrusted for self-hosted runner checks (appended to built-in set). |
 | `unredacted-secrets` | `output-commands` | Additional shell commands to watch for secret printing (appended to built-in set). |
 | `expr-undefined-var` | `assume-events` | Additional event names to assume when evaluating event-scoped expressions. |
@@ -496,13 +496,13 @@ Behavior:
 <a id="cache-poisoning-triggeruntrusted-triggers"></a>
 #### `cache-poisoning-trigger.untrusted-triggers`
 
-Additional trigger event names treated as low-trust by `cache-poisoning-trigger` (additive to the built-in set: `pull_request_target`, `workflow_run`, `issue_comment`).
+Additional trigger event names treated as low-trust by `cache-poisoning-trigger`. They are added to the built-in set: `pull_request_target` and the default-branch events that any GitHub user can start. Use this key for default-branch events that only apps or maintainers start, such as `check_suite` or `label`. Only webhook event names match; `schedule`, `workflow_dispatch`, `repository_dispatch`, `workflow_call`, and `image_version` are ignored. See [rules.md](rules.md#cache-poisoning-trigger) for the full list.
 
 ```yaml
 rules:
   cache-poisoning-trigger:
     untrusted-triggers:
-      - discussion
+      - check_suite
 ```
 
 <a id="self-hosted-runner-triggeruntrusted-triggers"></a>

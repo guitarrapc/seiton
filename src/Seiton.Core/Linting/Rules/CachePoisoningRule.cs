@@ -91,10 +91,17 @@ public sealed class CachePoisoningRule() : RuleBase(RuleId.CachePoisoning)
 
             var webhook = workflow.On[i].AsWebhook();
             var hook = webhook.Hook.Value;
+            // Match event families because outside activity can start default-branch runs in public repositories.
             if (WebhookTypes.TryGet(hook, out _, out var spec)
                 && spec.Id is WebhookTypes.EventId.PullRequestTarget
                     or WebhookTypes.EventId.WorkflowRun
-                    or WebhookTypes.EventId.IssueComment)
+                    or WebhookTypes.EventId.IssueComment
+                    or WebhookTypes.EventId.Discussion
+                    or WebhookTypes.EventId.DiscussionComment
+                    or WebhookTypes.EventId.Fork
+                    or WebhookTypes.EventId.Gollum
+                    or WebhookTypes.EventId.Issues
+                    or WebhookTypes.EventId.Watch)
             {
                 return true;
             }
@@ -132,7 +139,7 @@ public sealed class CachePoisoningRule() : RuleBase(RuleId.CachePoisoning)
         var jobs = workflow.Jobs;
         for (var i = 0; i < jobs.Count; i++)
         {
-            if (!jobs.GetAt(i).Value.CacheMode.HasValue)
+            if (jobs.GetAt(i).Value.CacheModeKind == CacheModeKind.Unspecified)
             {
                 return true;
             }

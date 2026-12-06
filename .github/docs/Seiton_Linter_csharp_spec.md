@@ -283,7 +283,7 @@ The current default rule scope in C# is:
 | Rule ID | C# Implementation Notes |
 |---|---|
 | `job-structure` | — |
-| `reusable-workflow` | Uses `LocalReusableWorkflowOutputResolver` and `ActionRefHelpers.ResolveLocalReferenceBaseDirectory` for `./` and `$/` contract validation. Enforces `$/.github/workflows/{filename}` and rejects `$/` when GHES is configured. |
+| `reusable-workflow` | Resolves `./` and `$/` through `ActionRefHelpers.ResolveLocalReferenceBaseDirectory` and parses the local workflow to read its contract. Enforces `$/.github/workflows/{filename}` and rejects `$/` when GHES is configured. A local contract retains the first job per request mode because later jobs with the same mode cannot be the first to exceed a caller's cap. |
 | `permissions` | — |
 | `deprecated-permissions` | Retired-scope notes come from `PermissionScopes.GetDeprecationNote` (generated from `data/sources/permissions/github/permissions.json`); lookup is UTF-8 span based so active scopes materialize no strings. |
 | `popular-action-inputs` | Catalog-driven via `PopularActions` generated code. Edit-distance uses `EditDistance` helper. |

@@ -4574,7 +4574,7 @@ public sealed partial class RuleInterfaceTests
     public async Task LintEngine_CachePoisoning_AdditionalUntrustedTriggers_EmitWarning()
     {
         var yaml = """
-        on: discussion
+        on: release
         jobs:
             build:
                 runs-on: ubuntu-latest
@@ -4594,7 +4594,7 @@ public sealed partial class RuleInterfaceTests
             {
                 Rules = new Dictionary<string, RuleConfig>
                 {
-                    ["cache-poisoning-trigger"] = new RuleConfig { UntrustedTriggers = (string[])["discussion"] },
+                    ["cache-poisoning-trigger"] = new RuleConfig { UntrustedTriggers = (string[])["release"] },
                 },
             });
 

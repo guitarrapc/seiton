@@ -51,10 +51,10 @@ public static class LintConfigLibrary
           #     - ghcr.io
 
           # Add low-trust triggers for cache poisoning checks.
-          # Built-in: pull_request_target, workflow_run, issue_comment
+          # Built-in: pull_request_target and events any user can start (issue_comment, issues, ...)
           # cache-poisoning-trigger:
           #   untrusted-triggers:
-          #     - discussion
+          #     - check_suite
 
           # Add untrusted triggers for self-hosted runner checks.
           # self-hosted-runner-trigger:

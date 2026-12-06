@@ -179,8 +179,76 @@ public sealed partial class RuleInterfaceTests
         await AssertRuleCases(new CachePoisoningRule(), "cache-poisoning-trigger", cases);
     }
 
-    // Explicit write-capable `cache-mode` on a low-trust trigger (linter spec §5.8.4).
-    // Variables: low-trust trigger (yes/no), workflow-level mode, job-level mode.
+    [Test]
+    public async Task RuleRegression_CachePoisoningRule_BuiltInTriggerSet_TableDriven()
+    {
+        string[] lowTrust =
+        [
+            "discussion", "discussion_comment", "fork", "gollum", "issues", "watch",
+        ];
+        string[] notLowTrust =
+        [
+            // May write default-branch caches by default.
+            "push", "workflow_dispatch", "repository_dispatch", "delete", "registry_package", "page_build", "schedule",
+            // Cache scope comes from the PR, event ref, or caller.
+            "pull_request", "pull_request_review", "pull_request_review_comment", "create", "deployment",
+            "deployment_status", "merge_group", "release", "workflow_call",
+            // Default branch, but started by apps or CI integrations, not directly by an outside user.
+            "check_run", "check_suite", "status",
+            // Default branch, but only maintainers can start them.
+            "branch_protection_rule", "image_version", "label", "milestone", "public",
+        ];
+
+        static string Workflow(string trigger)
+        {
+            var on = trigger switch
+            {
+                "schedule" => "on:\n    schedule:\n        - cron: '0 0 * * *'",
+                "image_version" => "on:\n    image_version:\n        names: [my-image]",
+                _ => $"on: {trigger}",
+            };
+            return on + """
+
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - uses: actions/cache@v4
+                          with:
+                              path: ~/.npm
+                              key: npm-${{ runner.os }}
+            """;
+        }
+
+        var cases = lowTrust
+            .Select(x => new RuleCase($"ng-cache-on-{x}", Workflow(x), ["write-capable cache action", "low-trust triggers"]))
+            .Concat(notLowTrust.Select(x => new RuleCase($"ok-cache-on-{x}", Workflow(x), [])))
+            .ToArray();
+
+        await Assert.That(notLowTrust.Length).IsGreaterThanOrEqualTo(lowTrust.Length);
+        await AssertRuleCases(new CachePoisoningRule(), "cache-poisoning-trigger", cases);
+    }
+
+    [Test]
+    [Arguments("[]")]
+    [Arguments("{}")]
+    public async Task RuleRegression_CachePoisoningRule_InvalidJobCacheModeDoesNotInherit(string invalid)
+    {
+        var yaml = $$"""
+            on: issues
+            cache-mode: write
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    cache-mode: {{invalid}}
+                    steps:
+                        - run: echo ok
+            """;
+
+        await AssertRuleCases(new CachePoisoningRule(), "cache-poisoning-trigger",
+            [new RuleCase("ok-invalid-job-mode", yaml, [])]);
+    }
+
     [Test]
     public async Task RuleRegression_CachePoisoningRule_CacheMode_TableDriven()
     {
@@ -550,7 +618,7 @@ public sealed partial class RuleInterfaceTests
     public async Task CachePoisoningRule_CacheModeWrite_UsesConfiguredUntrustedTriggers()
     {
         var yaml = """
-        on: discussion_comment
+        on: create
         jobs:
           build:
             runs-on: ubuntu-latest
@@ -569,7 +637,7 @@ public sealed partial class RuleInterfaceTests
             {
                 Rules = new Dictionary<string, RuleConfig>
                 {
-                    ["cache-poisoning-trigger"] = new RuleConfig { UntrustedTriggers = (string[])["discussion_comment"] },
+                    ["cache-poisoning-trigger"] = new RuleConfig { UntrustedTriggers = (string[])["create"] },
                 },
             });
 

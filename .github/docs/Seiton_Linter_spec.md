@@ -167,7 +167,7 @@ Column definitions:
 | Rule ID | Default | Network | Required Behavior Summary |
 |---|---|---|---|
 | `job-structure` | ✓ | — | Validate core job shape constraints: `uses` is mutually exclusive with `steps`/`runs-on`, and each job requires either reusable-call form or executable form. |
-| `reusable-workflow` | ✓ | — | Validate reusable workflow call semantics: `with`/`secrets` require `uses`, reusable-call jobs reject incompatible execution keys, and `./` or `$/` same-repository calls validate contracts when statically resolvable. The `$/` form must be `$/.github/workflows/{filename}` and is rejected for GHES targets. |
+| `reusable-workflow` | ✓ | — | Validate reusable workflow call semantics: `with`/`secrets` require `uses`, reusable-call jobs reject incompatible execution keys, and `./` or `$/` same-repository calls validate contracts when statically resolvable. The `$/` form must be `$/.github/workflows/{filename}` and is rejected for GHES targets. For those calls, an explicit caller `cache-mode` (job-level, or inherited from the workflow level) caps what the called workflow may request: `read` allows `read`/`none`, `write-only` allows `write-only`/`none`, `none` allows `none`, and no value or `write` allows any. A called workflow's `cache-mode` that takes effect outside the cap is an error at the caller's `uses`, because GitHub rejects the run. A workflow-level value counts only when a job inherits it. One error is reported per call. |
 | `local-action-inputs` | ✓ | — | Validate `./`, `../`, or `$/` local action `with:` inputs against parsed `action.yml`/`action.yaml`: unknown/missing/deprecated inputs, decoded `runs.using` values, description presence, env constraints, JS entry-point existence, and branding forwarding. `node12` and `node16` are errors. `node20` is a warning on GitHub Cloud and is accepted when `network.github.ghes-api-url` is configured. `node24`, `composite`, and `docker` are accepted. |
 | `permissions` | ✓ | — | Validate `permissions` value domain (scalar: `read-all`/`write-all`; scopes: `read`/`write`/`none`). Warn on scalar values recommending explicit per-scope mapping. |
 | `deprecated-permissions` | ✓ | — | Warn when `permissions` declares a scope GitHub has retired. Retired scopes stay valid for `permissions` because GitHub Actions still accepts them; this rule prompts their removal. |
@@ -212,7 +212,7 @@ Column definitions:
 | `workflow-secrets` | ✓ | — | Error when workflow-level `env` assigns `secrets.*`/`github.token` in multi-job workflows. |
 | `job-secrets` | ✓ | — | Error when job-level `env` assigns `secrets.*`/`github.token` in multi-step jobs. |
 | `action-shell-is-required` | ✓ | — | Error when a composite action `run` step omits explicit `shell`. |
-| `cache-poisoning-trigger` | ✓ | — | Warn when write-capable `actions/cache` steps, or an explicit `cache-mode: write` / `write-only`, appear in workflows with low-trust triggers that can run on the default-branch cache scope (`pull_request_target`, `workflow_run`, `issue_comment`). |
+| `cache-poisoning-trigger` | ✓ | — | Warn when write-capable `actions/cache` steps, or an explicit `cache-mode: write` / `write-only`, appear in workflows with low-trust triggers that can run on the default-branch cache scope (built-in set in §5.8.4). |
 | `self-hosted-runner-trigger` | ✓ | — | Warn when self-hosted runners are used with untrusted triggers. |
 | `unredacted-secrets` | ✓ | — | Warn when secret-derived env vars are printed without redaction-safe handling. |
 | `secrets-outside-env` | ✓ | — | Warn when `secrets.*` is referenced in non-`env` sinks (`if`, `uses`, reusable call inputs). |
@@ -651,11 +651,26 @@ rules:
 
 Built-in low-trust triggers for `cache-poisoning-trigger` (aligned with [GitHub Actions dependency caching — cache access for low-trust workflow triggers](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers)):
 
-- `pull_request_target`
-- `workflow_run`
-- `issue_comment`
+By default, only `push`, `workflow_dispatch`, `repository_dispatch`, `delete`, `registry_package`, `page_build`, and `schedule` can write caches in the default branch's scope. Other events that resolve to the default branch get read-only access unless an explicit write-capable `cache-mode` overrides it. The built-in set covers default-branch events that can result from outside user activity in a public repository. The rule matches event names regardless of activity filters. See the [events reference](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows).
 
-`pull_request` is intentionally excluded: caches created by `pull_request` runs are scoped to the merge ref and do not write to the default-branch cache scope.
+`discussion`, `discussion_comment`, `fork`, `gollum`, `issue_comment`, `issues`, `pull_request_target`, `watch`, `workflow_run`.
+
+`gollum` is included because a public repository's wiki can be open to every user. `workflow_run` is included because a fork pull request can start the triggering workflow.
+
+Excluded although they run on the default branch with read-only cache access:
+
+- `check_run`, `check_suite`, `status`: apps and CI integrations start them, not an outside user directly.
+- `branch_protection_rule`, `image_version`, `label`, `milestone`, `public`: only users with triage, write, or admin permission start them.
+
+A user who wants these reported adds them to `untrusted-triggers` (all except `image_version`, see below). An explicit `cache-mode: write` on these events is the maintainer's own choice, so it is not reported by default.
+
+Other exclusions:
+
+- `pull_request`, `pull_request_review`, `pull_request_review_comment`: pull request caches are scoped to the merge ref. A merged `pull_request` run can have a branch as its `GITHUB_REF`.
+- `create`, `deployment`, `deployment_status`, `merge_group`, `release`: they run on their own ref.
+- `workflow_call`: it runs on the caller's ref.
+
+Configured `untrusted-triggers` match webhook events only. Events that the parser gives their own kind (`schedule`, `workflow_dispatch`, `workflow_call`, `repository_dispatch`, `image_version`) are not matched.
 
 Evaluation scope:
 

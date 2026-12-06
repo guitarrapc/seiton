@@ -6,7 +6,7 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are implemented and not merged. F2 is implemented on branch `feature/node20-removal` and not merged. The other findings are not started.
+F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are implemented on branch `follow-spec/f4-f10-cache` and not merged. The other findings are not started.
 
 | Item | Value |
 |---|---|
@@ -31,15 +31,15 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 | ID | Priority | Upstream fact | Seiton today | Effect | Evidence | Status |
 |---|---|---|---|---|---|---|
 | F1 | High | Workflow dependency lockfiles are generally available (2026-10-28) | Offline rules: implemented. Before: `actions.lock` was ignored. Online rules still ignore it | Before: false positive, and `--fix` made the workflow disagree with its lockfile | Reproduced (dry run), upstream guide | Offline rules: done (#233). Online rules: not started |
-| F2 | High | Node 20 removed (2026-09-23) | Only node12 and node16 are known as deprecated | Missed finding | Reproduced | Implemented (2026-12-06), not merged |
-| F3 | High | `ubuntu-22.04*` deprecated (2026-09-17), VS2026 labels deprecated (2026-12-01) | `deprecated-labels.json` is empty and no rule reads it | Missed finding | Reproduced | Implemented (2026-12-05), not merged |
-| F4 | High | Only seven triggers may write the default-branch cache | Three low-trust triggers are built in | Missed finding | Reproduced | Not started |
+| F2 | High | Node 20 removed (2026-09-23) | Only node12 and node16 are known as deprecated | Missed finding | Reproduced | Done (#239) |
+| F3 | High | `ubuntu-22.04*` deprecated (2026-09-17), VS2026 labels deprecated (2026-12-01) | `deprecated-labels.json` is empty and no rule reads it | Missed finding | Reproduced | Done (`2be67653`) |
+| F4 | High | Only seven triggers may write the default-branch cache | Three low-trust triggers are built in | Missed finding | Reproduced | Implemented (2026-12-06), not merged |
 | F5 | High | `stacked` activity type (stacked pull requests GA 2026-10-06) | `unsupported activity type: stacked` | False-positive error | Reproduced | Done (#238) |
 | F8 | High | New majors of five popular actions | Catalog holds the previous majors | False-positive errors and warnings | Reproduced | Done (`ea400f48`) |
-| F6 | Medium | `xcode-27*` labels run macOS 27 | OS family is not recognized | Missed finding | Reproduced | Implemented (2026-12-05), not merged |
+| F6 | Medium | `xcode-27*` labels run macOS 27 | OS family is not recognized | Missed finding | Reproduced | Done (`2be67653`) |
 | F7 | Medium | — | The weekly workflow never fetches upstream | Drift is not detected | Source, run history | Done (#238) |
-| F9 | Medium | `ubuntu-latest` is 26.04, `macos-latest` is 26 | `fix-mapping` examples use 24.04 and 15 | Copying the example downgrades the image | Source | Implemented (2026-12-05), not merged |
-| F10 | Medium | A called workflow may not request more cache access than its caller allows | Not checked | Missed finding | Reproduced | Not started |
+| F9 | Medium | `ubuntu-latest` is 26.04, `macos-latest` is 26 | `fix-mapping` examples use 24.04 and 15 | Copying the example downgrades the image | Source | Done (`2be67653`) |
+| F10 | Medium | A called workflow may not request more cache access than its caller allows | Not checked | Missed finding | Reproduced | Implemented (2026-12-06), not merged |
 | F11 | Medium | `pull_request_target` is blocked by default in public repositories from 2026-12-02 | `dangerous-triggers` documentation does not say so | Outdated guidance | Documentation | Not started |
 | F15 | Medium | The server trims trailing newlines in `if:` and `runs-on:` | A block scalar with a trailing newline is reported in both fields | False-positive warnings | Reproduced, upstream pull request | Not started. Needs D11 and one run on GitHub |
 | F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced | Not started. Needs one run on GitHub (D10) |
@@ -168,17 +168,25 @@ Measured `runs.using` per major:
 
 ### 3.4 F4: Low-trust triggers
 
-**Upstream.** The dependency caching reference says only `push`, `workflow_dispatch`, `repository_dispatch`, `delete`, `registry_package`, `page_build`, and `schedule` can write caches in the default branch's scope. Any other event that resolves to the default branch gets read-only access. `pull_request_target`, `issue_comment`, and `workflow_run` are given as examples.
+**Upstream.** By default, only `push`, `workflow_dispatch`, `repository_dispatch`, `delete`, `registry_package`, `page_build`, and `schedule` can write caches in the default branch's scope. Other events that resolve to the default branch get read-only access unless an explicit write-capable `cache-mode` overrides it. The dependency caching reference gives `pull_request_target`, `issue_comment`, and `workflow_run` as examples.
 
 **Seiton today.** Only those three examples are built in. A workflow on `issues`, `discussion`, `fork`, `gollum`, and `watch` with `cache-mode: write` and `actions/cache` gives 0 issues.
 
 **Change.** Extend the built-in set to the events whose `GITHUB_REF` is the default branch in the events reference, minus the seven:
 
-`branch_protection_rule`, `check_run`, `check_suite`, `discussion`, `discussion_comment`, `fork`, `gollum`, `image_version`, `issue_comment`, `issues`, `label`, `milestone`, `public`, `status`, `watch`, `workflow_run`, plus `pull_request_target` (base branch).
+`branch_protection_rule`, `check_run`, `check_suite`, `discussion`, `discussion_comment`, `fork`, `gollum`, `image_version`, `issue_comment`, `issues`, `label`, `milestone`, `public`, `pull_request_target`, `status`, `watch`, `workflow_run`.
 
-Not included: `pull_request`, `pull_request_review`, `pull_request_review_comment` (merge ref), `create`, `deployment`, `deployment_status`, `merge_group`, `release` (own ref), and `workflow_call` (the caller's ref). `self-hosted-runner-trigger` has its own set and does not change.
+Not included: `pull_request`, `pull_request_review`, `pull_request_review_comment` (PR cache scope), `create`, `deployment`, `deployment_status`, `merge_group`, `release` (own ref), and `workflow_call` (the caller's ref). `self-hosted-runner-trigger` has its own set and does not change.
 
 **Tests.** One reported case per added event, and one not-reported case for each of the seven and each excluded event. Negative cases must not be fewer than positive cases.
+
+**Implemented** (2026-12-06, `Seiton_Linter_spec.md` §4.4 and §5.8.4, `Seiton_Configuration_spec.md`). What differs from the plan above:
+
+- The built-in set adds six default-branch event families that can result from outside user activity: `discussion`, `discussion_comment`, `fork`, `gollum`, `issues`, and `watch`. With the original three, the set has nine events. The rule matches event names regardless of activity filters. A broader default would also flag events reserved for apps and maintainers, and `untrusted-triggers` only adds events.
+- Left out, and documented as events to add through `untrusted-triggers`: `check_run`, `check_suite`, `status` (started by apps and CI integrations) and `branch_protection_rule`, `label`, `milestone`, `public` (started by users with triage, write, or admin permission). `image_version` is also left out; it has its own event kind, so `untrusted-triggers`, which matches webhook events only, cannot add it.
+- Two existing tests used `discussion` and `discussion_comment` as triggers that only the configuration adds. They now use `release` and `create`, which stay outside the built-in set. The examples in `docs/configuration.md`, the `seiton init` template, and the skill reference (`src/Seiton/Skills`, and the installed copies under `.claude/` and `.agents/`) changed from `discussion` to `check_suite`, a default-branch event that the built-in set leaves out.
+- The built-in list is written in full only in `Seiton_Linter_spec.md` §5.8.4 and `docs/rules.md`. The other documents refer to them.
+- Tests: one table of 30 cases (6 reported, 24 not reported). Each version of the table failed before the rule change it tests.
 
 ### 3.5 F5: `stacked` activity type
 
@@ -293,6 +301,14 @@ Other examples keep `ubuntu-24.04`, which is supported and is the convention in 
 
 **Tests.** The full 5 × 5 table (caller value including absent × called value including absent), workflow-level inheritance on the caller side, job override on the called side, and a called workflow that cannot be resolved (not reported).
 
+**Implemented** (2026-12-06, `Seiton_Linter_spec.md` §4.4, `docs/rules.md`). What differs from the plan above:
+
+- One error per call. When several values in the called workflow are outside the cap, the message names the first: the workflow-level value, then jobs in file order.
+- The message names the caller's value, the allowed values, and where the called workflow asks for more, for example `jobs.'call' calls local reusable workflow './.github/workflows/reusable.yml' with cache-mode 'read', which allows only 'read' or 'none', but jobs.'build' in the called workflow requests 'write'; the run will not start`.
+- A job-level value in the called workflow counts even when that job itself calls another reusable workflow. The documents do not separate a job's own request from a cap it passes on.
+- Invalid values on either side are not reported here, because they have no allowed set. Remote calls are not checked, because the called file is not read.
+- Tests: the 5 × 5 table (7 reported, 18 not reported), caller inheritance (3 cases), called job override (4 cases), one test for the location and the count, one for `$/`, and one for the cases that must not be reported (an unresolvable file, a remote call, an invalid caller value, an invalid called value). Five of the six tests failed before the rule change. The sixth, the not-reported cases, passed before and after.
+
 ### 3.11 F11: `pull_request_target` default policy
 
 **Change.** In `docs/rules.md`, `dangerous-triggers` states that GitHub blocks `pull_request_target` by default in public repositories from 2026-12-02 unless an Actions event policy allows it, that private and internal repositories and GitHub Enterprise Server are not affected, and links the announcement. The diagnostic does not change, because Seiton cannot see repository visibility or policy.
@@ -369,7 +385,7 @@ Each row is one pull request. Every step is independent of the others except whe
 | D1 | May `unpinned-uses` accept a step covered by the lockfile? This relaxes a rule. | Yes, only for steps of onboarded workflows, under the conditions in §3.1. | **Decided 2026-12-01: yes** |
 | D2 | Severity for node20 actions? | Warning. GitHub runs them on Node 24, so an error would overstate it and would newly fail every workflow on `checkout@v4`. Keep node12 and node16 as errors with a corrected message. | **Decided 2026-12-06: warning** |
 | D3 | Severity for a local action with `runs.using: node20`? | Warning, the same as D2. | **Decided 2026-12-06: warning** |
-| D4 | Follow the docs in full for low-trust triggers, or only events an outsider can trigger? | In full. The 2026-06-26 announcement limits it to events that outsiders can trigger, but the current reference does not. A save on any of these events is refused, so the step warning is correct for all of them. | No |
+| D4 | Follow GitHub's read-only defaults in full, or limit the built-in triggers to events an outsider can cause? | The built-in set covers nine event families that can result from outside activity. The rule matches event names regardless of activity filters. See §3.4. | No |
 | D5 | How to accept `stacked`: curated supplemental entry plus drift report, or merge the languageservices schema? | Curated entry plus drift report (§3.5). This replaces the audit's first proposal to add the schema as a third merged source. | **Decided 2026-12-05: curated entry plus drift report** |
 | D6 | Does the deprecated-label record carry dates? | Carry the replacement and URL for the message. Keep dates as data for maintainers, not for logic. | No |
 | D7 | Should a stale popular-actions major fail the weekly job? | No. Report it in the pull request body. | No |
@@ -449,6 +465,23 @@ The standard deviation is 1% or less in all 12 runs. An earlier base run had abo
 | Large, fix on | 83.55 KB | 83.99 KB | 2,614.70 μs | 2,570.16 μs | +1.7% |
 
 CPU usage from other applications was reported at about 37%. The standard deviations were 7% to 15%. The six means in this pair are within +10%, while an earlier pair with the base first measured +75% and +85% for Small. The cause of that difference is undetermined. The separate allocation probe found equal bytes for `actions/checkout@v5` and 456 B more per call on the branch for `actions/checkout@v4` in all six cases.
+
+**Step 6 (F4, F10) against `850c4909`** (2026-12-06). `850c4909` is `2be67653` plus F2 (#239). It was measured in a second worktree with the default job, in two pairs: base first, then branch first.
+
+| `LintEngine.Check` case | Allocated (base and branch) | Base, branch (pair 1) | Branch, base (pair 2) | Difference (pair 1, pair 2) |
+|---|---:|---:|---:|---:|
+| Small, fix off | 4.19 KB | 84.71, 87.59 μs | 77.60, 83.90 μs | +3.4%, −7.5% |
+| Small, fix on | 5.57 KB | 92.18, 90.55 μs | 87.96, 85.20 μs | −1.8%, +3.2% |
+| Medium, fix off | 11.26 KB | 619.93, 619.13 μs | 591.19, 604.28 μs | −0.1%, −2.2% |
+| Medium, fix on | 23.49 KB | 669.76, 660.55 μs | 649.40, 642.87 μs | −1.4%, +1.0% |
+| Large, fix off | 34.46 KB | 2,991.66, 3,228.97 μs | 2,932.75, 3,046.53 μs | +7.9%, −3.7% |
+| Large, fix on | 83.99 KB | 2,830.73, 3,331.80 μs | 2,812.36, 3,079.45 μs | +17.7%, −8.7% |
+
+Allocated bytes are equal in all 24 runs, which is the criterion. The means are about 1.7 times the stable runs of step 5, so the machine was loaded, and standard deviations were up to 10%. `Large, fix on` was +17.7% in the first pair, but the base run of that pair had a 9.3% standard deviation, and the branch was 8.7% faster in the second pair. All six means of the second pair are within +3.2%. The changed paths do little in this benchmark: the workflows are triggered by `push` and `workflow_dispatch` and have no reusable workflow call, so the added work is one comparison per event and one field store per workflow.
+
+The pairs above were measured with the first, 17-event F4 set. The narrowed nine-event set only removes event comparisons. One branch-only run after narrowing gave the same allocated bytes in all six cases. Its means were not compared, because they were not measured back to back with the base.
+
+With F4 (nine events) and F10: `Seiton.Core.Tests` 3106 passed and 1 skipped, `Seiton.Tests` 462, `Seiton.Update.Tests` 285, `Seiton.Playground.Tests` 192 passed and 1 skipped. No data changed, so `verify --dataset all` was not run.
 
 **Per step.** Follow `.claude/skills/test-first-development/SKILL.md`: failing test, implementation, full `dotnet test`, `verify --dataset all` when data changed.
 
