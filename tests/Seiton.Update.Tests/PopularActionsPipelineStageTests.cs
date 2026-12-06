@@ -514,7 +514,10 @@ public sealed class PopularActionsPipelineStageTests
     [Test]
     [Arguments(3, 3)]
     [Arguments(4, 3)]
-    public async Task ValidateTargetsConfig_WhenNode20ThresholdNotAboveDeprecatedThreshold_Throws(int maxDeprecated, int maxNode20)
+    [Arguments(-2, -1)]
+    [Arguments(-1, 0)]
+    [Arguments(0, -1)]
+    public async Task ValidateTargetsConfig_WhenRuntimeThresholdsInvalid_Throws(int maxDeprecated, int maxNode20)
     {
         var repoRoot = FindRepoRoot();
         var tempRepo = CreateTempRepoWithRaw(repoRoot);

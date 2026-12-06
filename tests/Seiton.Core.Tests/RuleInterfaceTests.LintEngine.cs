@@ -560,14 +560,13 @@ public sealed partial class RuleInterfaceTests
     [Test]
     public async Task LintEngine_LocalActionInputsRule_RunsUsing_TableDriven()
     {
-        // GitHub runs every JavaScript action on Node 24. node12 and node16 are errors, node20 is a warning (D3),
-        // and only node24, composite, and docker are recommended. The runtime name is compared case-insensitively.
         var cases = new (string Name, string Runs, DiagnosticSeverity? Severity, string[] Expected)[]
         {
             ("ng-node12", "  using: node12\n  main: index.js\n", DiagnosticSeverity.Error, ["local action uses deprecated runner 'node12' (runs.using); GitHub runs it on Node 24. use node24, composite, or docker"]),
             ("ng-node16", "  using: node16\n  main: index.js\n", DiagnosticSeverity.Error, ["local action uses deprecated runner 'node16' (runs.using); GitHub runs it on Node 24. use node24, composite, or docker"]),
             ("ng-node20", "  using: node20\n  main: index.js\n", DiagnosticSeverity.Warning, ["local action uses deprecated runner 'node20' (runs.using); GitHub runs it on Node 24. use node24, composite, or docker"]),
             ("ng-node20-upper-case", "  using: Node20\n  main: index.js\n", DiagnosticSeverity.Warning, ["deprecated runner 'Node20'"]),
+            ("ng-node20-escaped", "  using: \"\\x6eode20\"\n  main: index.js\n  post: missing.js\n", DiagnosticSeverity.Warning, ["deprecated runner 'node20'"]),
             ("ng-unknown-runtime", "  using: node99\n  main: index.js\n", DiagnosticSeverity.Error, ["local action has invalid runs.using 'node99'; expected node24, composite, or docker"]),
             ("ok-node24", "  using: node24\n  main: index.js\n", null, []),
             ("ok-node24-upper-case", "  using: NODE24\n  main: index.js\n", null, []),
@@ -620,6 +619,13 @@ public sealed partial class RuleInterfaceTests
                 {
                     throw new InvalidOperationException($"case={name} expected={severity}: {string.Join(", ", expected)} observed={observed}");
                 }
+
+                if (name == "ng-node20-escaped")
+                {
+                    // Escaping the first character also exercises JavaScript-specific entry-point validation.
+                    await Assert.That(result.Diagnostics.Any(static x => x.RuleId == "local-action-inputs"
+                        && x.Message.Contains("missing.js", StringComparison.Ordinal))).IsTrue();
+                }
             }
             finally
             {
@@ -631,6 +637,50 @@ public sealed partial class RuleInterfaceTests
         }
 
         await Assert.That(cases.Length).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task LintEngine_ConfiguredGhes_AllowsNode20Runtimes()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-ghes-runtime-" + Guid.NewGuid().ToString("N"));
+        var actionDir = Path.Combine(rootDir, "local");
+        Directory.CreateDirectory(actionDir);
+
+        try
+        {
+            File.WriteAllText(Path.Combine(actionDir, "action.yml"), "name: Local\ndescription: Local action\nruns:\n  using: node20\n  main: index.js\n");
+            File.WriteAllText(Path.Combine(actionDir, "index.js"), "");
+            var callerPath = Path.Combine(rootDir, "caller.yml");
+            File.WriteAllText(callerPath, NormalizeYaml("""
+                on: push
+                jobs:
+                  build:
+                    runs-on: self-hosted
+                    steps:
+                      - uses: actions/checkout@v3
+                      - uses: actions/checkout@v4
+                      - uses: ./local
+                """));
+
+            var config = new LintConfig
+            {
+                Network = new NetworkConfig { GitHub = new GitHubNetworkConfig { GhesApiUrl = "https://ghes.example.test/api/v3" } },
+            };
+            using var result = new LintEngine([new OutdatedActionRunnerRule(), new LocalActionInputsRule()])
+                .Check(File.ReadAllBytes(callerPath), callerPath, config);
+            var runtimeDiagnostics = result.Diagnostics
+                .Where(static x => x.RuleId is "outdated-action-runner" or "local-action-inputs")
+                .ToArray();
+
+            await Assert.That(runtimeDiagnostics.Length).IsEqualTo(1);
+            await Assert.That(runtimeDiagnostics[0].Severity).IsEqualTo(DiagnosticSeverity.Error);
+            await Assert.That(runtimeDiagnostics[0].Message).Contains("actions/checkout@v3");
+            await Assert.That(runtimeDiagnostics[0].Message.Contains("Node 24", StringComparison.Ordinal)).IsFalse();
+        }
+        finally
+        {
+            Directory.Delete(rootDir, recursive: true);
+        }
     }
 
     [Test]

@@ -1505,7 +1505,7 @@ on:
 
 Validates that local/composite action invocations (`uses: ./path`, `../path`, or `$/path`) provide all required inputs and do not pass unknown input keys. Also warns on deprecated inputs. Applies only to workflow files.
 
-It also checks the `runs.using` of the local action. GitHub no longer provides `node12`, `node16`, and `node20`, and runs such an action on Node 24. `node12` and `node16` are errors, `node20` is a warning, and any other value except `node24`, `composite`, and `docker` is an error.
+It also checks the YAML value of `runs.using`. `node12` and `node16` are errors. `node20` is a warning on GitHub Cloud and is accepted when `network.github.ghes-api-url` is configured. The other accepted values are `node24`, `composite`, and `docker`.
 
 **Why:** Local action contract mismatches fail execution at call sites and are easy to miss during action evolution.
 
@@ -1566,12 +1566,12 @@ jobs:
 |---|---|---|
 | ✓ | — | ✗ |
 
-Reports a popular action version whose Node.js runtime GitHub Actions no longer provides. GitHub runs such an action on Node 24 instead.
+Reports popular action versions that declare retired Node.js runtimes. GitHub Cloud runs these actions on Node 24. When `network.github.ghes-api-url` is configured, Seiton accepts `node20` and reports older runtimes without assuming a Node 24 fallback.
 
 | Runtime of the referenced major | Severity |
 |---|---|
 | `node16` or older (`node12`, `node16`) | error |
-| `node20` (no longer provided since 2026-09-23) | warning |
+| `node20` (retired on GitHub Cloud on 2026-09-23) | warning on GitHub Cloud |
 
 The runtime of each major comes from the popular-actions catalog. When the runtime changed inside one major, the latest release of that major decides.
 
@@ -1600,7 +1600,7 @@ jobs:
       - uses: actions/checkout@v6
 ```
 
-> **Note:** Only actions in the popular-actions catalog are checked. A reference pinned to a commit SHA is not checked, also when a comment names the version (`actions/checkout@<sha> # v4.2.2`). The `runs.using` of an `action.yml` that is linted on its own is not checked. For a local action called from a workflow, `local-action-inputs` checks it.
+> **Note:** Catalog entries match an exact action name. The `actions/cache` entry does not cover `actions/cache/save` or `actions/cache/restore`. Refs without a recognized major use the catalog's current runtime. The rule cannot infer a major from a commit SHA or a version comment (`actions/checkout@<sha> # v4.2.2`). In a standalone `action.yml`, the rule checks `uses:` refs in composite steps. For a local action called from a workflow, `local-action-inputs` checks the action's own `runs.using`.
 
 ---
 

@@ -125,16 +125,16 @@ Measured `runs.using` per major:
 
 **Implemented** (2026-12-06, branch `feature/node20-removal`). What differs from the plan above:
 
-- The new threshold is `maxNode20MajorVersion` in `targets.json`, beside `maxDeprecatedMajorVersion`. The updater rejects a value that is not `0` and not greater than `maxDeprecatedMajorVersion` (`Seiton_Update_spec.md` §4.3.4).
+- The new threshold is `maxNode20MajorVersion` in `targets.json`, beside `maxDeprecatedMajorVersion`. Both thresholds must be nonnegative. A positive Node 20 threshold must exceed the older-runtime threshold (`Seiton_Update_spec.md` §4.3.4).
 - `runs.using` of each major tag was measured again on 2026-12-06. It matches the table above. `octokit/request-action` `v1.x` is node12, so its `maxDeprecatedMajorVersion` is now 1 (was 0), and major 2 is the node20 generation. `actions/setup-go` `v4` is now an error.
-- `outdated-action-runner` now emits both severities, so its default severity is `mixed`. The message names the runtime (`node16 or older` or `node20`) and says that GitHub runs the action on Node 24. A ref that is not a version tag (`@main`) is still judged by the catalog's `runs.using`, now also with node20 as a warning.
+- `outdated-action-runner` has mixed severity. Diagnostics name the retired runtime and describe the Node 24 fallback on GitHub Cloud. Refs without a recognized major use the catalog's `runs.using`.
 - The message no longer matches actionlint's "too old to run" text. In the actionlint compatibility fixtures, the 4 exact matches in `outdated_actions` and `outdated_popular_action` became line matches. The compatibility check is informational, so no test fails.
-- `local-action-inputs`: `node20` is a warning. All three deprecated runtimes recommend `node24`, `composite`, or `docker`, and an invalid value lists only these. The runtime is still compared case-insensitively.
+- `local-action-inputs` compares the decoded YAML runtime case-insensitively. Both rules accept `node20` when `network.github.ghes-api-url` is configured. Diagnostics for an older runtime on GHES ask the user to check support for their server version.
 - The known limits are recorded in `docs/rules.md`.
 - The fallout was smaller than counted: 16 `.seiton.out` snapshots and 1 CLI test (`DryRun_EmitsBlankLineBetweenDiffAndDiagnostics`, now on `checkout@v5`). Most rule tests run one rule, so a node20 reference in them reports nothing.
 - Tests: the runtime boundary of every catalog action (each side, plus minor versions, a branch, a SHA, and actions whose runtime changed inside a major), `GetRuntimeSeverity`, the generated thresholds, the merged snapshot, the updater validation, and every `runs.using` class of a local action.
 - The README walkthrough (step 2) now shows the warning for `actions/setup-node@v4`. After `--fix --enable-pin-network` pins it to a SHA, the warning is gone, because a SHA pin is not checked (known limit above).
-- Benchmarks: no change on the clean path. The rule reuses the message while the ref stays the same, so it adds 456 B each time the ref changes, not for each warning (§6).
+- In the allocation probe in §6, repeated `actions/checkout@v4` warnings added 456 B per lint call. The `actions/checkout@v5` probe showed no allocation change.
 
 ### 3.3 F3: Deprecated runner labels
 
@@ -424,7 +424,7 @@ Allocated bytes are equal in both commits in all 12 cases. In the four rows wher
 
 Only runs with a standard deviation of 5% or less are listed. Allocated bytes are equal in all six cases, which is the criterion. The mean is within +10% in five cases. `Medium, fix on` gave no stable run on the branch in three tries (standard deviation 22% to 25%, medians 471.53, 416.61, and 376.17 μs), so its mean is not verified. This row was unstable on `da46698` and `ea400f48` too. A `ShortRun` of the branch gave 380.01 μs for it with 0.6% deviation. The benchmark workflows contain no deprecated label and no `xcode-` label, so the added work on this path is one failed lookup per known label, and it is the same with fix on and off.
 
-**Step 4 (F2) against `2be67653`** (2026-12-06). `2be67653` is `a3f1acf2` plus F3, F6, and F9. It was measured in a second worktree, back to back with the branch, with the default job. The workflows of `CoreLintBenchmark` use `actions/checkout@v4`, which is node20, so the branch reports new warnings: 1 (Small), 24 (Medium), and 120 (Large). The base and branch rows below include them.
+**Step 4 (F2) against `2be67653`** (2026-12-06). `2be67653` is `a3f1acf2` plus F3, F6, and F9. It was measured in a second worktree, back to back with the branch, with the default job. The workflows of `CoreLintBenchmark` use `actions/checkout@v4`, so the branch measurements include 1 (Small), 24 (Medium), and 120 (Large) new Node 20 warnings.
 
 | `LintEngine.Check` case | Allocated base | Allocated branch | Mean base | Mean branch | Difference |
 |---|---:|---:|---:|---:|---:|
@@ -437,7 +437,7 @@ Only runs with a standard deviation of 5% or less are listed. Allocated bytes ar
 
 The standard deviation is 1% or less in all 12 runs. An earlier base run had about 11% and is not listed. The allocated bytes of the base are equal to the `ea400f48` baseline. The added bytes are 456 B per new warning in every case, so all of the increase comes from the new diagnostics. The clean path was checked with a separate measurement (`GC.GetAllocatedBytesForCurrentThread`, 500 calls of `LintEngine.Check` after 200 warm-up calls) of the same workflows with `actions/checkout@v5`, which is node24: base and branch allocate the same bytes in all six cases, and the diagnostic count is the same. The mean is within +10% in all six cases, including the work for the new warnings.
 
-**Step 4 (F2), message reuse** (2026-12-06). The table above is the first implementation (`189e45c7`), which built a new message for every warning, against §9 of `.claude/skills/performance-requirements/SKILL.md`. `outdated-action-runner` now keeps the message of the last ref and reuses it while the ref stays the same, so it adds 456 B each time the ref changes instead of for each warning. All warnings in the benchmark workflows use one ref, so each case now adds 456 B in total. Measured against `2be67653` in a second worktree, back to back, with the default job. The branch ran first and the base second.
+**Step 4 (F2), message reuse** (2026-12-06). The first implementation (`189e45c7`) built a message for every warning. The rule now reuses the last message when the next diagnostic refers to the same action ref. The benchmarks repeat `actions/checkout@v4` and measured an additional 456 B per lint call. The default job ran the branch first and `2be67653` second, in separate worktrees.
 
 | `LintEngine.Check` case | Allocated base | Allocated branch | Mean branch | Mean base | Difference |
 |---|---:|---:|---:|---:|---:|
@@ -448,7 +448,7 @@ The standard deviation is 1% or less in all 12 runs. An earlier base run had abo
 | Large, fix off | 34.02 KB | 34.46 KB | 2,492.69 μs | 2,672.78 μs | -6.7% |
 | Large, fix on | 83.55 KB | 83.99 KB | 2,614.70 μs | 2,570.16 μs | +1.7% |
 
-Other applications kept the CPU about 37% busy during these runs, so the standard deviation is 7% to 15%, and the means are about 1.5 to 2 times those of the first table. The mean is within +10% in all six cases. In an earlier pair with the base first, Small was +75% and +85%. In this pair both ran at about 87 μs, so that gap followed the time of the run, not the code. The same separate measurement as above agrees with the allocated column: with `actions/checkout@v5`, base and branch allocate the same bytes in all six cases, and with `actions/checkout@v4` the branch adds exactly 456 B per call in all six cases.
+CPU usage from other applications was reported at about 37%. The standard deviations were 7% to 15%. The six means in this pair are within +10%, while an earlier pair with the base first measured +75% and +85% for Small. The cause of that difference is undetermined. The separate allocation probe found equal bytes for `actions/checkout@v5` and 456 B more per call on the branch for `actions/checkout@v4` in all six cases.
 
 **Per step.** Follow `.claude/skills/test-first-development/SKILL.md`: failing test, implementation, full `dotnet test`, `verify --dataset all` when data changed.
 

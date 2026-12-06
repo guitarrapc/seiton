@@ -67,7 +67,7 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
 
         if (_metadataCheckedPaths.Add(actionYamlPath))
         {
-            ValidateRunsUsing(step, action, meta, actionSource, actionArena);
+            ValidateRunsUsing(step, action, meta, actionArena);
             ValidateMetadata(step, action, meta, actionSource, actionArena, actionYamlPath, actionDisplayPath);
         }
 
@@ -187,7 +187,7 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
         return true;
     }
 
-    private void ValidateRunsUsing(StepRef step, ExecActionRef action, ActionMetadata meta, byte[] actionSource, AstArena actionArena)
+    private void ValidateRunsUsing(StepRef step, ExecActionRef action, ActionMetadata meta, AstArena actionArena)
     {
         if (!meta.Runs.HasValue)
         {
@@ -200,7 +200,7 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
             return;
         }
 
-        var span = actionArena.GetStringSlice(runs.Using).AsSpan(actionSource);
+        var span = actionArena.GetStringUnescapedValue(runs.Using);
         if (span.IsEmpty)
         {
             return;
@@ -213,14 +213,18 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
             return;
         }
 
-        // GitHub no longer provides node12, node16, or node20 and runs such actions on Node 24.
-        // node20 actions usually work there, so node20 is a warning (D3) and the older runtimes are errors.
+        // GitHub Enterprise Server can still run Node 20 actions.
+        var isGhes = !string.IsNullOrEmpty(Config.Network.GitHub.GhesApiUrl);
         if (Utf8EqualsAsciiIgnoreCase(span, "node20"u8))
         {
-            AddStepWarning(
-                step,
-                $"local action uses deprecated runner '{Encoding.UTF8.GetString(span)}' (runs.using); GitHub runs it on Node 24. use node24, composite, or docker",
-                BuildUsesLocation(action));
+            if (!isGhes)
+            {
+                AddStepWarning(
+                    step,
+                    $"local action uses deprecated runner '{Encoding.UTF8.GetString(span)}' (runs.using); GitHub runs it on Node 24. use node24, composite, or docker",
+                    BuildUsesLocation(action));
+            }
+
             return;
         }
 
@@ -229,14 +233,17 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
         {
             AddStepError(
                 step,
-                $"local action uses deprecated runner '{Encoding.UTF8.GetString(span)}' (runs.using); GitHub runs it on Node 24. use node24, composite, or docker",
+                isGhes
+                    ? $"local action uses deprecated runner '{Encoding.UTF8.GetString(span)}' (runs.using); use a runtime supported by your GitHub Enterprise Server version"
+                    : $"local action uses deprecated runner '{Encoding.UTF8.GetString(span)}' (runs.using); GitHub runs it on Node 24. use node24, composite, or docker",
                 BuildUsesLocation(action));
             return;
         }
 
+        var expected = isGhes ? "node20, node24, composite, or docker" : "node24, composite, or docker";
         AddStepError(
             step,
-            $"local action has invalid runs.using '{Encoding.UTF8.GetString(span)}'; expected node24, composite, or docker",
+            $"local action has invalid runs.using '{Encoding.UTF8.GetString(span)}'; expected {expected}",
             BuildUsesLocation(action));
     }
 
@@ -258,7 +265,7 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
         if (meta.Runs.HasValue)
         {
             ref readonly var runs = ref actionArena.GetActionMetadataRuns(meta.Runs);
-            var isJsAction = IsJavaScriptAction(in runs, actionSource, actionArena);
+            var isJsAction = IsJavaScriptAction(in runs, actionArena);
 
             // 2. env not allowed for JavaScript actions
             if (isJsAction && runs.Env.HasValue)
@@ -288,14 +295,14 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
         }
     }
 
-    private static bool IsJavaScriptAction(in ActionMetadataRunsData runs, byte[] actionSource, AstArena actionArena)
+    private static bool IsJavaScriptAction(in ActionMetadataRunsData runs, AstArena actionArena)
     {
         if (!runs.Using.HasValue || !HasNodeValue(runs.Using, actionArena))
         {
             return false;
         }
 
-        var span = actionArena.GetStringSlice(runs.Using).AsSpan(actionSource);
+        var span = actionArena.GetStringUnescapedValue(runs.Using);
         return span.Length >= 4
             && (span[0] == (byte)'n' || span[0] == (byte)'N')
             && (span[1] == (byte)'o' || span[1] == (byte)'O')

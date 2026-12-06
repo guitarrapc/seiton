@@ -11,9 +11,7 @@ public sealed partial class RuleInterfaceTests
     [Test]
     public async Task RuleRegression_OutdatedActionRunnerRule_TableDriven()
     {
-        // This rule is catalog-driven and version-aware: it checks the popular actions catalog
-        // for deprecated runner versions. Majors at or below maxDeprecatedMajorVersion use node16 or older,
-        // and majors at or below maxNode20MajorVersion use node20.
+        // Older majors can declare a different runtime from the latest catalog entry.
         var cases = new[]
         {
             new RuleCase(
@@ -123,8 +121,6 @@ public sealed partial class RuleInterfaceTests
     [Test]
     public async Task RuleRegression_OutdatedActionRunnerRule_RuntimeGenerationBoundaries()
     {
-        // One reference on each side of every runtime boundary in targets.json (measured from runs.using per major tag).
-        // node16 or older: error. node20: warning (D2). node24, composite, docker: not reported.
         var cases = new (string Uses, DiagnosticSeverity? Severity, string? Runtime)[]
         {
             ("actions/cache@v3", DiagnosticSeverity.Error, "node16 or older"),
@@ -140,7 +136,6 @@ public sealed partial class RuleInterfaceTests
             ("actions/setup-dotnet@v3", DiagnosticSeverity.Error, "node16 or older"),
             ("actions/setup-dotnet@v4", DiagnosticSeverity.Warning, "node20"),
             ("actions/setup-dotnet@v5", null, null),
-            // setup-go v4 is node16. It was silent before F2.
             ("actions/setup-go@v4", DiagnosticSeverity.Error, "node16 or older"),
             ("actions/setup-go@v5", DiagnosticSeverity.Warning, "node20"),
             ("actions/setup-go@v6", null, null),
@@ -209,7 +204,7 @@ public sealed partial class RuleInterfaceTests
     [Test]
     public async Task RuleRegression_OutdatedActionRunnerRule_RepeatedRefReusesMessage()
     {
-        // Performance skill §9: steps that repeat a ref share one message string. A different ref or runtime gets its own.
+        // The quoted ref has a different source range but the same value bytes as the preceding ref.
         var yaml = NormalizeYaml("""
             on: push
             jobs:

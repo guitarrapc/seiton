@@ -360,6 +360,12 @@ internal sealed class GitHubPopularActionsFetcher
                     $"Popular-actions target config {entryName}.actionRef must start with the same owner/repo as uses (expected '{source.Uses}@…', got '{source.ActionRef}').");
             }
 
+            if (source.MaxDeprecatedMajorVersion < 0)
+            {
+                throw new InvalidDataException(
+                    $"Popular-actions target config {entryName}.maxDeprecatedMajorVersion ({source.MaxDeprecatedMajorVersion}) must be nonnegative.");
+            }
+
             if (source.MaxNode20MajorVersion != 0 && source.MaxNode20MajorVersion <= source.MaxDeprecatedMajorVersion)
             {
                 throw new InvalidDataException(
