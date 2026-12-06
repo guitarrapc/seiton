@@ -40,6 +40,9 @@ internal sealed class GitHubPermissionsFetcher
     private static readonly (string Name, string Note)[] DeprecatedScopes =
     [
         ("models", "GitHub Models is retired and the scope has no effect. remove it from permissions: https://github.blog/changelog/2026-07-30-github-models-is-now-retired/"),
+        // The scope covers only Projects (classic): "Classic projects within a repository." in the
+        // actions/languageservices workflow schema.
+        ("repository-projects", "Projects (classic) is retired on GitHub.com and the scope only covers classic projects. remove it from permissions: https://github.blog/changelog/2024-05-23-sunset-notice-projects-classic/"),
     ];
 
     public async Task<SourceManifestEntry> FetchAsync(string repoRoot)

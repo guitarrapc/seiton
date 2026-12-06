@@ -162,6 +162,48 @@ public sealed partial class RuleInterfaceTests
                     uses: ./.github/workflows/reusable.yml
             """,
             ["permission scope \"models\" was deprecated"]),
+            // Projects (classic) is retired; the scope stays valid for the permissions rule but is reported here
+            new RuleCase(
+            "ng-job-deprecated-repository-projects",
+            """
+            on: push
+            jobs:
+                build:
+                    permissions:
+                        contents: read
+                        repository-projects: write
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo ng
+            """,
+            ["permission scope \"repository-projects\" was deprecated. Projects (classic) is retired"]),
+            new RuleCase(
+            "ng-workflow-deprecated-repository-projects",
+            """
+            on: push
+            permissions:
+                repository-projects: read
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo ng
+            """,
+            ["permission scope \"repository-projects\" was deprecated"]),
+            // Projects (the current experience) has no GITHUB_TOKEN scope; a look-alike name is not this scope
+            new RuleCase(
+            "ok-projects-lookalike-not-reported",
+            """
+            on: push
+            jobs:
+                build:
+                    permissions:
+                        repository-project: read
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo ok
+            """,
+            []),
         };
 
         await AssertRuleCases(new DeprecatedPermissionsRule(), "deprecated-permissions", cases);

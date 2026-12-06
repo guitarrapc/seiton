@@ -927,7 +927,7 @@ When a lowercase `env:` key only forwards an input or secret to a single `with:`
 env:
   upstream: ${{ inputs.upstream }}
 steps:
-  - uses: actions/checkout@v4
+  - uses: actions/checkout@v7
     with:
       ref: ${{ env.upstream }}
 
@@ -935,13 +935,13 @@ steps:
 env:
   UPSTREAM: ${{ inputs.upstream }}
 steps:
-  - uses: actions/checkout@v4
+  - uses: actions/checkout@v7
     with:
       ref: ${{ env.UPSTREAM }}
 
 # Option B: pass inputs directly when used once
 steps:
-  - uses: actions/checkout@v4
+  - uses: actions/checkout@v7
     with:
       ref: ${{ inputs.upstream }}
 ```
@@ -1685,6 +1685,8 @@ Warns when high-risk trigger events (`pull_request_target`, `workflow_run`, etc.
 
 **Why:** High-privilege trigger types can execute attacker-influenced code with repository-level authority, making fork and event-chain abuse significantly more dangerous.
 
+**GitHub's default policy:** Since 2026-12-02, GitHub blocks `pull_request_target` by default in public repositories unless an Actions event policy allows it. Private and internal repositories and GitHub Enterprise Server are not affected. Seiton cannot see the repository visibility or its policies, so this rule reports `pull_request_target` in every repository. See the [announcement](https://github.blog/changelog/2026-11-02-pull_request_target-blocked-by-default-december-2/) and [Securely using `pull_request_target`](https://docs.github.com/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target).
+
 **Example trigger:**
 
 ```yaml
@@ -1699,6 +1701,7 @@ jobs:
 **Remediation:** Restrict the trigger scope, add strict condition guards, or replace with a safer event. Common approaches:
 
 - Switch to `pull_request` (unprivileged fork context) when secrets are not needed
+- In a public repository that must keep `pull_request_target`, allow it with an Actions event policy that targets the workflow file
 - Add `if:` conditions (e.g. `github.event.pull_request.head.repo.full_name == github.repository`) to limit execution to trusted sources
 - Isolate privileged work into a separate job gated by an explicit condition
 - Use `on: push` when the workflow only needs to run on commits to the default branch
@@ -2128,7 +2131,7 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/cache@v4       # WARNING: write-capable cache on low-trust trigger
+      - uses: actions/cache@v6       # WARNING: write-capable cache on low-trust trigger
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}
@@ -2142,7 +2145,7 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}
@@ -2161,7 +2164,7 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: npm-${{ runner.os }}
@@ -2888,6 +2891,13 @@ jobs:
 
 Warns when `permissions:` declares a scope GitHub has retired. Retired scopes are still accepted by GitHub Actions, so `permissions` keeps validating their values; this rule reports them separately so they can be removed.
 
+Retired scopes:
+
+| Scope | Reason |
+|---|---|
+| `models` | [GitHub Models is retired](https://github.blog/changelog/2026-07-30-github-models-is-now-retired/) |
+| `repository-projects` | The scope covers only Projects (classic), which is [retired on GitHub.com](https://github.blog/changelog/2024-05-23-sunset-notice-projects-classic/) |
+
 **Why:** A retired scope grants nothing. Leaving it in place misrepresents the job's actual token permissions during review and hides the fact that the underlying feature is gone.
 
 **Example trigger:**
@@ -3018,7 +3028,7 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: "actions/c\x61che@v4"   # ERROR: GitHub reads it as 'actions/cache@v4'
+      - uses: "actions/c\x61che@v6"   # ERROR: GitHub reads it as 'actions/cache@v6'
   reuse:
     uses: "o/r/.github/workflows/a.yml@v\x31"   # ERROR: GitHub reads it as 'o/r/.github/workflows/a.yml@v1'
 ```
@@ -3026,7 +3036,7 @@ jobs:
 **Remediation:** Confirm the decoded reference, then write it without escapes or line breaks. If the preview is marked `(truncated)`, check the rest of the value in the workflow.
 
 ```yaml
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
 ```
 
 **When fixing:**
@@ -3123,6 +3133,13 @@ Dynamic values such as `version: ${{ inputs.trivy-version }}` are also warned be
 | ✓ | — | ✗ |
 
 Warns when `uses:` references point to GitHub-archived repositories. Archived repositories are read-only and no longer receive security fixes.
+
+The rule checks a built-in list without network access, so it reports only these repositories. Owner and repository names are compared case-insensitively.
+
+- `actions-rs/toolchain`, `actions-rs/cargo`, `actions-rs/audit-check`, `actions-rs/clippy-check`
+- `actions/create-release`, `actions/upload-release-asset`, `actions/setup-ruby`, `actions/setup-elixir`, `actions/setup-haskell`
+
+The list adds only archived repositories in the GitHub-owned `actions` organization that have an `action.yml` at the root. The `actions-rs` entries were in the list before this criterion and stay. The rule does not report other archived repositories. To block one, add it to [`forbidden-uses`](#forbidden-uses) `deny`.
 
 **Why:** Archived dependencies are effectively unmaintained and accumulate unpatched vulnerabilities.
 
@@ -3235,7 +3252,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       # ERROR: missing permission constraints
-      - uses: actions/create-github-app-token@v2
+      - uses: actions/create-github-app-token@v3
 ```
 
 ```yaml
@@ -3244,7 +3261,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       # ERROR: owner set without repositories constraint
-      - uses: actions/create-github-app-token@v2
+      - uses: actions/create-github-app-token@v3
         with:
           owner: ${{ github.repository_owner }}
           permission-issues: write
@@ -3257,9 +3274,9 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/create-github-app-token@v2
+      - uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ secrets.APP_ID }}
+          client-id: ${{ vars.APP_CLIENT_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
           repositories: repo-a,repo-b
           permission-contents: read

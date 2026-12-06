@@ -12,12 +12,20 @@ public sealed class ArchivedUsesRule() : RuleBase(RuleId.ArchivedUses)
     // UTF-8 owner/repo plus its prebuilt diagnostic message: matching compares spans and
     // reuses the static message, so both the clean path and the diagnostic path stay
     // allocation-free (this check runs for every action step and workflow-call job).
+    // Add only archived repositories in the GitHub-owned `actions` org that have an action.yml
+    // at the root. The actions-rs entries predate this criterion and stay, because removing them
+    // would stop reporting what released versions report.
     private static readonly (byte[] OwnerRepoUtf8, string Message)[] ArchivedRepositories =
     [
         Entry("actions-rs/toolchain"),
         Entry("actions-rs/cargo"),
         Entry("actions-rs/audit-check"),
         Entry("actions-rs/clippy-check"),
+        Entry("actions/create-release"),
+        Entry("actions/upload-release-asset"),
+        Entry("actions/setup-ruby"),
+        Entry("actions/setup-elixir"),
+        Entry("actions/setup-haskell"),
     ];
 
     private static (byte[] OwnerRepoUtf8, string Message) Entry(string ownerRepo) =>

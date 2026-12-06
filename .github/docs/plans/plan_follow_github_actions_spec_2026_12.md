@@ -6,7 +6,7 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are implemented on branch `follow-spec/f4-f10-cache` and not merged. The other findings are not started.
+F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are merged in #240. F11 and F14 are on `main` (`a2ffc116`). The other findings are not started.
 
 | Item | Value |
 |---|---|
@@ -14,7 +14,7 @@ F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 ar
 | Base commit | `24f5984` (`main`) |
 | Latest release | 1.8.0 |
 | Findings | 15 (6 high, 6 medium, 3 low). F15 was added on 2026-12-03 (§1). |
-| Decisions open | 7 (§5). D11 needs the owner's decision before its step starts. D1, D2, D3, and D5 are decided. |
+| Decisions open | 7 (§5). D11 needs the owner's decision before its step starts. D1, D2, D3, D5, and D12 are decided. |
 
 ## 1. How the gaps were found
 
@@ -33,18 +33,18 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 | F1 | High | Workflow dependency lockfiles are generally available (2026-10-28) | Offline rules: implemented. Before: `actions.lock` was ignored. Online rules still ignore it | Before: false positive, and `--fix` made the workflow disagree with its lockfile | Reproduced (dry run), upstream guide | Offline rules: done (#233). Online rules: not started |
 | F2 | High | Node 20 removed (2026-09-23) | Only node12 and node16 are known as deprecated | Missed finding | Reproduced | Done (#239) |
 | F3 | High | `ubuntu-22.04*` deprecated (2026-09-17), VS2026 labels deprecated (2026-12-01) | `deprecated-labels.json` is empty and no rule reads it | Missed finding | Reproduced | Done (`2be67653`) |
-| F4 | High | Only seven triggers may write the default-branch cache | Three low-trust triggers are built in | Missed finding | Reproduced | Implemented (2026-12-06), not merged |
+| F4 | High | Only seven triggers may write the default-branch cache | Three low-trust triggers are built in | Missed finding | Reproduced | Done (#240) |
 | F5 | High | `stacked` activity type (stacked pull requests GA 2026-10-06) | `unsupported activity type: stacked` | False-positive error | Reproduced | Done (#238) |
 | F8 | High | New majors of five popular actions | Catalog holds the previous majors | False-positive errors and warnings | Reproduced | Done (`ea400f48`) |
 | F6 | Medium | `xcode-27*` labels run macOS 27 | OS family is not recognized | Missed finding | Reproduced | Done (`2be67653`) |
 | F7 | Medium | — | The weekly workflow never fetches upstream | Drift is not detected | Source, run history | Done (#238) |
 | F9 | Medium | `ubuntu-latest` is 26.04, `macos-latest` is 26 | `fix-mapping` examples use 24.04 and 15 | Copying the example downgrades the image | Source | Done (`2be67653`) |
-| F10 | Medium | A called workflow may not request more cache access than its caller allows | Not checked | Missed finding | Reproduced | Implemented (2026-12-06), not merged |
-| F11 | Medium | `pull_request_target` is blocked by default in public repositories from 2026-12-02 | `dangerous-triggers` documentation does not say so | Outdated guidance | Documentation | Not started |
+| F10 | Medium | A called workflow may not request more cache access than its caller allows | Not checked | Missed finding | Reproduced | Done (#240) |
+| F11 | Medium | `pull_request_target` is blocked by default in public repositories from 2026-12-02 | `dangerous-triggers` documentation does not say so | Outdated guidance | Documentation | Done (`a2ffc116`) |
 | F15 | Medium | The server trims trailing newlines in `if:` and `runs-on:` | A block scalar with a trailing newline is reported in both fields | False-positive warnings | Reproduced, upstream pull request | Not started. Needs D11 and one run on GitHub |
 | F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced | Not started. Needs one run on GitHub (D10) |
 | F13 | Low | Documented limits: 500 KB per workflow file, 21,000 characters per `run`, step `timeout-minutes` integer up to 360 | Not checked | Missed finding | Reproduced | Not started |
-| F14 | Low | Archived actions, removed events, deprecated inputs | Short lists and old examples | Missed findings, outdated examples | Partly reproduced | Not started |
+| F14 | Low | Archived actions, removed events, deprecated inputs | Short lists and old examples | Missed findings, outdated examples | Partly reproduced | Done (`a2ffc116`) |
 
 ## 3. Work items
 
@@ -313,6 +313,11 @@ Other examples keep `ubuntu-24.04`, which is supported and is the convention in 
 
 **Change.** In `docs/rules.md`, `dangerous-triggers` states that GitHub blocks `pull_request_target` by default in public repositories from 2026-12-02 unless an Actions event policy allows it, that private and internal repositories and GitHub Enterprise Server are not affected, and links the announcement. The diagnostic does not change, because Seiton cannot see repository visibility or policy.
 
+**Implemented** (2026-12-07, `docs/rules.md` only). What differs from the plan above:
+
+- The section also links the "Securely using `pull_request_target`" reference, which describes the default policy.
+- The remediation list has one more item: a public repository that must keep `pull_request_target` allows it with an Actions event policy that targets the workflow file.
+
 ### 3.12 F12: `timeout-minutes` in composite steps
 
 **Upstream.** The action manifest schema in `actions/runner` and schemastore's `github-action.json` both omit it. The metadata syntax reference does not list it.
@@ -331,10 +336,19 @@ Other examples keep `ubuntu-24.04`, which is supported and is the convention in 
 
 | Part | Change |
 |---|---|
-| a. `archived-uses` | The built-in list has four `actions-rs/*` entries. Add repositories verified as archived: `actions/create-release`, `actions/upload-release-asset`, `actions/setup-ruby`, `actions/setup-elixir`, `actions/setup-haskell`, `azure/container-scan`, `azure/webapps-container-deploy`, `google-github-actions/release-please-action`, `8398a7/action-slack`, `technote-space/get-diff-action`, `repo-sync/pull-request`. |
+| a. `archived-uses` | The built-in list has four `actions-rs/*` entries. Add repositories verified as archived: `actions/create-release`, `actions/upload-release-asset`, `actions/setup-ruby`, `actions/setup-elixir`, `actions/setup-haskell`, `azure/container-scan`, `azure/webapps-container-deploy`, `google-github-actions/release-please-action`, `8398a7/action-slack`, `technote-space/get-diff-action`, `repo-sync/pull-request`. D12 later limited the additions to the five `actions/*` repositories. |
 | b. Examples | Replace node20-generation references in `docs/rules.md` (`actions/cache@v4` and others), except where the version is the subject. |
 | c. `create-github-app-token` | `app-id` is deprecated in favor of `client-id`. Update the `github-app-token-inputs` example. The repository's own `generated-data-update.yaml` also uses `app-id`; changing it needs a new secret, so it is left to the owner. |
 | d. Projects (classic) | The docs list neither the `project`, `project_card`, `project_column` events nor the `repository-projects` scope. Both are accepted silently. See D9. |
+
+**Implemented** (2026-12-07, `docs/rules.md`). What differs from the plan above:
+
+- a. Only the five `actions/*` repositories were added (D12). The other six are not in the GitHub-owned `actions` organization, so they were dropped. All 11 were checked again through the GitHub API on 2026-12-07, and all are archived. Of the 16 archived public repositories in the `actions` organization, only these five have an `action.yml` at the root. `docs/rules.md` now lists the built-in repositories and the criterion, because the rule reports nothing else. It points to `forbidden-uses` `deny` for other archived repositories.
+- b. Replaced: `actions/checkout@v4` with `@v7` in `env-var` (3 places), and `actions/cache@v4` with `@v6` in `cache-poisoning-trigger` (3) and `escaped-uses` (2). Kept, because the version is the subject: `upload-artifact@v4.4+` in `artipacked` and `checkout@v4` in `outdated-action-runner`. `README.md`, `docs/configuration.md`, `docs/index.md`, and `docs/usage.md` also name node20-generation majors (8 places). The plan names only `docs/rules.md`, so they are unchanged.
+- c. The remediation example uses `client-id: ${{ vars.APP_CLIENT_ID }}` and `@v3`. In v3.4.0 (the latest release, 2026-11-18) `action.yml` marks `app-id` with "Use 'client-id' instead." The trigger examples moved from `@v2` to `@v3` too. The repository's own workflows still use `app-id`.
+- d. `repository-projects` is now a retired scope with a deprecation note in `GitHubPermissionsFetcher.DeprecatedScopes`, so `deprecated-permissions` reports it. The note says that the scope covers only Projects (classic), as the `actions/languageservices` schema describes it ("Classic projects within a repository."), and links the 2024-05-23 sunset notice. `permissions` still accepts the scope with `read`, `write`, and `none`. The events are left as D9 says. No `.out` snapshot changed: no fixture workflow declares the scope, and the snapshots name it only in the list of known scopes.
+- Tests: 5 reported cases for the built-in list and 5 boundary cases (1 reported, 4 not reported, one of them an archived repository outside the `actions` organization) for `archived-uses`, 3 cases (2 reported, 1 not reported) for `deprecated-permissions`, and one merge test for the note. All four test methods failed before the change.
+- With F11: `Seiton.Core.Tests` 3113 passed and 1 skipped, `Seiton.Tests` 462, `Seiton.Update.Tests` 286. `verify --dataset all` passes. `Seiton.Playground.Tests` was not run.
 
 ### 3.15 F15: Trailing newlines in `if:` and `runs-on:`
 
@@ -393,6 +407,7 @@ Each row is one pull request. Every step is independent of the others except whe
 | D9 | Report Projects (classic) events and `repository-projects`? | Report the scope through `deprecated-permissions`. Leave the events, because the languageservices schema still accepts them and GitHub Enterprise Server was not checked. | No |
 | D10 | Reject `timeout-minutes` in composite steps? | Yes, after one run on GitHub confirms the error. | No |
 | D11 | May `if-cond`, `unsound-condition`, and `runner-label` stop reporting trailing newlines in workflow files? This relaxes three rules. | Yes, after one run on GitHub confirms the trim (§3.15). Keep the `action.yml` behavior. | Yes |
+| D12 | Which repositories go into the `archived-uses` built-in list? | Archived repositories in the GitHub-owned `actions` organization that have an `action.yml` at the root. Keep the four `actions-rs/*` entries, because removing them relaxes released behavior. Other archived repositories go to `forbidden-uses` `deny`. | **Decided 2026-12-07: `actions` organization only, keep `actions-rs`** |
 
 ## 6. Verification
 
@@ -482,6 +497,21 @@ Allocated bytes are equal in all 24 runs, which is the criterion. The means are 
 The pairs above were measured with the first, 17-event F4 set. The narrowed nine-event set only removes event comparisons. One branch-only run after narrowing gave the same allocated bytes in all six cases. Its means were not compared, because they were not measured back to back with the base.
 
 With F4 (nine events) and F10: `Seiton.Core.Tests` 3106 passed and 1 skipped, `Seiton.Tests` 462, `Seiton.Update.Tests` 285, `Seiton.Playground.Tests` 192 passed and 1 skipped. No data changed, so `verify --dataset all` was not run.
+
+**Step 7 (F11, F14) against `8a2ae4bb`** (2026-12-07). `8a2ae4bb` is `main` with F4 and F10 (#240). It was measured in a second worktree with the default job, in two pairs: base first, then branch first.
+
+| `LintEngine.Check` case | Allocated (base and branch) | Base, branch (pair 1) | Branch, base (pair 2) | Difference of stable runs |
+|---|---:|---:|---:|---:|
+| Small, fix off | 4.19 KB | 44.76, 44.62 μs | 44.29, 44.75 μs | −0.3%, −1.0% |
+| Small, fix on | 5.57 KB | 76.32 †, 46.44 μs | 82.13 †, 46.82 μs | −0.8% (branch of pair 1, base of pair 2) |
+| Medium, fix off | 11.26 KB | 482.00 †, 595.16 † μs | 563.98 †, 365.52 μs | not determined |
+| Medium, fix on | 23.49 KB | 367.74, 472.35 † μs | 537.18 †, 383.10 μs | not determined |
+| Large, fix off | 34.46 KB | 1,794.98 †, 2,622.26 † μs | 1,643.72, 1,730.43 μs | −5.0% |
+| Large, fix on | 83.99 KB | 2,303.31 †, 2,676.27 † μs | 1,703.00, 1,769.47 μs | −3.8% |
+
+† The standard deviation of that run is more than 5% of the mean.
+
+Allocated bytes are equal in all 24 runs, which is the criterion. In the four cases that have a stable branch run and a stable base run, the branch is 0.3% to 5.0% faster. The two Medium cases have no stable branch run in either pair (standard deviation 9% to 25%), so their means are not determined. `Medium, fix on` was also unstable in step 5. The added work: `archived-uses` checks the length of 15 entries instead of 4 for each action step, and `deprecated-permissions` does one more span comparison for each declared scope. The benchmark workflows name no archived repository and no retired scope, so no diagnostic is added. After this measurement, D12 cut the list to 9 entries. The step was not measured again: fewer entries make the loop shorter and do not change allocation.
 
 **Per step.** Follow `.claude/skills/test-first-development/SKILL.md`: failing test, implementation, full `dotnet test`, `verify --dataset all` when data changed.
 

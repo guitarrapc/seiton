@@ -127,6 +127,45 @@ public sealed class PermissionsPipelineStageTests
     }
 
     /// <summary>
+    /// 'repository-projects' covers only Projects (classic), which GitHub retired. The scope stays
+    /// accepted with its three values, and the note makes the deprecated-permissions rule report it.
+    /// </summary>
+    [Test]
+    public async Task MergeParsedSources_RepositoryProjectsScope_IsKeptWithDeprecationNote()
+    {
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithRawOnly(repoRoot);
+
+        try
+        {
+            var fetcher = new GitHubPermissionsFetcher();
+            fetcher.ParseLocalSourceFiles(tempRepo);
+            fetcher.MergeParsedSources(tempRepo);
+
+            var mergedPath = Path.Combine(
+                tempRepo, "data", "sources", "permissions", "github", "permissions.json");
+            using var mergedDoc = JsonDocument.Parse(File.ReadAllText(mergedPath));
+            var scope = mergedDoc.RootElement.GetProperty("scopes")
+                .EnumerateArray()
+                .Single(static s => s.GetProperty("name").GetString() == "repository-projects");
+
+            var allowed = scope.GetProperty("allowed")
+                .EnumerateArray()
+                .Select(static v => v.GetString()!)
+                .ToArray();
+
+            await Assert.That(allowed).IsEquivalentTo(new[] { "read", "write", "none" });
+            await Assert.That(scope.TryGetProperty("deprecationNote", out var note)).IsTrue();
+            await Assert.That(note.GetString()).Contains("Projects (classic) is retired");
+            await Assert.That(note.GetString()).Contains("remove it from permissions");
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
+    /// <summary>
     /// The docs table is rendered from Liquid conditionals, so the same scope can appear twice.
     /// Passing duplicates through would emit duplicate switch labels in the generated file.
     /// </summary>

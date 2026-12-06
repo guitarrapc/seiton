@@ -125,7 +125,8 @@
         "read",
         "write",
         "none"
-      ]
+      ],
+      "deprecationNote": "Projects (classic) is retired on GitHub.com and the scope only covers classic projects. remove it from permissions: https://github.blog/changelog/2024-05-23-sunset-notice-projects-classic/"
     },
     {
       "name": "security-events",
