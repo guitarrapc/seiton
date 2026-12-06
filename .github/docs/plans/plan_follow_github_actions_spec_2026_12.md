@@ -134,7 +134,7 @@ Measured `runs.using` per major:
 - The fallout was smaller than counted: 16 `.seiton.out` snapshots and 1 CLI test (`DryRun_EmitsBlankLineBetweenDiffAndDiagnostics`, now on `checkout@v5`). Most rule tests run one rule, so a node20 reference in them reports nothing.
 - Tests: the runtime boundary of every catalog action (each side, plus minor versions, a branch, a SHA, and actions whose runtime changed inside a major), `GetRuntimeSeverity`, the generated thresholds, the merged snapshot, the updater validation, and every `runs.using` class of a local action.
 - The README walkthrough (step 2) now shows the warning for `actions/setup-node@v4`. After `--fix --enable-pin-network` pins it to a SHA, the warning is gone, because a SHA pin is not checked (known limit above).
-- Benchmarks: no change on the clean path, and 456 B per new warning (§6).
+- Benchmarks: no change on the clean path. The rule reuses the message while the ref stays the same, so it adds 456 B each time the ref changes, not for each warning (§6).
 
 ### 3.3 F3: Deprecated runner labels
 
@@ -436,6 +436,19 @@ Only runs with a standard deviation of 5% or less are listed. Allocated bytes ar
 | Large, fix on | 83.55 KB | 136.98 KB | 1,680.16 μs | 1,728.00 μs | +2.8% |
 
 The standard deviation is 1% or less in all 12 runs. An earlier base run had about 11% and is not listed. The allocated bytes of the base are equal to the `ea400f48` baseline. The added bytes are 456 B per new warning in every case, so all of the increase comes from the new diagnostics. The clean path was checked with a separate measurement (`GC.GetAllocatedBytesForCurrentThread`, 500 calls of `LintEngine.Check` after 200 warm-up calls) of the same workflows with `actions/checkout@v5`, which is node24: base and branch allocate the same bytes in all six cases, and the diagnostic count is the same. The mean is within +10% in all six cases, including the work for the new warnings.
+
+**Step 4 (F2), message reuse** (2026-12-06). The table above is the first implementation (`189e45c7`), which built a new message for every warning, against §9 of `.claude/skills/performance-requirements/SKILL.md`. `outdated-action-runner` now keeps the message of the last ref and reuses it while the ref stays the same, so it adds 456 B each time the ref changes instead of for each warning. All warnings in the benchmark workflows use one ref, so each case now adds 456 B in total. Measured against `2be67653` in a second worktree, back to back, with the default job. The branch ran first and the base second.
+
+| `LintEngine.Check` case | Allocated base | Allocated branch | Mean branch | Mean base | Difference |
+|---|---:|---:|---:|---:|---:|
+| Small, fix off | 3.74 KB | 4.19 KB | 86.66 μs | 87.37 μs | -0.8% |
+| Small, fix on | 5.13 KB | 5.57 KB | 88.78 μs | 85.36 μs | +4.0% |
+| Medium, fix off | 10.81 KB | 11.26 KB | 587.19 μs | 557.38 μs | +5.3% |
+| Medium, fix on | 23.05 KB | 23.49 KB | 601.63 μs | 572.41 μs | +5.1% |
+| Large, fix off | 34.02 KB | 34.46 KB | 2,492.69 μs | 2,672.78 μs | -6.7% |
+| Large, fix on | 83.55 KB | 83.99 KB | 2,614.70 μs | 2,570.16 μs | +1.7% |
+
+Other applications kept the CPU about 37% busy during these runs, so the standard deviation is 7% to 15%, and the means are about 1.5 to 2 times those of the first table. The mean is within +10% in all six cases. In an earlier pair with the base first, Small was +75% and +85%. In this pair both ran at about 87 μs, so that gap followed the time of the run, not the code. The same separate measurement as above agrees with the allocated column: with `actions/checkout@v5`, base and branch allocate the same bytes in all six cases, and with `actions/checkout@v4` the branch adds exactly 456 B per call in all six cases.
 
 **Per step.** Follow `.claude/skills/test-first-development/SKILL.md`: failing test, implementation, full `dotnet test`, `verify --dataset all` when data changed.
 

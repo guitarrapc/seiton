@@ -205,4 +205,69 @@ public sealed partial class RuleInterfaceTests
 
         await Assert.That(cases.Length).IsGreaterThan(0);
     }
+
+    [Test]
+    public async Task RuleRegression_OutdatedActionRunnerRule_RepeatedRefReusesMessage()
+    {
+        // Performance skill §9: steps that repeat a ref share one message string. A different ref or runtime gets its own.
+        var yaml = NormalizeYaml("""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - uses: actions/checkout@v4
+                        - uses: actions/checkout@v4
+                        - uses: actions/setup-node@v4
+                        - uses: actions/checkout@v4
+                        - uses: actions/checkout@v3
+                        - uses: "actions/checkout@v3"
+            """);
+        using var result = new LintEngine([new OutdatedActionRunnerRule()]).Check(Encoding.UTF8.GetBytes(yaml), "outdated-action-runner-repeat.yml");
+        var diagnostics = result.Diagnostics.Where(static x => x.RuleId == "outdated-action-runner").ToArray();
+
+        var expected = new (string Uses, DiagnosticSeverity Severity, string Runtime)[]
+        {
+            ("actions/checkout@v4", DiagnosticSeverity.Warning, "node20"),
+            ("actions/checkout@v4", DiagnosticSeverity.Warning, "node20"),
+            ("actions/setup-node@v4", DiagnosticSeverity.Warning, "node20"),
+            ("actions/checkout@v4", DiagnosticSeverity.Warning, "node20"),
+            ("actions/checkout@v3", DiagnosticSeverity.Error, "node16 or older"),
+            ("actions/checkout@v3", DiagnosticSeverity.Error, "node16 or older"),
+        };
+        await Assert.That(diagnostics.Length).IsEqualTo(expected.Length);
+        for (var i = 0; i < expected.Length; i++)
+        {
+            var (uses, severity, runtime) = expected[i];
+            await Assert.That(diagnostics[i].Severity).IsEqualTo(severity);
+            await Assert.That(diagnostics[i].Message).IsEqualTo($"the runner of \"{uses}\" action is {runtime}, which GitHub Actions no longer provides. GitHub runs the action on Node 24 instead. update the action's version to fix this issue");
+        }
+
+        await Assert.That(ReferenceEquals(diagnostics[0].Message, diagnostics[1].Message)).IsTrue();
+        await Assert.That(ReferenceEquals(diagnostics[4].Message, diagnostics[5].Message)).IsTrue();
+    }
+
+    [Test]
+    public async Task RuleRegression_OutdatedActionRunnerRule_NextFileDoesNotReuseMessage()
+    {
+        // The two refs have the same length and sit at the same offset. A message kept from the first file
+        // must not be reported for the second.
+        static string Workflow(string uses) => NormalizeYaml($$"""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - uses: {{uses}}
+            """);
+
+        var engine = new LintEngine([new OutdatedActionRunnerRule()]);
+        using var first = engine.Check(Encoding.UTF8.GetBytes(Workflow("actions/checkout@v4")), "first.yml");
+        var firstMessage = first.Diagnostics.Single(static x => x.RuleId == "outdated-action-runner").Message;
+        using var second = engine.Check(Encoding.UTF8.GetBytes(Workflow("actions/setup-go@v5")), "second.yml");
+        var secondMessage = second.Diagnostics.Single(static x => x.RuleId == "outdated-action-runner").Message;
+
+        await Assert.That(firstMessage).Contains("\"actions/checkout@v4\"");
+        await Assert.That(secondMessage).Contains("\"actions/setup-go@v5\"");
+    }
 }

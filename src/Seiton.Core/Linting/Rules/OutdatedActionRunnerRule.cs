@@ -14,7 +14,20 @@ namespace Seiton.Core.Linting.Rules;
 /// </summary>
 public sealed class OutdatedActionRunnerRule() : RuleBase(RuleId.OutdatedActionRunner)
 {
+    // Performance skill §9: steps that repeat a ref reuse the last message. The severity and the runtime
+    // come from the uses value and the generated catalog only, so the uses bytes alone decide the message.
+    private Utf8Slice _lastUsesSlice;
+    private string? _lastMessage;
+
     public override string Name => "Outdated Action Runner Rule";
+
+    public override void SetConfig(LintConfig config)
+    {
+        base.SetConfig(config);
+        // A slice points into one source; a new source invalidates it.
+        _lastUsesSlice = default;
+        _lastMessage = null;
+    }
 
     public override void VisitStep(StepRef step)
     {
@@ -41,14 +54,14 @@ public sealed class OutdatedActionRunnerRule() : RuleBase(RuleId.OutdatedActionR
             var maxDeprecated = spec.GetMaxDeprecatedMajorVersion();
             if (maxDeprecated > 0 && majorVersion <= maxDeprecated)
             {
-                AddStepError(step, BuildMessage(actionExec.Uses.Decode(), "node16 or older"), actionExec.Uses.Range);
+                AddStepError(step, GetCachedMessage(actionExec.Uses, "node16 or older"), actionExec.Uses.Range);
                 return;
             }
 
             var maxNode20 = spec.GetMaxNode20MajorVersion();
             if (maxNode20 > 0 && majorVersion <= maxNode20)
             {
-                AddStepWarning(step, BuildMessage(actionExec.Uses.Decode(), "node20"), actionExec.Uses.Range);
+                AddStepWarning(step, GetCachedMessage(actionExec.Uses, "node20"), actionExec.Uses.Range);
                 return;
             }
         }
@@ -61,7 +74,7 @@ public sealed class OutdatedActionRunnerRule() : RuleBase(RuleId.OutdatedActionR
             return;
         }
 
-        var message = BuildMessage(actionExec.Uses.Decode(), Encoding.UTF8.GetString(runsUsing));
+        var message = GetCachedMessage(actionExec.Uses, runtime: null, runsUsing);
         if (severity == DiagnosticSeverity.Error)
         {
             AddStepError(step, message, actionExec.Uses.Range);
@@ -70,6 +83,19 @@ public sealed class OutdatedActionRunnerRule() : RuleBase(RuleId.OutdatedActionR
         {
             AddStepWarning(step, message, actionExec.Uses.Range);
         }
+    }
+
+    // Pass the runtime as a literal, or null to decode runsUsing. The decode runs only when the cache misses.
+    private string GetCachedMessage(StringRef uses, string? runtime, ReadOnlySpan<byte> runsUsing = default)
+    {
+        if (_lastMessage is not null && uses.Value.SequenceEqual(_lastUsesSlice.AsSpan(Config.Utf8Yaml)))
+        {
+            return _lastMessage;
+        }
+
+        _lastUsesSlice = uses.Slice;
+        _lastMessage = BuildMessage(uses.Decode(), runtime ?? Encoding.UTF8.GetString(runsUsing));
+        return _lastMessage;
     }
 
     private static string BuildMessage(string uses, string runtime)
