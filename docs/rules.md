@@ -238,6 +238,18 @@ jobs:
 
 Validates reusable workflow call semantics. `with` and `secrets` are only valid under a `uses` job. Reusable-call jobs must not contain incompatible execution keys (`steps`, `container`, `services`, etc.). Same-repository calls using either `./` or `$/` are resolved locally when possible. The self-repository form must be `$/.github/workflows/{filename}` without a subdirectory and is unavailable on GitHub Enterprise Server.
 
+For a local call, an explicit `cache-mode` on the calling job, or inherited from the caller's workflow level, caps what the called workflow may request. GitHub rejects the run when the called workflow asks for more:
+
+| Caller `cache-mode` | Called workflow may use |
+|---|---|
+| none set | any |
+| `write` | any |
+| `read` | `read`, `none` |
+| `write-only` | `write-only`, `none` |
+| `none` | `none` |
+
+The called workflow's job-level values count, and its workflow-level value counts when at least one job has no `cache-mode` of its own. Remote calls are not checked.
+
 **Why:** Reusable-call contract violations fail late at runtime and can silently bypass intended inputs/secrets wiring.
 
 **Example trigger:**
@@ -259,6 +271,25 @@ jobs:
   reuse:
     uses: owner/repo/.github/workflows/reuse.yml@a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0 # v1
     container: node:20      # ERROR: incompatible with uses
+```
+
+```yaml
+# .github/workflows/build.yml (called workflow)
+on: workflow_call
+cache-mode: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: make build
+```
+
+```yaml
+on: push
+jobs:
+  reuse:
+    cache-mode: read
+    uses: ./.github/workflows/build.yml   # ERROR: called workflow requests 'write'; only 'read' or 'none' is allowed
 ```
 
 **Remediation:**
@@ -2037,9 +2068,22 @@ jobs:
 
 Warns when a **write-capable** `actions/cache` step, or an explicit **`cache-mode: write`** / **`cache-mode: write-only`**, appears in a workflow whose `on:` includes a **low-trust trigger** that can run on the default-branch cache scope. This aligns with [GitHub Actions read-only cache tokens for low-trust triggers](https://github.blog/changelog/2026-06-26-read-only-actions-cache-for-untrusted-triggers/) and the [dependency caching reference](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers).
 
-Built-in low-trust triggers: `pull_request_target`, `workflow_run`, `issue_comment`.
+The built-in set covers default-branch events that can result from outside user activity in a public repository. The rule matches event names regardless of activity filters.
 
-`pull_request` is **not** flagged: PR caches are scoped to the merge ref (`refs/pull/.../merge`) and do not write to the default-branch cache scope.
+`discussion`, `discussion_comment`, `fork`, `gollum`, `issue_comment`, `issues`, `pull_request_target`, `watch`, `workflow_run`.
+
+These events also run on the default branch, but are **not** flagged by default because an outside user cannot start them directly. Add them to [`untrusted-triggers`](configuration.md#cache-poisoning-triggeruntrusted-triggers) if you want them flagged (`image_version` cannot be added):
+
+- `check_run`, `check_suite`, `status`: started by apps and CI integrations.
+- `branch_protection_rule`, `image_version`, `label`, `milestone`, `public`: started only by users with triage, write, or admin permission.
+
+`push`, `workflow_dispatch`, `repository_dispatch`, `delete`, `registry_package`, `page_build`, and `schedule` may write default-branch caches by default.
+
+Other events excluded from the built-in set:
+
+- `pull_request`, `pull_request_review`, `pull_request_review_comment`: PR caches are scoped to the merge ref (`refs/pull/.../merge`). A merged `pull_request` run can have a branch as its `GITHUB_REF`.
+- `create`, `deployment`, `deployment_status`, `merge_group`, `release`: they run on their own ref.
+- `workflow_call`: it runs on the caller's ref.
 
 **Why:** Low-trust events running on the default-branch context could previously poison caches that trusted workflows (`push`, `schedule`, etc.) later restored. GitHub now issues read-only cache tokens for those runs, but using restore-only cache steps on low-trust triggers remains best practice and avoids save warnings in workflow logs.
 

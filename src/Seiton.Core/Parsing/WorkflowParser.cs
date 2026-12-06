@@ -1413,6 +1413,7 @@ public static partial class WorkflowParser
 
         if (reader.CurrentKind != YamlEventKind.Scalar)
         {
+            kind = CacheModeKind.Invalid;
             AddError(ref diagnostics, $"{CacheModePath(source, jobId, jobLevel)} must be string", reader.CurrentStart);
             reader.SkipCurrentNode();
             return default;

@@ -402,8 +402,8 @@ public sealed partial class ParserTests
         await Assert.That(result.Diagnostics[1].Message).IsEqualTo("jobs.'build'.cache-mode must be string");
         await Assert.That(result.Workflow.CacheMode.HasValue).IsFalse();
         await Assert.That(job.CacheMode.HasValue).IsFalse();
-        await Assert.That(result.Workflow.CacheModeKind).IsEqualTo(CacheModeKind.Unspecified);
-        await Assert.That(job.CacheModeKind).IsEqualTo(CacheModeKind.Unspecified);
+        await Assert.That(result.Workflow.CacheModeKind).IsEqualTo(CacheModeKind.Invalid);
+        await Assert.That(job.CacheModeKind).IsEqualTo(CacheModeKind.Invalid);
         await Assert.That(job.Steps.Count).IsEqualTo(1);
     }
 

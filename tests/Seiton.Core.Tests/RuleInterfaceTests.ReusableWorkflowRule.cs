@@ -368,4 +368,225 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(requiresUsesDiag[0].Location.StartLine).IsEqualTo(4);
         await Assert.That(requiresUsesDiag[0].Location.StartColumn).IsEqualTo(5);
     }
+
+    private static readonly HashSet<(string Caller, string Called)> DisallowedCacheModeRequests =
+    [
+        ("read", "write"), ("read", "write-only"),
+        ("write-only", "write"), ("write-only", "read"),
+        ("none", "write"), ("none", "read"), ("none", "write-only"),
+    ];
+
+    [Test]
+    public async Task ReusableWorkflowRule_CacheModeCap_TableDriven()
+    {
+        string?[] values = [null, "write", "read", "write-only", "none"];
+        var failures = new List<string>();
+        var reportedCount = 0;
+
+        foreach (var caller in values)
+        {
+            foreach (var called in values)
+            {
+                var messages = LintLocalReusableCall(CacheModeCaller(null, caller), CacheModeCallee(called, ("build", null)));
+                var cacheModeMessages = messages.Where(x => x.Message.Contains("cache-mode", StringComparison.Ordinal)).ToArray();
+                var expectReported = caller is not null && called is not null && DisallowedCacheModeRequests.Contains((caller, called));
+                var label = $"caller={caller ?? "<absent>"} called={called ?? "<absent>"}";
+
+                if (!expectReported)
+                {
+                    if (cacheModeMessages.Length != 0)
+                    {
+                        failures.Add($"{label}: expected no report, got {string.Join(" | ", cacheModeMessages.Select(x => x.Message))}");
+                    }
+
+                    continue;
+                }
+
+                reportedCount++;
+                if (cacheModeMessages.Length != 1
+                    || !cacheModeMessages[0].Message.Contains($"with cache-mode '{caller}'", StringComparison.Ordinal)
+                    || !cacheModeMessages[0].Message.Contains($"the workflow-level cache-mode in the called workflow requests '{called}'", StringComparison.Ordinal)
+                    || !cacheModeMessages[0].Message.Contains("the run will not start", StringComparison.Ordinal))
+                {
+                    failures.Add($"{label}: expected one report, got {string.Join(" | ", cacheModeMessages.Select(x => x.Message))}");
+                }
+            }
+        }
+
+        await Assert.That(reportedCount).IsEqualTo(7);
+        await Assert.That(failures).IsEmpty();
+    }
+
+    [Test]
+    public async Task ReusableWorkflowRule_CacheModeCap_CallerInheritsWorkflowLevelValue()
+    {
+        var inherited = LintLocalReusableCall(CacheModeCaller("read", null), CacheModeCallee("write", ("build", null)));
+        var jobOverridesToWrite = LintLocalReusableCall(CacheModeCaller("none", "write"), CacheModeCallee("write", ("build", null)));
+        var jobOverridesToNone = LintLocalReusableCall(CacheModeCaller("write", "none"), CacheModeCallee("read", ("build", null)));
+
+        await Assert.That(inherited.Count(x => x.Message.Contains("with cache-mode 'read', which allows only 'read' or 'none'", StringComparison.Ordinal))).IsEqualTo(1);
+        await Assert.That(jobOverridesToWrite.Any(x => x.Message.Contains("cache-mode", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(jobOverridesToNone.Count(x => x.Message.Contains("with cache-mode 'none', which allows only 'none'", StringComparison.Ordinal))).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ReusableWorkflowRule_CacheModeCap_CalledJobOverride()
+    {
+        // A workflow-level value that every job overrides does not take effect.
+        var allJobsOverride = LintLocalReusableCall(
+            CacheModeCaller(null, "read"),
+            CacheModeCallee("write", ("a", "read"), ("b", "none")));
+        // One job inherits the workflow-level value, so it takes effect.
+        var oneJobInherits = LintLocalReusableCall(
+            CacheModeCaller(null, "read"),
+            CacheModeCallee("write", ("a", "read"), ("b", null)));
+        // A job-level value is a request on its own.
+        var jobRequest = LintLocalReusableCall(
+            CacheModeCaller(null, "read"),
+            CacheModeCallee("read", ("build", "write-only")));
+        var jobRequestWithoutWorkflowValue = LintLocalReusableCall(
+            CacheModeCaller(null, "write-only"),
+            CacheModeCallee(null, ("build", "read")));
+
+        await Assert.That(allJobsOverride.Any(x => x.Message.Contains("cache-mode", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(oneJobInherits.Count(x => x.Message.Contains("the workflow-level cache-mode in the called workflow requests 'write'", StringComparison.Ordinal))).IsEqualTo(1);
+        await Assert.That(jobRequest.Count(x => x.Message.Contains("jobs.'build' in the called workflow requests 'write-only'", StringComparison.Ordinal))).IsEqualTo(1);
+        await Assert.That(jobRequestWithoutWorkflowValue.Count(x => x.Message.Contains("jobs.'build' in the called workflow requests 'read'", StringComparison.Ordinal))).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("[]")]
+    [Arguments("{}")]
+    public async Task ReusableWorkflowRule_CacheModeCap_InvalidJobValueDoesNotInherit(string invalid)
+    {
+        var invalidCaller = LintLocalReusableCall(
+            CacheModeCaller("read", invalid),
+            CacheModeCallee("write", ("build", null)));
+        var invalidCallee = LintLocalReusableCall(
+            CacheModeCaller(null, "read"),
+            CacheModeCallee("write", ("build", invalid)));
+
+        await Assert.That(invalidCaller.Any(x => x.Message.Contains("cache-mode", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(invalidCallee.Any(x => x.Message.Contains("cache-mode", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
+    public async Task ReusableWorkflowRule_CacheModeCap_ReportsOncePerCallAtUses()
+    {
+        var messages = LintLocalReusableCall(
+            CacheModeCaller(null, "none"),
+            CacheModeCallee("write", ("a", null), ("b", "read"), ("c", "write-only")));
+        var cacheModeMessages = messages.Where(x => x.Message.Contains("cache-mode", StringComparison.Ordinal)).ToArray();
+
+        await Assert.That(cacheModeMessages).Count().IsEqualTo(1);
+        // Line 5 is `uses:` (on, jobs, call, cache-mode, uses).
+        await Assert.That(cacheModeMessages[0].Line).IsEqualTo(5);
+        await Assert.That(cacheModeMessages[0].Message).Contains("jobs.'call' calls local reusable workflow './.github/workflows/reusable.yml' with cache-mode 'none'");
+        await Assert.That(cacheModeMessages[0].Message).Contains("the workflow-level cache-mode in the called workflow requests 'write'");
+    }
+
+    [Test]
+    public async Task ReusableWorkflowRule_CacheModeCap_ReportsFirstIncompatibleJobInFileOrder()
+    {
+        var messages = LintLocalReusableCall(
+            CacheModeCaller(null, "read"),
+            CacheModeCallee(null, ("allowed", "read"), ("first", "write-only"), ("second", "write"), ("third", "write-only")));
+        var cacheModeMessages = messages.Where(x => x.Message.Contains("cache-mode", StringComparison.Ordinal)).ToArray();
+
+        await Assert.That(cacheModeMessages).Count().IsEqualTo(1);
+        await Assert.That(cacheModeMessages[0].Message).Contains("jobs.'first' in the called workflow requests 'write-only'");
+    }
+
+    [Test]
+    public async Task ReusableWorkflowRule_CacheModeCap_SelfRepositoryReference()
+    {
+        var messages = LintLocalReusableCall(
+            CacheModeCaller(null, "read", "$/.github/workflows/reusable.yml"),
+            CacheModeCallee("write", ("build", null)));
+
+        await Assert.That(messages.Count(x => x.Message.Contains("local reusable workflow '$/.github/workflows/reusable.yml' with cache-mode 'read'", StringComparison.Ordinal))).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ReusableWorkflowRule_CacheModeCap_NotReportedWithoutReliableValues()
+    {
+        var unresolved = LintLocalReusableCall(
+            CacheModeCaller(null, "none", "./.github/workflows/missing.yml"),
+            CacheModeCallee("write", ("build", null)));
+        var remote = LintLocalReusableCall(
+            CacheModeCaller(null, "none", "octo/repo/.github/workflows/reusable.yml@v1"),
+            CacheModeCallee("write", ("build", null)));
+        var invalidCaller = LintLocalReusableCall(CacheModeCaller(null, "bogus"), CacheModeCallee("write", ("build", null)));
+        var invalidCalled = LintLocalReusableCall(CacheModeCaller(null, "none"), CacheModeCallee("bogus", ("build", null)));
+
+        await Assert.That(unresolved.Any(x => x.Message.Contains("does not exist", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(unresolved.Any(x => x.Message.Contains("cache-mode", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(remote.Any(x => x.Message.Contains("cache-mode", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(invalidCaller.Any(x => x.Message.Contains("cache-mode", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(invalidCalled.Any(x => x.Message.Contains("cache-mode", StringComparison.Ordinal))).IsFalse();
+    }
+
+    private static string CacheModeCaller(string? workflowMode, string? jobMode, string uses = "./.github/workflows/reusable.yml")
+    {
+        var sb = new System.Text.StringBuilder("on: push\n");
+        if (workflowMode is not null)
+        {
+            sb.Append("cache-mode: ").Append(workflowMode).Append('\n');
+        }
+
+        sb.Append("jobs:\n  call:\n");
+        if (jobMode is not null)
+        {
+            sb.Append("    cache-mode: ").Append(jobMode).Append('\n');
+        }
+
+        sb.Append("    uses: ").Append(uses).Append('\n');
+        return sb.ToString();
+    }
+
+    private static string CacheModeCallee(string? workflowMode, params (string Id, string? Mode)[] jobs)
+    {
+        var sb = new System.Text.StringBuilder("on:\n  workflow_call:\n");
+        if (workflowMode is not null)
+        {
+            sb.Append("cache-mode: ").Append(workflowMode).Append('\n');
+        }
+
+        sb.Append("jobs:\n");
+        foreach (var (id, mode) in jobs)
+        {
+            sb.Append("  ").Append(id).Append(":\n    runs-on: ubuntu-latest\n");
+            if (mode is not null)
+            {
+                sb.Append("    cache-mode: ").Append(mode).Append('\n');
+            }
+
+            sb.Append("    steps:\n      - run: echo ok\n");
+        }
+
+        return sb.ToString();
+    }
+
+    private static (int Line, string Message)[] LintLocalReusableCall(string callerYaml, string calleeYaml)
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-reuse-cache-mode-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var workflowsDir = Path.Combine(rootDir, ".github", "workflows");
+        Directory.CreateDirectory(workflowsDir);
+        try
+        {
+            File.WriteAllText(Path.Combine(workflowsDir, "reusable.yml"), calleeYaml);
+            var callerPath = Path.Combine(workflowsDir, "caller.yml");
+            File.WriteAllText(callerPath, callerYaml);
+
+            using var result = new LintEngine([new ReusableWorkflowRule()]).Check(File.ReadAllBytes(callerPath), callerPath);
+            return result.Diagnostics
+                .Where(x => x.RuleId == "reusable-workflow")
+                .Select(x => (x.Location.StartLine, x.Message))
+                .ToArray();
+        }
+        finally
+        {
+            TryDeleteDirectory(rootDir);
+        }
+    }
 }

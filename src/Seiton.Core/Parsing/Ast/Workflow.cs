@@ -35,13 +35,13 @@ public sealed class Workflow
 /// </summary>
 public enum CacheModeKind : byte
 {
-    /// <summary>The key is absent or its value is not a scalar.</summary>
+    /// <summary>The key is absent.</summary>
     Unspecified,
     Read,
     Write,
     WriteOnly,
     None,
 
-    /// <summary>A scalar that is not one of the four values.</summary>
+    /// <summary>The key has a non-scalar value or a scalar outside the four allowed values.</summary>
     Invalid,
 }

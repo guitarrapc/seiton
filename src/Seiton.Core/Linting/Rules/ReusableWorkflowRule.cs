@@ -11,6 +11,7 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
     private const int LookupHashSetThreshold = 8;
 
     private readonly Dictionary<string, LocalWorkflowContract?> localWorkflowContracts = new(ActionRefHelpers.FileSystemPathComparer);
+    private CacheModeKind workflowCacheMode;
 
     public override string Name => "Reusable Workflow Rule";
 
@@ -18,6 +19,7 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
     {
         base.VisitWorkflowPre(workflow);
         localWorkflowContracts.Clear();
+        workflowCacheMode = workflow.CacheModeKind;
     }
 
     public override void VisitJobPre(JobRef job)
@@ -178,7 +180,55 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
 
         ValidateWorkflowCallInputs(job, jobId, workflowCall, contract);
         ValidateWorkflowCallSecrets(job, jobId, workflowCall, contract);
+        ValidateCacheModeCap(job, jobId, workflowCall, relativePath, contract);
     }
+
+    private void ValidateCacheModeCap(JobRef job, string jobId, WorkflowCallRef workflowCall, string relativePath, LocalWorkflowContract contract)
+    {
+        var cap = job.CacheModeKind == CacheModeKind.Unspecified ? workflowCacheMode : job.CacheModeKind;
+        if (cap is not (CacheModeKind.Read or CacheModeKind.WriteOnly or CacheModeKind.None))
+        {
+            return;
+        }
+
+        if (contract.InheritedCacheMode != CacheModeKind.Unspecified && contract.InheritedCacheMode != cap)
+        {
+            ReportCacheModeOverRequest(job, jobId, workflowCall, relativePath, cap, new(contract.InheritedCacheMode, null));
+            return;
+        }
+
+        if (contract.JobCacheModeRequests is not { } requests)
+        {
+            return;
+        }
+
+        foreach (var request in requests)
+        {
+            if (request.Kind != cap)
+            {
+                ReportCacheModeOverRequest(job, jobId, workflowCall, relativePath, cap, request);
+                return;
+            }
+        }
+    }
+
+    private void ReportCacheModeOverRequest(JobRef job, string jobId, WorkflowCallRef workflowCall, string relativePath, CacheModeKind cap, CacheModeRequest request)
+    {
+        var site = request.JobId is null ? "the workflow-level cache-mode" : $"jobs.'{request.JobId}'";
+        var allowed = cap == CacheModeKind.None ? "'none'" : $"'{CacheModeName(cap)}' or 'none'";
+        AddJobError(
+            job,
+            $"jobs.'{jobId}' calls local reusable workflow '{relativePath}' with cache-mode '{CacheModeName(cap)}', which allows only {allowed}, but {site} in the called workflow requests '{CacheModeName(request.Kind)}'; the run will not start",
+            BuildUsesLocation(workflowCall));
+    }
+
+    private static string CacheModeName(CacheModeKind kind) => kind switch
+    {
+        CacheModeKind.Read => "read",
+        CacheModeKind.Write => "write",
+        CacheModeKind.WriteOnly => "write-only",
+        _ => "none",
+    };
 
     private LocalWorkflowContract? GetLocalWorkflowContract(JobRef job, WorkflowCallRef workflowCall, string jobId, string relativePath, string resolvedPath)
     {
@@ -235,6 +285,7 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
         }
 
         var contract = LocalWorkflowContract.FromEvent(workflowCallEvent);
+        contract.AddCacheModeRequests(new WorkflowRef(ownedArena, parseResult.Workflow));
         ownedArena.Dispose();
         localWorkflowContracts[resolvedPath] = contract;
         return contract;
@@ -474,6 +525,9 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
 
     private sealed record InputContract(string Name, WorkflowCallInputType Type);
 
+    /// <summary>A cache-mode request in a called workflow. <see cref="JobId"/> is null for the workflow-level value.</summary>
+    private readonly record struct CacheModeRequest(CacheModeKind Kind, string? JobId);
+
     private sealed class LocalWorkflowContract
     {
         public Dictionary<string, InputContract> Inputs { get; } = new(StringComparer.Ordinal);
@@ -483,6 +537,38 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
         public HashSet<string> Secrets { get; } = new(StringComparer.Ordinal);
 
         public HashSet<string> RequiredSecrets { get; } = new(StringComparer.Ordinal);
+
+        public CacheModeKind InheritedCacheMode { get; private set; }
+
+        public List<CacheModeRequest>? JobCacheModeRequests { get; private set; }
+
+        public void AddCacheModeRequests(WorkflowRef workflow)
+        {
+            var jobs = workflow.Jobs;
+            var seenModes = 0;
+            for (var i = 0; i < jobs.Count; i++)
+            {
+                var job = jobs.GetAt(i).Value;
+                var mode = job.CacheModeKind;
+                if (mode == CacheModeKind.Unspecified && IsCacheModeRequest(workflow.CacheModeKind))
+                {
+                    InheritedCacheMode = workflow.CacheModeKind;
+                    continue;
+                }
+
+                // Only the first job per mode can be the first job to exceed a cap.
+                var modeBit = 1 << (int)mode;
+                if (IsCacheModeRequest(mode) && (seenModes & modeBit) == 0)
+                {
+                    seenModes |= modeBit;
+                    (JobCacheModeRequests ??= new(3)).Add(new(mode, job.Id.Decode()));
+                }
+            }
+        }
+
+        // Every cap allows 'none'.
+        private static bool IsCacheModeRequest(CacheModeKind kind)
+            => kind is CacheModeKind.Read or CacheModeKind.Write or CacheModeKind.WriteOnly;
 
         public static LocalWorkflowContract FromEvent(WorkflowCallEventRef workflowCallEvent)
         {

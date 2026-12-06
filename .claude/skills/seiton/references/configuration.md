@@ -78,8 +78,8 @@ rules:
     # credentials:
     #   public-registries: [registry.example.com]
     # cache-poisoning-trigger:
-    #   # Built-in low-trust: pull_request_target, workflow_run, issue_comment
-    #   untrusted-triggers: [discussion]
+    #   # Built-in low-trust: pull_request_target and events any user can start (issues, ...)
+    #   untrusted-triggers: [check_suite]
     # self-hosted-runner-trigger:
     #   untrusted-triggers: [issue_comment]
     # unredacted-secrets:
