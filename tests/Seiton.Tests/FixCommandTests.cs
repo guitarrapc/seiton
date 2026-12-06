@@ -195,7 +195,7 @@ public sealed class FixCommandTests
                 runs-on: ubuntu-latest
                 steps:
                   - if: github.event_name == 'push'
-                    uses: actions/checkout@v4
+                    uses: actions/checkout@v5
             """);
 
         try

@@ -53,7 +53,12 @@
         "maxDeprecatedMajorVersion": {
           "type": "integer",
           "minimum": 0,
-          "description": "Maximum major version that uses a deprecated runner (e.g. 3 means v3 and below use node16). 0 or omitted means no known deprecated versions."
+          "description": "Maximum major version that uses node16 or older (e.g. 3 means v3 and below use node16 or node12). 0 or omitted means no known major uses them."
+        },
+        "maxNode20MajorVersion": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Maximum major version that uses node20 (e.g. 4 means the majors above maxDeprecatedMajorVersion up to v4 use node20). 0 or omitted means no known major uses node20. When not 0, it must be greater than maxDeprecatedMajorVersion."
         }
       }
     }

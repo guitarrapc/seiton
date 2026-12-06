@@ -94,7 +94,7 @@ jobs:
 seiton --oneline samples/readme/.github/workflows/test.yaml
 ```
 
-Output shows 3 errors and 6 warnings
+Output shows 3 errors and 7 warnings
 
 ```sh
 samples/readme/.github/workflows/test.yaml:3:5: error [syntax-check] on.pull_request has unexpected key "branch" for "pull_request" section. did you mean "branches"? expected one of "types", "branches", "branches-ignore", "paths", "paths-ignore"
@@ -104,13 +104,14 @@ samples/readme/.github/workflows/test.yaml:6:14: warning [runner-no-latest] jobs
 samples/readme/.github/workflows/test.yaml:8:33: error [template-injection] "github.event.pull_request.title" is potentially untrusted. avoid using it directly in inline scripts. instead, pass it through an environment variable. see https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#good-practices-for-mitigating-script-injection-attacks for more details
 samples/readme/.github/workflows/test.yaml:9:15: warning [checkout-persist-credentials] action 'actions/checkout@v6' should set with.persist-credentials to false to avoid leaving credentials accessible to subsequent steps; after changing this, review later authenticated git commands; for example, git push may require explicit auth setup such as `git remote set-url origin <url>` or `gh auth setup-git`
 samples/readme/.github/workflows/test.yaml:9:31: warning [unpinned-uses] 'actions/checkout@v6' is not pinned to a full-length commit SHA. see https://github.com/actions/checkout/tree/v6 (fixable with --fix --enable-pin-network)
+samples/readme/.github/workflows/test.yaml:10:15: warning [outdated-action-runner] the runner of "actions/setup-node@v4" action is node20, which GitHub Actions no longer provides. GitHub runs the action on Node 24 instead. update the action's version to fix this issue
 samples/readme/.github/workflows/test.yaml:10:33: warning [unpinned-uses] 'actions/setup-node@v4' is not pinned to a full-length commit SHA. see https://github.com/actions/setup-node/tree/v4 (fixable with --fix --enable-pin-network)
-samples/readme/.github/workflows/test.yaml:12:25: warning [popular-action-inputs] unknown input 'node_version' for action 'actions/setup-node@v4'. available inputs are "architecture", "cache", "cache-dependency-path", "check-latest", "mirror", "mirror-token", "node-version", "node-version-file", "package-manager-cache", "registry-url", "scope", "token". did you mean 'node-version'? see https://github.com/actions/setup-node/tree/v4
-3 errors, 6 warnings in 1 file
+samples/readme/.github/workflows/test.yaml:12:25: warning [popular-action-inputs] unknown input 'node_version' for action 'actions/setup-node@v4'. available inputs are "allow-alpha", "architecture", "cache", "cache-dependency-path", "check-latest", "mirror", "mirror-token", "node-version", "node-version-file", "package-manager-cache", "registry-url", "scope", "token". did you mean 'node-version'? see https://github.com/actions/setup-node/tree/v4
+3 errors, 7 warnings in 1 file
 
 | File      | Errors | Warnings |
 |-----------|-------:|---------:|
-| test.yaml |      3 |        6 |
+| test.yaml |      3 |        7 |
 
 | Rule                         | Count |
 |------------------------------|------:|
@@ -118,6 +119,7 @@ samples/readme/.github/workflows/test.yaml:12:25: warning [popular-action-inputs
 | checkout-persist-credentials |     1 |
 | job-permissions-required     |     1 |
 | job-timeout-minutes-required |     1 |
+| outdated-action-runner       |     1 |
 | popular-action-inputs        |     1 |
 | runner-no-latest             |     1 |
 | syntax-check                 |     1 |

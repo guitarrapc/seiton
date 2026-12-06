@@ -283,6 +283,7 @@ The set of popular actions to ingest is a repository-managed configuration, not 
 - Immutable download URLs for each target live in `data/sources/manifest.json` (dataset `popular-actions`): one URL per target, ordered to match targets sorted by `uses` (ascending)
 - Duplicate `uses` entries or duplicate raw artifact file names are invalid and must fail updater execution
 - Entries with missing required identity fields are invalid and must fail updater execution
+- Optional runtime thresholds for generations retired on GitHub Cloud. `maxDeprecatedMajorVersion` is the last major on `node16` or older, and `maxNode20MajorVersion` is the last major on `node20`. The updater rejects negative thresholds. `0` means that no major is known to use that generation. A positive `maxNode20MajorVersion` must exceed `maxDeprecatedMajorVersion`. The thresholds are measured by hand from `runs.using` of each major tag, because the pipeline fetches only the latest major. If the runtime changed inside a major, that major is recorded with the runtime of its latest release.
 - Target-set modifications and resulting generated diffs must be reviewed together in one change set
 
 #### 4.3.5 Popular Actions Pipeline Data Fields
@@ -295,6 +296,7 @@ The popular-actions pipeline extracts the following metadata from each fetched `
 | `inputs` | `action.yml` `inputs:` section | Input names and `required` flags |
 | `outputs` | `action.yml` `outputs:` section | Output names |
 | `runsUsing` | `action.yml` `runs.using` value | Runtime identifier (e.g. `node20`, `composite`, `docker`) |
+| `maxDeprecatedMajorVersion`, `maxNode20MajorVersion` | `targets.json` | Runtime thresholds per major (§4.3.4). Merged during Stage 3 |
 | `requiredPermissions` | `supplemental-required-permissions.json` | Required GitHub token permission scopes (e.g. `contents: read`). Hand-written; merged during Stage 3 |
 
 The Stage 2 parser (`GitHubActionMetadataYamlParser`) extracts `inputs`, `outputs`, and `runsUsing` independently from raw `action.yml` files using line-based indent-aware parsing.
@@ -306,6 +308,7 @@ The codegen stage (`PopularActionsCSharpGenerator`) produces:
 - `IsInputAllowed(name)` — case-insensitive input name lookup
 - `GetOutputNames()` — returns `byte[][]` of known output names
 - `GetRunsUsing()` — returns `ReadOnlySpan<byte>` of the `runs.using` value
+- `GetMaxDeprecatedMajorVersion()`, `GetMaxNode20MajorVersion()` — return the runtime thresholds as `int` (`0` when unknown)
 - `GetRequiredPermissions()` — returns `(string Scope, string Access)[]` of required permission scopes
 
 These generated methods are consumed by linter rules (`popular-action-inputs`, `outdated-action-runner`, `expr-undefined-var`) at compile time, with no runtime network access.

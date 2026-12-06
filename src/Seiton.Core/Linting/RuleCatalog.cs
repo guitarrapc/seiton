@@ -312,7 +312,7 @@ internal static class RuleCatalog
         RuleId.UseTrustedPublishing => "warning",
         RuleId.LocalActionInputs => "mixed",
         RuleId.WorkflowCallInputDefault => "error",
-        RuleId.OutdatedActionRunner => "error",
+        RuleId.OutdatedActionRunner => "mixed",
         RuleId.IfExprWrapper => "warning",
         RuleId.ConcurrencyLimits => "warning",
         RuleId.UnsoundCondition => "warning",

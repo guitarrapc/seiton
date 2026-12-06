@@ -6,7 +6,7 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are implemented and not merged. The other findings are not started.
+F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are implemented and not merged. F2 is implemented on branch `feature/node20-removal` and not merged. The other findings are not started.
 
 | Item | Value |
 |---|---|
@@ -14,7 +14,7 @@ F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 ar
 | Base commit | `24f5984` (`main`) |
 | Latest release | 1.8.0 |
 | Findings | 15 (6 high, 6 medium, 3 low). F15 was added on 2026-12-03 (§1). |
-| Decisions open | 9 (§5). D2 and D11 need the owner's decision before their step starts. D1 and D5 are decided. |
+| Decisions open | 7 (§5). D11 needs the owner's decision before its step starts. D1, D2, D3, and D5 are decided. |
 
 ## 1. How the gaps were found
 
@@ -31,7 +31,7 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 | ID | Priority | Upstream fact | Seiton today | Effect | Evidence | Status |
 |---|---|---|---|---|---|---|
 | F1 | High | Workflow dependency lockfiles are generally available (2026-10-28) | Offline rules: implemented. Before: `actions.lock` was ignored. Online rules still ignore it | Before: false positive, and `--fix` made the workflow disagree with its lockfile | Reproduced (dry run), upstream guide | Offline rules: done (#233). Online rules: not started |
-| F2 | High | Node 20 removed (2026-09-23) | Only node12 and node16 are known as deprecated | Missed finding | Reproduced | Not started. Needs D2 and D3 |
+| F2 | High | Node 20 removed (2026-09-23) | Only node12 and node16 are known as deprecated | Missed finding | Reproduced | Implemented (2026-12-06), not merged |
 | F3 | High | `ubuntu-22.04*` deprecated (2026-09-17), VS2026 labels deprecated (2026-12-01) | `deprecated-labels.json` is empty and no rule reads it | Missed finding | Reproduced | Implemented (2026-12-05), not merged |
 | F4 | High | Only seven triggers may write the default-branch cache | Three low-trust triggers are built in | Missed finding | Reproduced | Not started |
 | F5 | High | `stacked` activity type (stacked pull requests GA 2026-10-06) | `unsupported activity type: stacked` | False-positive error | Reproduced | Done (#238) |
@@ -122,6 +122,19 @@ Measured `runs.using` per major:
 **Known limits, not changed here.** A SHA-pinned reference with a version comment is not evaluated (`actions/checkout@<sha> # v3.6.0` is silent today), and `runs.using` in an `action.yml` that is linted directly is not checked (a `node16` manifest gives 0 issues). Both existed before. Record them in the rule documentation.
 
 **Fallout.** 499 references of the node20 generation in 78 tracked test files, 11 of them `.out` snapshots.
+
+**Implemented** (2026-12-06, branch `feature/node20-removal`). What differs from the plan above:
+
+- The new threshold is `maxNode20MajorVersion` in `targets.json`, beside `maxDeprecatedMajorVersion`. Both thresholds must be nonnegative. A positive Node 20 threshold must exceed the older-runtime threshold (`Seiton_Update_spec.md` §4.3.4).
+- `runs.using` of each major tag was measured again on 2026-12-06. It matches the table above. `octokit/request-action` `v1.x` is node12, so its `maxDeprecatedMajorVersion` is now 1 (was 0), and major 2 is the node20 generation. `actions/setup-go` `v4` is now an error.
+- `outdated-action-runner` has mixed severity. Diagnostics name the retired runtime and describe the Node 24 fallback on GitHub Cloud. Refs without a recognized major use the catalog's `runs.using`.
+- The message no longer matches actionlint's "too old to run" text. In the actionlint compatibility fixtures, the 4 exact matches in `outdated_actions` and `outdated_popular_action` became line matches. The compatibility check is informational, so no test fails.
+- `local-action-inputs` compares the decoded YAML runtime case-insensitively. Both rules accept `node20` when `network.github.ghes-api-url` is configured. Diagnostics for an older runtime on GHES ask the user to check support for their server version.
+- The known limits are recorded in `docs/rules.md`.
+- The fallout was smaller than counted: 16 `.seiton.out` snapshots and 1 CLI test (`DryRun_EmitsBlankLineBetweenDiffAndDiagnostics`, now on `checkout@v5`). Most rule tests run one rule, so a node20 reference in them reports nothing.
+- Tests: the runtime boundary of every catalog action (each side, plus minor versions, a branch, a SHA, and actions whose runtime changed inside a major), `GetRuntimeSeverity`, the generated thresholds, the merged snapshot, the updater validation, and every `runs.using` class of a local action.
+- The README walkthrough (step 2) now shows the warning for `actions/setup-node@v4`. After `--fix --enable-pin-network` pins it to a SHA, the warning is gone, because a SHA pin is not checked (known limit above).
+- In the allocation probe in §6, repeated `actions/checkout@v4` warnings added 456 B per lint call. The `actions/checkout@v5` probe showed no allocation change.
 
 ### 3.3 F3: Deprecated runner labels
 
@@ -354,8 +367,8 @@ Each row is one pull request. Every step is independent of the others except whe
 | ID | Question | Recommendation | Owner decision needed |
 |---|---|---|---|
 | D1 | May `unpinned-uses` accept a step covered by the lockfile? This relaxes a rule. | Yes, only for steps of onboarded workflows, under the conditions in §3.1. | **Decided 2026-12-01: yes** |
-| D2 | Severity for node20 actions? | Warning. GitHub runs them on Node 24, so an error would overstate it and would newly fail every workflow on `checkout@v4`. Keep node12 and node16 as errors with a corrected message. | Yes |
-| D3 | Severity for a local action with `runs.using: node20`? | Warning, the same as D2. | With D2 |
+| D2 | Severity for node20 actions? | Warning. GitHub runs them on Node 24, so an error would overstate it and would newly fail every workflow on `checkout@v4`. Keep node12 and node16 as errors with a corrected message. | **Decided 2026-12-06: warning** |
+| D3 | Severity for a local action with `runs.using: node20`? | Warning, the same as D2. | **Decided 2026-12-06: warning** |
 | D4 | Follow the docs in full for low-trust triggers, or only events an outsider can trigger? | In full. The 2026-06-26 announcement limits it to events that outsiders can trigger, but the current reference does not. A save on any of these events is refused, so the step warning is correct for all of them. | No |
 | D5 | How to accept `stacked`: curated supplemental entry plus drift report, or merge the languageservices schema? | Curated entry plus drift report (§3.5). This replaces the audit's first proposal to add the schema as a third merged source. | **Decided 2026-12-05: curated entry plus drift report** |
 | D6 | Does the deprecated-label record carry dates? | Carry the replacement and URL for the message. Keep dates as data for maintainers, not for logic. | No |
@@ -410,6 +423,32 @@ Allocated bytes are equal in both commits in all 12 cases. In the four rows wher
 | Large, fix on | 83.55 KB | 1,748.39, 1,703.38 μs | 1,703.74, 1,711.60 μs | −2.6% to +0.5% |
 
 Only runs with a standard deviation of 5% or less are listed. Allocated bytes are equal in all six cases, which is the criterion. The mean is within +10% in five cases. `Medium, fix on` gave no stable run on the branch in three tries (standard deviation 22% to 25%, medians 471.53, 416.61, and 376.17 μs), so its mean is not verified. This row was unstable on `da46698` and `ea400f48` too. A `ShortRun` of the branch gave 380.01 μs for it with 0.6% deviation. The benchmark workflows contain no deprecated label and no `xcode-` label, so the added work on this path is one failed lookup per known label, and it is the same with fix on and off.
+
+**Step 4 (F2) against `2be67653`** (2026-12-06). `2be67653` is `a3f1acf2` plus F3, F6, and F9. It was measured in a second worktree, back to back with the branch, with the default job. The workflows of `CoreLintBenchmark` use `actions/checkout@v4`, so the branch measurements include 1 (Small), 24 (Medium), and 120 (Large) new Node 20 warnings.
+
+| `LintEngine.Check` case | Allocated base | Allocated branch | Mean base | Mean branch | Difference |
+|---|---:|---:|---:|---:|---:|
+| Small, fix off | 3.74 KB | 4.19 KB | 43.19 μs | 44.35 μs | +2.7% |
+| Small, fix on | 5.13 KB | 5.57 KB | 45.30 μs | 45.53 μs | +0.5% |
+| Medium, fix off | 10.81 KB | 21.5 KB | 355.16 μs | 359.60 μs | +1.3% |
+| Medium, fix on | 23.05 KB | 33.73 KB | 360.07 μs | 371.39 μs | +3.1% |
+| Large, fix off | 34.02 KB | 87.45 KB | 1,615.60 μs | 1,673.70 μs | +3.6% |
+| Large, fix on | 83.55 KB | 136.98 KB | 1,680.16 μs | 1,728.00 μs | +2.8% |
+
+The standard deviation is 1% or less in all 12 runs. An earlier base run had about 11% and is not listed. The allocated bytes of the base are equal to the `ea400f48` baseline. The added bytes are 456 B per new warning in every case, so all of the increase comes from the new diagnostics. The clean path was checked with a separate measurement (`GC.GetAllocatedBytesForCurrentThread`, 500 calls of `LintEngine.Check` after 200 warm-up calls) of the same workflows with `actions/checkout@v5`, which is node24: base and branch allocate the same bytes in all six cases, and the diagnostic count is the same. The mean is within +10% in all six cases, including the work for the new warnings.
+
+**Step 4 (F2), message reuse** (2026-12-06). The first implementation (`189e45c7`) built a message for every warning. The rule now reuses the last message when the next diagnostic refers to the same action ref. The benchmarks repeat `actions/checkout@v4` and measured an additional 456 B per lint call. The default job ran the branch first and `2be67653` second, in separate worktrees.
+
+| `LintEngine.Check` case | Allocated base | Allocated branch | Mean branch | Mean base | Difference |
+|---|---:|---:|---:|---:|---:|
+| Small, fix off | 3.74 KB | 4.19 KB | 86.66 μs | 87.37 μs | -0.8% |
+| Small, fix on | 5.13 KB | 5.57 KB | 88.78 μs | 85.36 μs | +4.0% |
+| Medium, fix off | 10.81 KB | 11.26 KB | 587.19 μs | 557.38 μs | +5.3% |
+| Medium, fix on | 23.05 KB | 23.49 KB | 601.63 μs | 572.41 μs | +5.1% |
+| Large, fix off | 34.02 KB | 34.46 KB | 2,492.69 μs | 2,672.78 μs | -6.7% |
+| Large, fix on | 83.55 KB | 83.99 KB | 2,614.70 μs | 2,570.16 μs | +1.7% |
+
+CPU usage from other applications was reported at about 37%. The standard deviations were 7% to 15%. The six means in this pair are within +10%, while an earlier pair with the base first measured +75% and +85% for Small. The cause of that difference is undetermined. The separate allocation probe found equal bytes for `actions/checkout@v5` and 456 B more per call on the branch for `actions/checkout@v4` in all six cases.
 
 **Per step.** Follow `.claude/skills/test-first-development/SKILL.md`: failing test, implementation, full `dotnet test`, `verify --dataset all` when data changed.
 

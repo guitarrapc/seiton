@@ -168,11 +168,11 @@ Column definitions:
 |---|---|---|---|
 | `job-structure` | ✓ | — | Validate core job shape constraints: `uses` is mutually exclusive with `steps`/`runs-on`, and each job requires either reusable-call form or executable form. |
 | `reusable-workflow` | ✓ | — | Validate reusable workflow call semantics: `with`/`secrets` require `uses`, reusable-call jobs reject incompatible execution keys, and `./` or `$/` same-repository calls validate contracts when statically resolvable. The `$/` form must be `$/.github/workflows/{filename}` and is rejected for GHES targets. |
-| `local-action-inputs` | ✓ | — | Validate `./`, `../`, or `$/` local action `with:` inputs against parsed `action.yml`/`action.yaml`: unknown/missing/deprecated inputs, `runs.using` values, deprecated runners, description presence, env constraints, JS entry-point existence, and branding forwarding. |
+| `local-action-inputs` | ✓ | — | Validate `./`, `../`, or `$/` local action `with:` inputs against parsed `action.yml`/`action.yaml`: unknown/missing/deprecated inputs, decoded `runs.using` values, description presence, env constraints, JS entry-point existence, and branding forwarding. `node12` and `node16` are errors. `node20` is a warning on GitHub Cloud and is accepted when `network.github.ghes-api-url` is configured. `node24`, `composite`, and `docker` are accepted. |
 | `permissions` | ✓ | — | Validate `permissions` value domain (scalar: `read-all`/`write-all`; scopes: `read`/`write`/`none`). Warn on scalar values recommending explicit per-scope mapping. |
 | `deprecated-permissions` | ✓ | — | Warn when `permissions` declares a scope GitHub has retired. Retired scopes stay valid for `permissions` because GitHub Actions still accepts them; this rule prompts their removal. |
 | `popular-action-inputs` | ✓ | — | Validate known action input names against popular-action metadata. Suggest near-matches via edit distance. |
-| `outdated-action-runner` | ✓ | — | Error when a popular action's `runs.using` runtime is deprecated (catalog-driven, checks against maintained deprecated-runtime set). |
+| `outdated-action-runner` | ✓ | — | Report retired Node.js runtimes for exact action names in the popular-actions catalog, including a subdirectory only when it has its own catalog entry. A major on `node16` or older is an error. A major on `node20` is a warning on GitHub Cloud, which runs these actions on Node 24. When `network.github.ghes-api-url` is configured, `node20` is accepted and older-runtime diagnostics do not assume a Node 24 fallback. The runtime of each major comes from `maxDeprecatedMajorVersion` and `maxNode20MajorVersion` (`Seiton_Update_spec.md` §4.3.4). When the runtime changed inside one major, the latest release of that major decides. Refs without a recognized major use the catalog's `runs.using`. The catalog does not resolve commit SHAs or use version comments. The rule does not check `runs.using` in standalone action metadata. |
 | `unpinned-uses` | ✓ | — | Warn when remote `uses:` is not pinned to a full commit SHA; on GitHub.com accept `$/` self-repository references as implicitly bound to the running commit and validate local action resolvability. Reject `$/` for GHES targets and diagnose invalid repository-escaping paths. Accept a step that the workflow dependency lockfile covers (§4.5.4). |
 | `escaped-uses` | ✓ | — | Error when the decoded YAML value of a quoted step or job `uses:` differs from its source slice. The message previews the decoded value. See §4.5.5. |
 | `unpinned-image` | ✓ | — | Warn when docker image references are not pinned by digest (`@sha256:<64-hex>`). |
@@ -496,11 +496,11 @@ The following table defines the normative default severity for each rule. Implem
 |---|---|---|
 | `job-structure` | error | |
 | `reusable-workflow` | error | |
-| `local-action-inputs` | mixed | error (invalid/missing inputs, invalid metadata), warning (deprecated inputs) |
+| `local-action-inputs` | mixed | error (invalid/missing inputs, invalid metadata, `runs.using: node12` or `node16`), warning (deprecated inputs, `runs.using: node20` on GitHub Cloud) |
 | `permissions` | mixed | error (invalid values), warning (overly-broad valid scalars) |
 | `deprecated-permissions` | warning | |
 | `popular-action-inputs` | warning | |
-| `outdated-action-runner` | error | |
+| `outdated-action-runner` | mixed | error (runtime is `node16` or older), warning (runtime is `node20` on GitHub Cloud) |
 | `unpinned-uses` | mixed | error (invalid Docker ref format), warning (unpinned SHA), info (ignored-action and locked-action verbose) |
 | `escaped-uses` | error | |
 | `unpinned-image` | warning | |

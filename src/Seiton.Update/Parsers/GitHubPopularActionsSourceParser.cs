@@ -33,6 +33,7 @@ internal sealed class GitHubPopularActionsSourceParser
                 (x.Outputs ?? []).Select(static o => new PopularActionOutputModel(o.Name)).ToArray(),
                 x.RunsUsing ?? string.Empty,
                 x.MaxDeprecatedMajorVersion ?? 0,
+                x.MaxNode20MajorVersion ?? 0,
                 (x.RequiredPermissions ?? []).Select(static p => new PopularActionRequiredPermissionModel(p.Scope, p.Access)).ToArray()))
             .OrderBy(static x => x.Uses, StringComparer.Ordinal)
             .ToArray();
@@ -50,6 +51,7 @@ internal sealed class GitHubPopularActionsSourceParser
         public List<PopularActionOutputEntry>? Outputs { get; set; }
         public string? RunsUsing { get; set; }
         public int? MaxDeprecatedMajorVersion { get; set; }
+        public int? MaxNode20MajorVersion { get; set; }
         public List<PopularActionRequiredPermissionEntry>? RequiredPermissions { get; set; }
     }
 

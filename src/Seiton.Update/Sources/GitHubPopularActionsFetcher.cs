@@ -164,13 +164,19 @@ internal sealed class GitHubPopularActionsFetcher
             PropertyNameCaseInsensitive = true,
         }) ?? throw new InvalidDataException($"Invalid parsed popular-actions snapshot: {paths.ParsedPath}");
 
-        // Build lookup from targets.json for maxDeprecatedMajorVersion
+        // Build lookups from targets.json for maxDeprecatedMajorVersion and maxNode20MajorVersion
         var deprecatedVersionLookup = new Dictionary<string, int>(StringComparer.Ordinal);
+        var node20VersionLookup = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var source in sources)
         {
             if (source.MaxDeprecatedMajorVersion > 0)
             {
                 deprecatedVersionLookup[source.Uses] = source.MaxDeprecatedMajorVersion;
+            }
+
+            if (source.MaxNode20MajorVersion > 0)
+            {
+                node20VersionLookup[source.Uses] = source.MaxNode20MajorVersion;
             }
         }
 
@@ -220,6 +226,7 @@ internal sealed class GitHubPopularActionsFetcher
                         .ToArray(),
                     runsUsing = x.RunsUsing ?? string.Empty,
                     maxDeprecatedMajorVersion = deprecatedVersionLookup.GetValueOrDefault(x.Uses, 0),
+                    maxNode20MajorVersion = node20VersionLookup.GetValueOrDefault(x.Uses, 0),
                     requiredPermissions = requiredPermissionsLookup.TryGetValue(x.Uses, out var perms)
                         ? perms
                             .Where(static p => !string.IsNullOrWhiteSpace(p.Scope))
@@ -293,6 +300,7 @@ internal sealed class GitHubPopularActionsFetcher
                 Url = string.Empty,
                 RawFileName = (x.RawFileName ?? string.Empty).Trim(),
                 MaxDeprecatedMajorVersion = x.MaxDeprecatedMajorVersion,
+                MaxNode20MajorVersion = x.MaxNode20MajorVersion,
             })
             .ToList();
 
@@ -350,6 +358,18 @@ internal sealed class GitHubPopularActionsFetcher
             {
                 throw new InvalidDataException(
                     $"Popular-actions target config {entryName}.actionRef must start with the same owner/repo as uses (expected '{source.Uses}@…', got '{source.ActionRef}').");
+            }
+
+            if (source.MaxDeprecatedMajorVersion < 0)
+            {
+                throw new InvalidDataException(
+                    $"Popular-actions target config {entryName}.maxDeprecatedMajorVersion ({source.MaxDeprecatedMajorVersion}) must be nonnegative.");
+            }
+
+            if (source.MaxNode20MajorVersion != 0 && source.MaxNode20MajorVersion <= source.MaxDeprecatedMajorVersion)
+            {
+                throw new InvalidDataException(
+                    $"Popular-actions target config {entryName}.maxNode20MajorVersion ({source.MaxNode20MajorVersion}) must be 0 or greater than maxDeprecatedMajorVersion ({source.MaxDeprecatedMajorVersion}).");
             }
         }
 
@@ -436,6 +456,7 @@ internal sealed class GitHubPopularActionsFetcher
         public string Url { get; set; } = string.Empty;
         public string RawFileName { get; set; } = string.Empty;
         public int MaxDeprecatedMajorVersion { get; set; }
+        public int MaxNode20MajorVersion { get; set; }
     }
 
     /// <summary>targets.json only — download URLs must not appear here (manifest only).</summary>
@@ -454,6 +475,7 @@ internal sealed class GitHubPopularActionsFetcher
         public string? Uses { get; set; }
         public string? RawFileName { get; set; }
         public int MaxDeprecatedMajorVersion { get; set; }
+        public int MaxNode20MajorVersion { get; set; }
     }
 
     private sealed class PopularActionsPaths

@@ -23,6 +23,7 @@ internal sealed class PopularActionsCSharpGenerator
                     .ToArray(),
                 x.RunsUsing,
                 x.MaxDeprecatedMajorVersion,
+                x.MaxNode20MajorVersion,
                 x.RequiredPermissions
                     .Where(static p => !string.IsNullOrWhiteSpace(p.Scope))
                     .DistinctBy(static p => (p.Scope, p.Access), EqualityComparer<(string, string)>.Default)
@@ -290,6 +291,25 @@ internal sealed class PopularActionsCSharpGenerator
         {
             var actionId = ToActionIdName(action.Uses);
             sb.AppendLine($"                ActionId.{actionId} => {action.MaxDeprecatedMajorVersion},");
+        }
+
+        sb.Append(
+            """
+                            _ => 0,
+                        };
+                    }
+
+                    internal int GetMaxNode20MajorVersion()
+                    {
+                        return Id switch
+                        {
+            """);
+        sb.AppendLine();
+
+        foreach (var action in normalized)
+        {
+            var actionId = ToActionIdName(action.Uses);
+            sb.AppendLine($"                ActionId.{actionId} => {action.MaxNode20MajorVersion},");
         }
 
         sb.Append(

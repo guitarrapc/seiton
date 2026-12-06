@@ -485,6 +485,113 @@ public sealed class PopularActionsPipelineStageTests
         }
     }
 
+    [Test]
+    public async Task MergeParsedSources_SnapshotCarriesRuntimeThresholdsFromTargets()
+    {
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithParsed(repoRoot);
+
+        try
+        {
+            var fetcher = new GitHubPopularActionsFetcher();
+            fetcher.MergeParsedSources(tempRepo);
+
+            var path = Path.Combine(tempRepo, "data", "sources", "popular-actions", "github", "popular_actions.json");
+            using var doc = JsonDocument.Parse(File.ReadAllText(path));
+            var actions = doc.RootElement.GetProperty("actions").EnumerateArray()
+                .ToDictionary(x => x.GetProperty("uses").GetString()!, StringComparer.Ordinal);
+
+            await Assert.That(actions["actions/setup-go"].GetProperty("maxDeprecatedMajorVersion").GetInt32()).IsEqualTo(4);
+            await Assert.That(actions["actions/setup-go"].GetProperty("maxNode20MajorVersion").GetInt32()).IsEqualTo(5);
+            await Assert.That(actions["rhysd/action-setup-vim"].GetProperty("maxNode20MajorVersion").GetInt32()).IsEqualTo(0);
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
+    [Test]
+    [Arguments(3, 3)]
+    [Arguments(4, 3)]
+    [Arguments(-2, -1)]
+    [Arguments(-1, 0)]
+    [Arguments(0, -1)]
+    public async Task ValidateTargetsConfig_WhenRuntimeThresholdsInvalid_Throws(int maxDeprecated, int maxNode20)
+    {
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithRaw(repoRoot);
+
+        try
+        {
+            var targetsPath = Path.Combine(tempRepo, "data", "sources", "popular-actions", "targets.json");
+            var targetsJson = $$"""
+                        {
+                            "schemaVersion": 1,
+                            "targets": [
+                                {
+                                    "actionRef": "actions/checkout@v7",
+                                    "uses": "actions/checkout",
+                                    "rawFileName": "actions_checkout.action.yml",
+                                    "maxDeprecatedMajorVersion": {{maxDeprecated}},
+                                    "maxNode20MajorVersion": {{maxNode20}}
+                                }
+                            ]
+                        }
+                        """;
+            File.WriteAllText(targetsPath, targetsJson.Replace("\r\n", "\n"));
+            SetPopularActionsSourceUrlsInManifest(tempRepo,
+                "https://raw.githubusercontent.com/actions/checkout/v7/action.yml");
+
+            var fetcher = new GitHubPopularActionsFetcher();
+            await Assert.That(() => fetcher.ValidateTargetsConfig(tempRepo)).Throws<InvalidDataException>();
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
+    [Test]
+    [Arguments(3, 0)]
+    [Arguments(0, 2)]
+    [Arguments(3, 4)]
+    public async Task ValidateTargetsConfig_WhenNode20ThresholdUnsetOrAboveDeprecatedThreshold_DoesNotThrow(int maxDeprecated, int maxNode20)
+    {
+        var repoRoot = FindRepoRoot();
+        var tempRepo = CreateTempRepoWithRaw(repoRoot);
+
+        try
+        {
+            var targetsPath = Path.Combine(tempRepo, "data", "sources", "popular-actions", "targets.json");
+            var targetsJson = $$"""
+                        {
+                            "schemaVersion": 1,
+                            "targets": [
+                                {
+                                    "actionRef": "actions/checkout@v7",
+                                    "uses": "actions/checkout",
+                                    "rawFileName": "actions_checkout.action.yml",
+                                    "maxDeprecatedMajorVersion": {{maxDeprecated}},
+                                    "maxNode20MajorVersion": {{maxNode20}}
+                                }
+                            ]
+                        }
+                        """;
+            File.WriteAllText(targetsPath, targetsJson.Replace("\r\n", "\n"));
+            SetPopularActionsSourceUrlsInManifest(tempRepo,
+                "https://raw.githubusercontent.com/actions/checkout/v7/action.yml");
+
+            var fetcher = new GitHubPopularActionsFetcher();
+            fetcher.ValidateTargetsConfig(tempRepo);
+            await Assert.That(File.Exists(targetsPath)).IsTrue();
+        }
+        finally
+        {
+            Directory.Delete(tempRepo, recursive: true);
+        }
+    }
+
     private static string CreateTempRepoWithRaw(string repoRoot)
     {
         var tempRepo = Path.Combine(Path.GetTempPath(), "seiton-update-tests-" + Guid.NewGuid().ToString("N"));

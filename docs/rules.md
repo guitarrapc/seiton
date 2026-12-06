@@ -61,7 +61,7 @@ ref-version-mismatch                     yes       local    warning    no    bot
 use-trusted-publishing                   yes       local    warning    no    both       default
 local-action-inputs                      yes       local    mixed      no    workflow   default
 workflow-call-input-default              yes       local    error      no    both       default
-outdated-action-runner                   yes       local    error      no    both       default
+outdated-action-runner                   yes       local    mixed      no    both       default
 if-expr-wrapper                          yes       local    warning    yes   both       default
 concurrency-limits                       no        local    warning    no    workflow   opt-in (not configured)
 unsound-condition                        yes       local    warning    yes   both       default
@@ -1505,6 +1505,8 @@ on:
 
 Validates that local/composite action invocations (`uses: ./path`, `../path`, or `$/path`) provide all required inputs and do not pass unknown input keys. Also warns on deprecated inputs. Applies only to workflow files.
 
+It also checks the YAML value of `runs.using`. `node12` and `node16` are errors. `node20` is a warning on GitHub Cloud and is accepted when `network.github.ghes-api-url` is configured. The other accepted values are `node24`, `composite`, and `docker`.
+
 **Why:** Local action contract mismatches fail execution at call sites and are easy to miss during action evolution.
 
 **Given the following local action (`./actions/deploy/action.yml`):**
@@ -1564,9 +1566,16 @@ jobs:
 |---|---|---|
 | ✓ | — | ✗ |
 
-Errors when a popular action version uses a deprecated Node.js runtime (`node12`, `node16`). These runtimes are no longer supported by GitHub Actions runners.
+Reports popular action versions that declare retired Node.js runtimes. GitHub Cloud runs these actions on Node 24. When `network.github.ghes-api-url` is configured, Seiton accepts `node20` and reports older runtimes without assuming a Node 24 fallback.
 
-**Why:** Deprecated action runtimes eventually stop executing on hosted runners, causing sudden CI outages.
+| Runtime of the referenced major | Severity |
+|---|---|
+| `node16` or older (`node12`, `node16`) | error |
+| `node20` (retired on GitHub Cloud on 2026-09-23) | warning on GitHub Cloud |
+
+The runtime of each major comes from the popular-actions catalog. When the runtime changed inside one major, the latest release of that major decides.
+
+**Why:** The action was built and tested for a runtime that the runner no longer has. On Node 24 it can fail or behave differently. Actions for `node12` and `node16` are the most likely to break, so they are errors.
 
 **Example trigger:**
 
@@ -1576,7 +1585,8 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v3   # ERROR: runner is too old (node16)
+      - uses: actions/checkout@v3   # ERROR: node16 or older
+      - uses: actions/checkout@v4   # WARNING: node20
 ```
 
 **Remediation:** Update to a newer major version of the action:
@@ -1589,6 +1599,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 ```
+
+> **Note:** Catalog entries match an exact action name. The `actions/cache` entry does not cover `actions/cache/save` or `actions/cache/restore`. Refs without a recognized major use the catalog's current runtime. The rule cannot infer a major from a commit SHA or a version comment (`actions/checkout@<sha> # v4.2.2`). In a standalone `action.yml`, the rule checks `uses:` refs in composite steps. For a local action called from a workflow, `local-action-inputs` checks the action's own `runs.using`.
 
 ---
 

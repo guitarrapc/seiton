@@ -1,27 +1,33 @@
-﻿using Seiton.Core.Generated;
+﻿using System.Text;
+using Seiton.Core.Generated;
+using Seiton.Core.Parsing;
 using Seiton.Core.Parsing.Ast;
 
 namespace Seiton.Core.Linting.Rules;
 
 /// <summary>
-/// Flags popular actions whose <c>runs.using</c> runtime is deprecated.
-/// The deprecated runner set reflects the GitHub Actions runner deprecation policy.
-/// When GitHub deprecates a new runner version, add it to <see cref="DeprecatedRunners"/>.
+/// Reports popular actions that declare a retired JavaScript runtime.
+/// Node 16 or older is an error. Node 20 is a warning for GitHub Cloud.
+/// The runtime generation of each major comes from <c>maxDeprecatedMajorVersion</c> and <c>maxNode20MajorVersion</c>
+/// in <c>data/sources/popular-actions/targets.json</c>.
 /// </summary>
 public sealed class OutdatedActionRunnerRule() : RuleBase(RuleId.OutdatedActionRunner)
 {
-    // Deprecated Node.js runtimes on GitHub Actions runners.
-    // Update this list when GitHub announces new deprecations.
-    // See: https://github.blog/changelog/ (search "deprecation of node")
-    //   - node12: deprecated since 2022
-    //   - node16: deprecated since 2024
-    private static readonly byte[][] DeprecatedRunners =
-    [
-        "node12"u8.ToArray(),
-        "node16"u8.ToArray(),
-    ];
+    private bool _isGhes;
+    // Keep source offsets so checking for a repeat does not allocate a decoded ref.
+    private Utf8Slice _lastUsesSlice;
+    private string? _lastMessage;
 
     public override string Name => "Outdated Action Runner Rule";
+
+    public override void SetConfig(LintConfig config)
+    {
+        base.SetConfig(config);
+        _isGhes = !string.IsNullOrEmpty(config.Network.GitHub.GhesApiUrl);
+        // A slice points into one source; a new source invalidates it.
+        _lastUsesSlice = default;
+        _lastMessage = null;
+    }
 
     public override void VisitStep(StepRef step)
     {
@@ -42,30 +48,63 @@ public sealed class OutdatedActionRunnerRule() : RuleBase(RuleId.OutdatedActionR
             return;
         }
 
-        // Check version-aware deprecation first: if the major version is known to use a deprecated runner
-        var maxDeprecated = spec.GetMaxDeprecatedMajorVersion();
-        if (maxDeprecated > 0 && TryExtractMajorVersion(usesValue, out var majorVersion) && majorVersion <= maxDeprecated)
+        // The catalog's latest runtime can differ from the runtime of an older major.
+        if (TryExtractMajorVersion(usesValue, out var majorVersion))
         {
-            var usesStr = actionExec.Uses.Decode();
-            AddStepError(step, $"the runner of \"{usesStr}\" action is too old to run on GitHub Actions. update the action's version to fix this issue", actionExec.Uses.Range);
-            return;
+            var maxDeprecated = spec.GetMaxDeprecatedMajorVersion();
+            if (maxDeprecated > 0 && majorVersion <= maxDeprecated)
+            {
+                AddStepError(step, GetCachedMessage(actionExec.Uses, "node16 or older"), actionExec.Uses.Range);
+                return;
+            }
+
+            var maxNode20 = spec.GetMaxNode20MajorVersion();
+            if (maxNode20 > 0 && majorVersion <= maxNode20)
+            {
+                if (!_isGhes)
+                {
+                    AddStepWarning(step, GetCachedMessage(actionExec.Uses, "node20"), actionExec.Uses.Range);
+                }
+
+                return;
+            }
         }
 
-        // Fallback: check the catalog's current runs.using value
         var runsUsing = spec.GetRunsUsing();
-        if (runsUsing.IsEmpty)
+        var severity = GetRuntimeSeverity(runsUsing);
+        if (severity is null || (_isGhes && severity == DiagnosticSeverity.Warning))
         {
             return;
         }
 
-        if (!IsDeprecated(runsUsing))
+        var message = GetCachedMessage(actionExec.Uses, runtime: null, runsUsing);
+        if (severity == DiagnosticSeverity.Error)
         {
-            return;
+            AddStepError(step, message, actionExec.Uses.Range);
         }
-
-        var usesStr2 = actionExec.Uses.Decode();
-        AddStepError(step, $"the runner of \"{usesStr2}\" action is too old to run on GitHub Actions. update the action's version to fix this issue", actionExec.Uses.Range);
+        else
+        {
+            AddStepWarning(step, message, actionExec.Uses.Range);
+        }
     }
+
+    // Leave the catalog runtime as UTF-8 until a new message is needed.
+    private string GetCachedMessage(StringRef uses, string? runtime, ReadOnlySpan<byte> runsUsing = default)
+    {
+        if (_lastMessage is not null && uses.Value.SequenceEqual(_lastUsesSlice.AsSpan(Config.Utf8Yaml)))
+        {
+            return _lastMessage;
+        }
+
+        _lastUsesSlice = uses.Slice;
+        _lastMessage = BuildMessage(uses.Decode(), runtime ?? Encoding.UTF8.GetString(runsUsing));
+        return _lastMessage;
+    }
+
+    private string BuildMessage(string uses, string runtime)
+        => _isGhes
+            ? $"the runner of \"{uses}\" action is {runtime}. update the action's version to use a runtime supported by your GitHub Enterprise Server version"
+            : $"the runner of \"{uses}\" action is {runtime}, which GitHub Actions no longer provides. GitHub runs the action on Node 24 instead. update the action's version to fix this issue";
 
     /// <summary>
     /// Extracts the major version number from a uses value like "actions/checkout@v3".
@@ -116,16 +155,22 @@ public sealed class OutdatedActionRunnerRule() : RuleBase(RuleId.OutdatedActionR
         return true;
     }
 
-    internal static bool IsDeprecated(ReadOnlySpan<byte> runsUsing)
+    /// <summary>
+    /// Returns the GitHub Cloud severity for a matching retired runtime, or null when no runtime matches.
+    /// The catalog stores the value as written in <c>action.yml</c>, so the comparison is exact.
+    /// </summary>
+    internal static DiagnosticSeverity? GetRuntimeSeverity(ReadOnlySpan<byte> runsUsing)
     {
-        for (var i = 0; i < DeprecatedRunners.Length; i++)
+        if (runsUsing.SequenceEqual("node12"u8) || runsUsing.SequenceEqual("node16"u8))
         {
-            if (runsUsing.SequenceEqual(DeprecatedRunners[i]))
-            {
-                return true;
-            }
+            return DiagnosticSeverity.Error;
         }
 
-        return false;
+        if (runsUsing.SequenceEqual("node20"u8))
+        {
+            return DiagnosticSeverity.Warning;
+        }
+
+        return null;
     }
 }
