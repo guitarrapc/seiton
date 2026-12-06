@@ -767,13 +767,13 @@ Per-form allowed keys and unexpected-key descriptions are generated from the **`
 
 **`StepParseContext` (GitHub runtime constraints):** `ParseStep` / `ParseSteps` take a context that reflects where the step appears. Raw JSON Schema allows recursive `parallel` items; GitHub’s runtime validator is stricter (verified 2026-06-26).
 
-| Context | Allowed primary | `background` modifier | `if:` modifier |
-|---------|----------------|---------------------|----------------|
-| `WorkflowJobStep` (`jobs.*.steps`) | all six primaries | `run` / `uses` only | `run` / `uses` only; **not** on `parallel` / `wait` / `wait-all` / `cancel` (D21, verified 2026-06-27) |
-| `ParallelChild` (`parallel` array items) | `run` / `uses` only | not allowed (implicit background) | allowed on child `run` / `uses` |
-| `CompositeActionStep` (`runs.steps`) | `run` / `uses` only | not allowed | allowed on child `run` / `uses` |
+| Context | Allowed primary | `background` modifier | `if:` modifier | `timeout-minutes` |
+|---------|----------------|---------------------|----------------|-------------------|
+| `WorkflowJobStep` (`jobs.*.steps`) | all six primaries | `run` / `uses` only | `run` / `uses` only; **not** on `parallel` / `wait` / `wait-all` / `cancel` (D21, verified 2026-06-27) | allowed |
+| `ParallelChild` (`parallel` array items) | `run` / `uses` only | not allowed (implicit background) | allowed on child `run` / `uses` | allowed |
+| `CompositeActionStep` (`runs.steps`) | `run` / `uses` only | not allowed | allowed on child `run` / `uses` | not allowed. GitHub's runner fails to load the action with `Unexpected value 'timeout-minutes'` (verified 2026-12-07) |
 
-Disallowed keys emit: `has unexpected key "…" for step in parallel group` or `… for step in composite action` with the restricted key list. Control-step `if:` emits: `has unexpected key "if" for …. "if" is not supported on parallel, wait, wait-all, or cancel steps`.
+Disallowed keys emit: `has unexpected key "…" for step in parallel group` or `… for step in composite action`, with the key list of that context. The composite list omits `timeout-minutes`. Control-step `if:` emits: `has unexpected key "if" for …. "if" is not supported on parallel, wait, wait-all, or cancel steps`.
 
 ```
 ParseStep(node, context):

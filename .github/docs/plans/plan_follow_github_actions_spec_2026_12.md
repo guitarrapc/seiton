@@ -6,7 +6,7 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are merged in #240. F11 and F14 are on `main` (`a2ffc116`). The other findings are not started. The run on GitHub that F12, F13, and F15 needed is done (§6, "GitHub run"), and D11 is decided, so all three can start.
+F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are merged in #240. F11 and F14 are on `main` (`76a70119`). F12 is implemented and not merged. The other findings are not started. The run on GitHub that F12, F13, and F15 needed is done (§6, "GitHub run"), and D11 is decided, so F13 and F15 can start.
 
 | Item | Value |
 |---|---|
@@ -40,11 +40,11 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 | F7 | Medium | — | The weekly workflow never fetches upstream | Drift is not detected | Source, run history | Done (#238) |
 | F9 | Medium | `ubuntu-latest` is 26.04, `macos-latest` is 26 | `fix-mapping` examples use 24.04 and 15 | Copying the example downgrades the image | Source | Done (`2be67653`) |
 | F10 | Medium | A called workflow may not request more cache access than its caller allows | Not checked | Missed finding | Reproduced | Done (#240) |
-| F11 | Medium | `pull_request_target` is blocked by default in public repositories from 2026-12-02 | `dangerous-triggers` documentation does not say so | Outdated guidance | Documentation | Done (`a2ffc116`) |
+| F11 | Medium | `pull_request_target` is blocked by default in public repositories from 2026-12-02 | `dangerous-triggers` documentation does not say so | Outdated guidance | Documentation | Done (`76a70119`) |
 | F15 | Medium | The server trims trailing newlines in `if:` and `runs-on:` | A block scalar with a trailing newline is reported in both fields | False-positive warnings | Reproduced, upstream pull request, run on GitHub | Not started. Ready: the run on GitHub confirmed the trim, and D11 is decided |
-| F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced, run on GitHub | Not started. Ready: the run on GitHub confirmed the error (§3.12) |
+| F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced, run on GitHub | Implemented (2026-12-07), not merged (§3.12) |
 | F13 | Low | Documented limits: 500 KB per workflow file, 21,000 characters per `run`, step `timeout-minutes` integer up to 360 | Not checked | Missed finding | Reproduced, run on GitHub | Not started. Ready (§3.13) |
-| F14 | Low | Archived actions, removed events, deprecated inputs | Short lists and old examples | Missed findings, outdated examples | Partly reproduced | Done (`a2ffc116`) |
+| F14 | Low | Archived actions, removed events, deprecated inputs | Short lists and old examples | Missed findings, outdated examples | Partly reproduced | Done (`76a70119`) |
 
 ## 3. Work items
 
@@ -326,6 +326,13 @@ Other examples keep `ubuntu-24.04`, which is supported and is the convention in 
 
 **Verified on GitHub** (2026-12-07, §6). The runner fails the step that uses the action when it loads `action.yml`: `(Line: 7, Col: 7): Unexpected value 'timeout-minutes'`, then `Failed to load .../action.yml`. The composite step never starts. D10 holds, so the change above can start. The runner reports it at run time, so the error appears only in a job that uses the action.
 
+**Implemented** (2026-12-07, `StepParseContext.cs`, `WorkflowParser.Steps.cs`). What differs from the plan above:
+
+- The key set was one list shared by composite steps and `parallel` children. It is now two lists. `parallel` children keep `timeout-minutes`, because they are background steps of a workflow job, and nothing says that those reject the key.
+- A composite step with `timeout-minutes` gets `has unexpected key "timeout-minutes" for step in composite action`, and the key list in the message no longer offers it. The value is skipped and not parsed, the same as for `background`, so an expression in it is not checked and the step has no timeout in the AST.
+- Tests: 2 reported cases (a `run` step with a number, and a `uses` step with an expression) and 1 not reported (a `parallel` child). An existing `parallel` child test now also checks that its key list still offers `timeout-minutes`. The two reported cases failed before the change. `Seiton.Core.Tests` 3116 passed and 1 skipped, `Seiton.Tests` 462, `Seiton.Update.Tests` 286.
+- `Seiton_Parser_spec.md` §3.12 and `Seiton_Parser_csharp_spec.md` describe the context rule.
+
 ### 3.13 F13: Documented limits
 
 | Limit | Source | Plan |
@@ -517,6 +524,18 @@ With F4 (nine events) and F10: `Seiton.Core.Tests` 3106 passed and 1 skipped, `S
 
 Allocated bytes are equal in all 24 runs, which is the criterion. In the four cases that have a stable branch run and a stable base run, the branch is 0.3% to 5.0% faster. The two Medium cases have no stable branch run in either pair (standard deviation 9% to 25%), so their means are not determined. `Medium, fix on` was also unstable in step 5. The added work: `archived-uses` checks the length of 15 entries instead of 4 for each action step, and `deprecated-permissions` does one more span comparison for each declared scope. The benchmark workflows name no archived repository and no retired scope, so no diagnostic is added. After this measurement, D12 cut the list to 9 entries. The step was not measured again: fewer entries make the loop shorter and do not change allocation.
 
+**Step 7 (F12) against `5cf4cd0f`** (2026-12-07). `CoreParsingBenchmark`, default job, 18 runs: two pairs with the base worktree in the temp folder on drive C, then base, branch, base with the base worktree next to the repository on drive D.
+
+| `WorkflowParser.Parse` case | Allocated (base and branch) | Base runs (μs) | Branch runs (μs) |
+|---|---:|---|---|
+| Small | 248 B | 44.13 †, 41.62 †, 45.26, 32.07 † | 27.79, 27.77, 45.84 |
+| Medium | 848 B | 317.25 †, 348.42 †, 322.77 †, 336.50 † | 220.20, 226.39, 357.41 |
+| Large | 2,608 B | 1,564.12 †, 1,625.14 †, 1,382.68 †, 1,569.19 † | 990.68, 1,018.48, 1,538.58 † |
+
+† The standard deviation of that run is more than 5% of the mean.
+
+Allocated bytes are equal in all runs, which is the criterion. The means are not determined. Runs of the same code differed by up to 40%: `ExpressionExtractor`, which this change does not touch, measured 211 to 380 μs for Large. In the first two pairs the base was slower in either order, which points to the temp folder on drive C. In the last three runs on the same drive, the branch is inside the base range for Small and Large, and 6% above both base runs for Medium, whose standard deviation is 12%. The benchmark workflows set `timeout-minutes` only on jobs, so they never reach the changed code. The change adds one comparison for each step `timeout-minutes` key.
+
 **GitHub run** (2026-12-07). One push ran every check that needed GitHub. The branch `verify/github-behavior-2026-12` (`64b6bb7a`) had no shared history and held only seven workflows and two composite actions, so the repository's own workflows did not run. Each check that could make a whole workflow file invalid was in a file of its own. Runner 2.338.2, image `ubuntu-24.04` 20261129.29.1. The branch was deleted after this record. The runs stay in the repository's Actions history.
 
 | Check | Input | Result | Run |
@@ -531,7 +550,7 @@ Allocated bytes are equal in all 24 runs, which is the criterion. In the four ca
 | F13, step `timeout-minutes: 1.5` | `sleep 100` | Timed out "after 1 minutes", 72 seconds after the start | 47706678889 |
 | F13, step `timeout-minutes: 400` | `echo` | Ran, with no error or annotation | 47706678992 |
 
-The current Seiton (`f2af6e2c`) reports on these files what §3.15 describes for the D11 inputs. It reports nothing for the D10 and F13 inputs.
+The current Seiton (`76a70119`) reports on these files what §3.15 describes for the D11 inputs. It reports nothing for the D10 and F13 inputs.
 
 **Per step.** Follow `.claude/skills/test-first-development/SKILL.md`: failing test, implementation, full `dotnet test`, `verify --dataset all` when data changed.
 

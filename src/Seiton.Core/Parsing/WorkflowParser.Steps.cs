@@ -87,7 +87,7 @@ public static partial class WorkflowParser
         var scope = StepParseContextRules.GetScopeDescription(context);
         AddError(
             ref diagnostics,
-            $"{stepPrefix} has unexpected key \"{keyName}\" for {scope}. expected one of {StepParseContextRules.RestrictedExpectedKeys}",
+            $"{stepPrefix} has unexpected key \"{keyName}\" for {scope}. expected one of {StepParseContextRules.GetExpectedKeys(context)}",
             keyMark);
     }
 
@@ -511,6 +511,17 @@ public static partial class WorkflowParser
                         break;
 
                     case StepSchema.MappingKey.TimeoutMinutes:
+                        if (!StepParseContextRules.IsTimeoutMinutesAllowed(context))
+                        {
+                            ReportContextDisallowedKey(ref diagnostics, stepPrefix, "timeout-minutes", keyMark, context);
+                            if (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
+                            {
+                                reader.SkipCurrentNode();
+                            }
+
+                            break;
+                        }
+
                         if (!reader.End)
                         {
                             timeoutMinutesNode = ParseFloatOrExpression(ref reader, arena, ref diagnostics, ExpressionValidationContext.StepTimeoutMinutes, out var tmErr, out var tmMark);

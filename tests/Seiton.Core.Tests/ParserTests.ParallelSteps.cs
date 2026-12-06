@@ -283,7 +283,8 @@ public sealed partial class ParserTests
         var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "wf.yml", out var arena);
         await Assert.That(result.Diagnostics.Any(d =>
             d.Message.Contains("unexpected key \"background\"", StringComparison.Ordinal)
-            && d.Message.Contains("parallel group", StringComparison.Ordinal))).IsTrue();
+            && d.Message.Contains("parallel group", StringComparison.Ordinal)
+            && d.Message.Contains("\"shell\", \"timeout-minutes\", \"uses\"", StringComparison.Ordinal))).IsTrue();
         var child = new StepRefList(arena, result.Workflow!.Jobs.Values(arena!).First().Steps)[0].Exec.AsParallel().Steps[0];
         await Assert.That(child.Background.HasValue).IsFalse();
     }
@@ -324,6 +325,79 @@ public sealed partial class ParserTests
         await Assert.That(result.Diagnostics.Any(d =>
             d.Message.Contains("unexpected key \"wait-all\"", StringComparison.Ordinal)
             && d.Message.Contains("composite action", StringComparison.Ordinal))).IsTrue();
+    }
+
+    // GitHub's runner fails to load the action: "Unexpected value 'timeout-minutes'" (verified 2026-12-07)
+    [Test]
+    public async Task Parse_ParallelSteps_ng_action_metadata_timeout_minutes()
+    {
+        var yaml = """
+            name: My action
+            description: test
+            runs:
+              using: composite
+              steps:
+                - run: echo hi
+                  shell: bash
+                  timeout-minutes: 5
+            """;
+
+        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "action.yml", out var arena);
+        var diagnostics = result.Diagnostics.Where(d =>
+            d.Message.Contains("unexpected key \"timeout-minutes\"", StringComparison.Ordinal)).ToArray();
+        await Assert.That(diagnostics).Count().IsEqualTo(1);
+        await Assert.That(diagnostics[0].Message).Contains("for step in composite action");
+        // the list of keys that the message offers does not include the rejected key
+        await Assert.That(diagnostics[0].Message).Contains("\"shell\", \"uses\"");
+        var step = new StepRefList(arena, arena!.GetActionMetadataRuns(result.ActionMetadata!.Runs).Steps)[0];
+        await Assert.That(step.TimeoutMinutes.HasValue).IsFalse();
+    }
+
+    [Test]
+    public async Task Parse_ParallelSteps_ng_action_metadata_uses_timeout_minutes_expression()
+    {
+        var yaml = """
+            name: My action
+            description: test
+            inputs:
+              timeout:
+                description: minutes
+            runs:
+              using: composite
+              steps:
+                - uses: actions/checkout@v7
+                  timeout-minutes: ${{ inputs.timeout }}
+            """;
+
+        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "action.yml", out var arena);
+        var diagnostics = result.Diagnostics.Where(d =>
+            d.Message.Contains("unexpected key \"timeout-minutes\"", StringComparison.Ordinal)
+            && d.Message.Contains("composite action", StringComparison.Ordinal)).ToArray();
+        await Assert.That(diagnostics).Count().IsEqualTo(1);
+        var step = new StepRefList(arena, arena!.GetActionMetadataRuns(result.ActionMetadata!.Runs).Steps)[0];
+        await Assert.That(step.TimeoutMinutes.HasValue).IsFalse();
+    }
+
+    // A parallel child is a background step of a workflow job, and those accept timeout-minutes.
+    [Test]
+    public async Task Parse_ParallelSteps_ok_parallel_child_timeout_minutes()
+    {
+        var yaml = """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-latest
+                steps:
+                  - parallel:
+                    - run: echo hi
+                      timeout-minutes: 5
+            """;
+
+        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "wf.yml", out var arena);
+        await Assert.That(result.Diagnostics).IsEmpty();
+        var child = new StepRefList(arena, result.Workflow!.Jobs.Values(arena!).First().Steps)[0].Exec.AsParallel().Steps[0];
+        await Assert.That(child.TimeoutMinutes.HasValue).IsTrue();
+        await Assert.That(child.TimeoutMinutes.Value).IsEqualTo(5d);
     }
 
     [Test]
