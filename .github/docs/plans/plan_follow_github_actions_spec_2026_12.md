@@ -6,7 +6,7 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are merged in #240. F11 and F14 are on `main` (`a2ffc116`). The other findings are not started.
+F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are merged in #240. F11 and F14 are on `main` (`a2ffc116`). The other findings are not started. The run on GitHub that F12, F13, and F15 needed is done (§6, "GitHub run"), and D11 is decided, so all three can start.
 
 | Item | Value |
 |---|---|
@@ -14,14 +14,14 @@ F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 ar
 | Base commit | `24f5984` (`main`) |
 | Latest release | 1.8.0 |
 | Findings | 15 (6 high, 6 medium, 3 low). F15 was added on 2026-12-03 (§1). |
-| Decisions open | 7 (§5). D11 needs the owner's decision before its step starts. D1, D2, D3, D5, and D12 are decided. |
+| Decisions open | 6 (§5). None needs the owner's decision. D1, D2, D3, D5, D11, and D12 are decided. |
 
 ## 1. How the gaps were found
 
 - **Generated data is current.** `dotnet run --project src/Seiton.Update -- update` ran end to end in a separate clone on 2026-11-30 (UTC). No `.g.cs` file changed, and `verify` passed. The gaps below are therefore outside the pipeline.
 - **Upstream sources read:** the GitHub Changelog `actions` feed (2026-02 to 2026-11), `actions/runner-images` announcements, `github/docs` at `63ea6df`, the workflow schema in `actions/languageservices`, the action manifest schema and `HandlerFactory.cs` in `actions/runner`, schemastore, `github/gh-actions-lock` at `51e2254`, and `action.yml` files per major version.
 - **Reproduction:** each finding marked *reproduced* was run with a CLI built from `24f5984`.
-- **Not done:** nothing was executed on GitHub. Statements about GitHub's runtime behavior come from the documents and source code above.
+- **Not done:** nothing was executed on GitHub. Statements about GitHub's runtime behavior come from the documents and source code above. Later, one run on GitHub on 2026-12-07 checked D10, D11, and two F13 limits (§6, "GitHub run").
 - **Follow-up sweep (2026-12-03):** every post in the Changelog `actions` feed from 2026-01-01 to 2026-12-03 was read again. The syntax that each post adds was linted with a CLI built from branch `lock`. The sweep found F15 and six more copies of the F9 example (§3.9). The other posts are already supported, are listed in this plan, or have nothing that a linter can check.
 
 Findings keep the numbers F1 to F14 that were reported in the audit. F8 was reported as medium and is now high, because a later check found that it produces false-positive errors (§3.8). F15 comes from the follow-up sweep.
@@ -41,9 +41,9 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 | F9 | Medium | `ubuntu-latest` is 26.04, `macos-latest` is 26 | `fix-mapping` examples use 24.04 and 15 | Copying the example downgrades the image | Source | Done (`2be67653`) |
 | F10 | Medium | A called workflow may not request more cache access than its caller allows | Not checked | Missed finding | Reproduced | Done (#240) |
 | F11 | Medium | `pull_request_target` is blocked by default in public repositories from 2026-12-02 | `dangerous-triggers` documentation does not say so | Outdated guidance | Documentation | Done (`a2ffc116`) |
-| F15 | Medium | The server trims trailing newlines in `if:` and `runs-on:` | A block scalar with a trailing newline is reported in both fields | False-positive warnings | Reproduced, upstream pull request | Not started. Needs D11 and one run on GitHub |
-| F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced | Not started. Needs one run on GitHub (D10) |
-| F13 | Low | Documented limits: 500 KB per workflow file, 21,000 characters per `run`, step `timeout-minutes` integer up to 360 | Not checked | Missed finding | Reproduced | Not started |
+| F15 | Medium | The server trims trailing newlines in `if:` and `runs-on:` | A block scalar with a trailing newline is reported in both fields | False-positive warnings | Reproduced, upstream pull request, run on GitHub | Not started. Ready: the run on GitHub confirmed the trim, and D11 is decided |
+| F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced, run on GitHub | Not started. Ready: the run on GitHub confirmed the error (§3.12) |
+| F13 | Low | Documented limits: 500 KB per workflow file, 21,000 characters per `run`, step `timeout-minutes` integer up to 360 | Not checked | Missed finding | Reproduced, run on GitHub | Not started. Ready (§3.13) |
 | F14 | Low | Archived actions, removed events, deprecated inputs | Short lists and old examples | Missed findings, outdated examples | Partly reproduced | Done (`a2ffc116`) |
 
 ## 3. Work items
@@ -324,13 +324,15 @@ Other examples keep `ubuntu-24.04`, which is supported and is the convention in 
 
 **Change.** Remove it from the composite key set (`StepParseContext.cs`), so it is reported as an unexpected key like `background` and `parallel`. No tracked composite fixture uses it. Verify once on GitHub before merging (D10).
 
+**Verified on GitHub** (2026-12-07, §6). The runner fails the step that uses the action when it loads `action.yml`: `(Line: 7, Col: 7): Unexpected value 'timeout-minutes'`, then `Failed to load .../action.yml`. The composite step never starts. D10 holds, so the change above can start. The runner reports it at run time, so the error appears only in a job that uses the action.
+
 ### 3.13 F13: Documented limits
 
 | Limit | Source | Plan |
 |---|---|---|
 | Workflow file 500 KB | Actions limits | Report above 512,000 bytes. A 526,634-byte file gives 0 issues today. The exact byte value is not documented, so use the larger reading. |
-| `run` 21,000 characters | Workflow syntax | Verify first. It is not clear from the text whether it applies to scripts without expressions. |
-| Step `timeout-minutes` integer, at most 360 | Workflow syntax | Verify first. Seiton accepts `1.5` and `400`. |
+| `run` 21,000 characters | Workflow syntax | Report an error only for a `run` value that contains `${{`, when it is longer than 21,000 characters. On GitHub (§6) a 22,466-byte script without an expression ran. The same script with one `${{ github.sha }}` made the whole workflow file invalid: `(Line: 11, Col: 14): Exceeded max expression length 21000`, and no job started. So the limit is GitHub's expression length: a value with `${{` becomes one expression. The exact boundary is the length of the expression that GitHub builds from the value, which was not measured. Only `run` was tested. Other keys whose values can contain an expression are not in this item. |
+| Step `timeout-minutes` integer, at most 360 | Workflow syntax | Warn for a fraction and for a value above 360. The docs say "Fractional values are not supported. `timeout-minutes` must be a positive integer." and "Maximum: 360". On GitHub (§6) both ran without an error or an annotation. `1.5` was truncated: the step stopped with "has timed out after 1 minutes" 72 seconds after it started, which is 60 seconds plus the time to stop the process. For `400` the cap at run time was not measured. |
 
 ### 3.14 F14: Short lists and old examples
 
@@ -366,12 +368,14 @@ Other examples keep `ubuntu-24.04`, which is supported and is the convention in 
 
 **Effect.** If the trim is live, the warnings in rows 1, 2, and 4 are false positives. The fix that `unsound-condition` offers is then unnecessary, but it does no harm.
 
+**Verified on GitHub** (2026-12-07, §6). Both conditions below hold. With `${{ false }}` and a trailing newline, jobs whose `if:` is `|`, `>`, or `|+` were skipped, and so were steps with the same three styles. Jobs with `runs-on: |` and `runs-on: >` and `ubuntu-24.04` started on the `ubuntu-24.04` image. GitHub added no annotation. In `action.yml`, composite steps with `if: |` and `if: >` and `${{ false }}` ran, so the runner does not trim, and the warnings there are correct.
+
 **Change (D11).** First run one workflow on GitHub. A job with `if: |` and `${{ false }}` must be skipped, and a job with `runs-on: |` and `ubuntu-24.04` must start. If both hold, then in workflow files:
 
 - `if-cond` and `unsound-condition` do not report a value whose only extra characters are trailing newlines.
 - Every rule that reads `runs-on` labels compares a label without its trailing newlines.
 
-These stay reported: text before `${{`, text after `}}` that is not a newline, and two `${{ }}` blocks. The Changelog post says GitHub annotates such conditions at run time. Action metadata keeps today's behavior. The sources describe how the server handles workflow files, the runner evaluates composite steps, and no source says that the runner trims.
+These stay reported: text before `${{`, text after `}}` that is not a newline, and two `${{ }}` blocks. The Changelog post says GitHub annotates such conditions at run time. Action metadata keeps today's behavior. The sources describe how the server handles workflow files, the runner evaluates composite steps, and no source says that the runner trims. The run on GitHub confirmed that the runner does not trim.
 
 **Tests.** Cases for `|`, `>`, `|+`, `|-`, and a plain scalar, each in a job `if:`, a step `if:`, `runs-on`, and the `if:` of a composite step in `action.yml`. Not reported after the change: trailing newlines only, in workflow files. Still reported: leading text, trailing text that is not a newline, two `${{ }}` blocks, and every `action.yml` case that is reported today. `unsound-condition` produces no fix where it no longer reports.
 
@@ -388,9 +392,9 @@ Each row is one pull request. Every step is independent of the others except whe
 | 4 | F2 | After step 1, which changes the same `targets.json` entries |
 | 5 | F3, F6, F9 | All runner labels |
 | 6 | F4, F10 | All cache access |
-| 7 | F11, F12, F13, F14 | Documentation and low priority. F13 parts marked "verify first" may be dropped. |
+| 7 | F11, F12, F13, F14 | Documentation and low priority. The run on GitHub (§6) settled the F13 parts that needed it. |
 | 8 | F1, online rules | Needs step 3 |
-| 9 | F15 | Needs D11 and the run on GitHub (§3.15). Changes `runner-label`, which step 5 also changes |
+| 9 | F15 | D11 is decided and the run on GitHub is done (§3.15). Changes `runner-label`, which step 5 also changes |
 
 ## 5. Decisions
 
@@ -405,8 +409,8 @@ Each row is one pull request. Every step is independent of the others except whe
 | D7 | Should a stale popular-actions major fail the weekly job? | No. Report it in the pull request body. | No |
 | D8 | Byte threshold for the file size check? | 512,000 (§3.13). | No |
 | D9 | Report Projects (classic) events and `repository-projects`? | Report the scope through `deprecated-permissions`. Leave the events, because the languageservices schema still accepts them and GitHub Enterprise Server was not checked. | No |
-| D10 | Reject `timeout-minutes` in composite steps? | Yes, after one run on GitHub confirms the error. | No |
-| D11 | May `if-cond`, `unsound-condition`, and `runner-label` stop reporting trailing newlines in workflow files? This relaxes three rules. | Yes, after one run on GitHub confirms the trim (§3.15). Keep the `action.yml` behavior. | Yes |
+| D10 | Reject `timeout-minutes` in composite steps? | Yes. The run on GitHub (§6) confirmed the error. | No |
+| D11 | May `if-cond`, `unsound-condition`, and `runner-label` stop reporting trailing newlines in workflow files? This relaxes three rules. | Yes. The run on GitHub (§6) confirmed the trim in workflow files, and that the runner does not trim in `action.yml` (§3.15). Keep the `action.yml` behavior. | **Decided 2026-12-07: yes** |
 | D12 | Which repositories go into the `archived-uses` built-in list? | Archived repositories in the GitHub-owned `actions` organization that have an `action.yml` at the root. Keep the four `actions-rs/*` entries, because removing them relaxes released behavior. Other archived repositories go to `forbidden-uses` `deny`. | **Decided 2026-12-07: `actions` organization only, keep `actions-rs`** |
 
 ## 6. Verification
@@ -512,6 +516,22 @@ With F4 (nine events) and F10: `Seiton.Core.Tests` 3106 passed and 1 skipped, `S
 † The standard deviation of that run is more than 5% of the mean.
 
 Allocated bytes are equal in all 24 runs, which is the criterion. In the four cases that have a stable branch run and a stable base run, the branch is 0.3% to 5.0% faster. The two Medium cases have no stable branch run in either pair (standard deviation 9% to 25%), so their means are not determined. `Medium, fix on` was also unstable in step 5. The added work: `archived-uses` checks the length of 15 entries instead of 4 for each action step, and `deprecated-permissions` does one more span comparison for each declared scope. The benchmark workflows name no archived repository and no retired scope, so no diagnostic is added. After this measurement, D12 cut the list to 9 entries. The step was not measured again: fewer entries make the loop shorter and do not change allocation.
+
+**GitHub run** (2026-12-07). One push ran every check that needed GitHub. The branch `verify/github-behavior-2026-12` (`64b6bb7a`) had no shared history and held only seven workflows and two composite actions, so the repository's own workflows did not run. Each check that could make a whole workflow file invalid was in a file of its own. Runner 2.338.2, image `ubuntu-24.04` 20261129.29.1. The branch was deleted after this record. The runs stay in the repository's Actions history.
+
+| Check | Input | Result | Run |
+|---|---|---|---|
+| D11, job `if:` | `\|`, `>`, `\|+` with `${{ false }}` | All three jobs skipped | 47706678936 |
+| D11, step `if:` | The same three styles, and `\|-` as a control | All four steps skipped | 47706678936 |
+| D11, composite step `if:` | `\|` and `>` with `${{ false }}` in `action.yml` | Both steps ran. The runner does not trim | 47706678936 |
+| D11, `runs-on` | `\|` and `>` with `ubuntu-24.04` | Both jobs started on `ubuntu-24.04` | 47706678883 |
+| D10, composite `timeout-minutes` | `timeout-minutes: 1` on a composite step | `Unexpected value 'timeout-minutes'`, and the action failed to load | 47706679010 |
+| F13, `run` without an expression | 22,466-byte script | Ran | 47706678975 |
+| F13, `run` with an expression | The same script with `${{ github.sha }}` | Invalid workflow file: `Exceeded max expression length 21000`. No job started | 47706677703 |
+| F13, step `timeout-minutes: 1.5` | `sleep 100` | Timed out "after 1 minutes", 72 seconds after the start | 47706678889 |
+| F13, step `timeout-minutes: 400` | `echo` | Ran, with no error or annotation | 47706678992 |
+
+The current Seiton (`f2af6e2c`) reports on these files what §3.15 describes for the D11 inputs. It reports nothing for the D10 and F13 inputs.
 
 **Per step.** Follow `.claude/skills/test-first-development/SKILL.md`: failing test, implementation, full `dotnet test`, `verify --dataset all` when data changed.
 
