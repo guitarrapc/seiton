@@ -67,7 +67,7 @@ public sealed class RunnerNoLatestRule() : RuleBase(RuleId.RunnerNoLatest)
                 continue;
             }
 
-            var labelUtf8 = label.Value;
+            var labelUtf8 = TrailingLineBreaks.Trim(label.Value);
 
             ReportLatestLabel(job, label, labelUtf8);
         }
@@ -91,10 +91,12 @@ public sealed class RunnerNoLatestRule() : RuleBase(RuleId.RunnerNoLatest)
 
         var location = label.Range;
 
+        // labelUtf8 may be shorter than the source slice (trailing line breaks trimmed): the fix
+        // replaces only the label so the line break before the next key stays.
+        var slice = new Utf8Slice(label.Slice.Offset, labelUtf8.Length);
         DiagnosticFix? fix = null;
         if (Config.Fix.Enabled && hasMappingValue)
         {
-            var slice = label.Slice;
             fix = new DiagnosticFix(
                 $"pin runner label to '{pinned}'",
                 [new TextEdit(slice.Offset, slice.Length, pinned)]);
@@ -105,7 +107,7 @@ public sealed class RunnerNoLatestRule() : RuleBase(RuleId.RunnerNoLatest)
         Span<char> jobIdBuffer = stackalloc char[128];
         var jobId = DecodeChars(job.Id.Slice, jobIdBuffer);
         Span<char> labelBuffer = stackalloc char[128];
-        var labelText = DecodeChars(label.Slice, labelBuffer);
+        var labelText = DecodeChars(slice, labelBuffer);
 
         if (fix.HasValue)
         {
@@ -240,7 +242,7 @@ public sealed class RunnerNoLatestRule() : RuleBase(RuleId.RunnerNoLatest)
                 continue;
             }
 
-            var labelUtf8 = label.Value;
+            var labelUtf8 = TrailingLineBreaks.Trim(label.Value);
             if (RunnerLabels.IsSelfHostedLabel(labelUtf8))
             {
                 return true;

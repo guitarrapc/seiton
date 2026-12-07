@@ -149,7 +149,7 @@ public sealed partial class RuleInterfaceTests
     [Test]
     public async Task DisableNextLine_JobIfBlockScalar_CommentAboveIfKey_SuppressesDiagnostic()
     {
-        // Block scalar if: | with ${{ expr }} adds trailing \n, making it always-true.
+        // Block scalar if: | with a constant expression: GitHub trims the trailing \n in a workflow file.
         // IfCondRule adjusts diagnostic range back to indicator line.
         var yaml = """
         on: push
@@ -157,7 +157,7 @@ public sealed partial class RuleInterfaceTests
             build:
                 # seiton: disable-next-line if-cond
                 if: |
-                    ${{ contains(github.event.head_commit.message, 'skip') }}
+                    ${{ false }}
                 runs-on: ubuntu-latest
                 timeout-minutes: 10
                 permissions: {}
@@ -182,7 +182,7 @@ public sealed partial class RuleInterfaceTests
         jobs:
             build:
                 if: |
-                    ${{ contains(github.event.head_commit.message, 'skip') }}
+                    ${{ false }}
                 runs-on: ubuntu-latest
                 timeout-minutes: 10
                 permissions: {}
@@ -193,7 +193,7 @@ public sealed partial class RuleInterfaceTests
         using var result = new LintEngine().Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
         var ifCondDiags = result.Diagnostics.Where(d => d.RuleId == "if-cond").ToArray();
 
-        // Block scalar if: | adds trailing \n → always-true pattern
+        // Block scalar if: | with a constant expression → reported at the | indicator
         await Assert.That(ifCondDiags.Length).IsGreaterThanOrEqualTo(1);
     }
 
@@ -209,10 +209,11 @@ public sealed partial class RuleInterfaceTests
                 timeout-minutes: 10
                 permissions: {}
                 steps:
-                    - run: echo ok
+                    - name: ok
                       # seiton: disable-next-line if-cond
                       if: |
-                          ${{ contains(github.event.head_commit.message, 'skip') }}
+                          ${{ false }}
+                      run: echo ok
         """;
 
         using var result = new LintEngine().Check(Encoding.UTF8.GetBytes(yaml), "test.yml");

@@ -2884,7 +2884,7 @@ public sealed partial class RuleInterfaceTests
 
     private readonly record struct RuleCase(string Name, string Yaml, string[] ExpectedSubstrings);
 
-    private readonly record struct FixabilityCase(string RuleId, IRule Rule, string Yaml, bool ExpectsFix);
+    private readonly record struct FixabilityCase(string RuleId, IRule Rule, string Yaml, bool ExpectsFix, string? FileName = null);
 
     private sealed class DuplicateDiagnosticRule : IRule
     {

@@ -6,7 +6,7 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are merged in #240. F11 and F14 are on `main` (`76a70119`). F12 is implemented and not merged. The other findings are not started. The run on GitHub that F12, F13, and F15 needed is done (§6, "GitHub run"), and D11 is decided, so F13 and F15 can start.
+F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are merged in #240. F11 and F14 are on `main` (`76a70119`). F12 is on `main` (`2f07dc38`). F15 is implemented and not merged. The other findings are not started. The run on GitHub that F13 needed is done (§6, "GitHub run"), so F13 can start.
 
 | Item | Value |
 |---|---|
@@ -41,8 +41,8 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 | F9 | Medium | `ubuntu-latest` is 26.04, `macos-latest` is 26 | `fix-mapping` examples use 24.04 and 15 | Copying the example downgrades the image | Source | Done (`2be67653`) |
 | F10 | Medium | A called workflow may not request more cache access than its caller allows | Not checked | Missed finding | Reproduced | Done (#240) |
 | F11 | Medium | `pull_request_target` is blocked by default in public repositories from 2026-12-02 | `dangerous-triggers` documentation does not say so | Outdated guidance | Documentation | Done (`76a70119`) |
-| F15 | Medium | The server trims trailing newlines in `if:` and `runs-on:` | A block scalar with a trailing newline is reported in both fields | False-positive warnings | Reproduced, upstream pull request, run on GitHub | Not started. Ready: the run on GitHub confirmed the trim, and D11 is decided |
-| F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced, run on GitHub | Implemented (2026-12-07), not merged (§3.12) |
+| F15 | Medium | The server trims trailing newlines in `if:` and `runs-on:` | A block scalar with a trailing newline is reported in both fields | False-positive warnings | Reproduced, upstream pull request, run on GitHub | Implemented (2026-12-07), not merged (§3.15) |
+| F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced, run on GitHub | Done (`2f07dc38`) |
 | F13 | Low | Documented limits: 500 KB per workflow file, 21,000 characters per `run`, step `timeout-minutes` integer up to 360 | Not checked | Missed finding | Reproduced, run on GitHub | Not started. Ready (§3.13) |
 | F14 | Low | Archived actions, removed events, deprecated inputs | Short lists and old examples | Missed findings, outdated examples | Partly reproduced | Done (`76a70119`) |
 
@@ -386,6 +386,18 @@ These stay reported: text before `${{`, text after `}}` that is not a newline, a
 
 **Tests.** Cases for `|`, `>`, `|+`, `|-`, and a plain scalar, each in a job `if:`, a step `if:`, `runs-on`, and the `if:` of a composite step in `action.yml`. Not reported after the change: trailing newlines only, in workflow files. Still reported: leading text, trailing text that is not a newline, two `${{ }}` blocks, and every `action.yml` case that is reported today. `unsound-condition` produces no fix where it no longer reports.
 
+**Implemented** (2026-12-07, `TrailingLineBreaks.cs`, `Seiton_Linter_spec.md` §4.4 and §4.5.6, `docs/rules.md`). What differs from the plan above:
+
+- `unsound-condition` applies to action metadata only. In a workflow file, the only extra characters that it reported are trailing line breaks, which GitHub removes. `seiton rules` shows its scope as `action`.
+- `if-cond` removes the trailing line breaks in a workflow file and then checks the rest of the value. A workflow `if: |` with `${{ false }}` is now reported as a constant expression, not as always true. The location stays at the `|` or `>`.
+- The indentation of the empty lines of `|+` is removed with the line breaks. A space or tab after the last text stays, because GitHub keeps it.
+- Labels: `runner-label`, `runner-no-latest`, and `self-hosted-runner-trigger` remove the line breaks of each static label, in the scalar form and in each sequence item. GitHub was run with the scalar form only. Labels from a matrix are not changed: the upstream pull request warns on `matrix` values and does not trim them. `shell-name` matches labels by prefix, so it needed no change.
+- The `runner-no-latest` fix replaces only the label, so the line break before the next key stays.
+- Tests: 27 cases in `RuleInterfaceTests.TrailingLineBreaks.cs` and one fix test in `RunnerNoLatestFixMappingTests`. 16 of the 27 cases and the fix test failed before the change. Seven tests that expected a workflow `if: |` to be reported now use `action.yml` or a constant expression. One of them, a step `disable-next-line` test, had passed with no diagnostic at all: its block scalar ended the file without a line break, and its expression was not a constant. It now has a key after `if:`.
+- Two actionlint snapshots changed. In `if_cond_always_true`, line 19 is no longer reported, which is an intentional divergence from actionlint. In `if_cond_edge_cases_trailing_leading_chars`, line 8 is reported as a constant expression.
+- Not changed, found on the way: `if-cond` moves the location to the block indicator only when the value ends with a line break. A block scalar without one (`|-`, or a scalar at the end of the file) is reported at the content line, so a `disable-next-line` comment above `if:` does not suppress it. This was the same before the change.
+- `Seiton.Core.Tests` 3144 passed and 1 skipped, `Seiton.Tests` 462, `Seiton.Update.Tests` 286, `Seiton.Playground.Tests` 192 passed and 1 skipped.
+
 ## 4. Order
 
 Each row is one pull request. Every step is independent of the others except where noted.
@@ -536,6 +548,21 @@ Allocated bytes are equal in all 24 runs, which is the criterion. In the four ca
 
 Allocated bytes are equal in all runs, which is the criterion. The means are not determined. Runs of the same code differed by up to 40%: `ExpressionExtractor`, which this change does not touch, measured 211 to 380 μs for Large. In the first two pairs the base was slower in either order, which points to the temp folder on drive C. In the last three runs on the same drive, the branch is inside the base range for Small and Large, and 6% above both base runs for Medium, whose standard deviation is 12%. The benchmark workflows set `timeout-minutes` only on jobs, so they never reach the changed code. The change adds one comparison for each step `timeout-minutes` key.
 
+**Step 9 (F15) against `2f07dc38`** (2026-12-07). `CoreLintBenchmark`, default job, one pair: base first, in a worktree next to the repository on drive D, then branch.
+
+| `LintEngine.Check` case | Allocated (base and branch) | Base (μs) | Branch (μs) |
+|---|---:|---:|---:|
+| Small, fix off | 4.19 KB | 78.41 † | 78.07 |
+| Small, fix on | 5.57 KB | 89.45 † | 66.06 † |
+| Medium, fix off | 11.26 KB | 613.40 † | 530.81 † |
+| Medium, fix on | 23.49 KB | 617.09 † | 465.03 † |
+| Large, fix off | 34.46 KB | 2,715.55 † | 2,171.64 † |
+| Large, fix on | 83.99 KB | 2,860.27 | 2,712.75 † |
+
+† The standard deviation of that run is more than 5% of the mean.
+
+Allocated bytes are equal in all six cases, which is the criterion. The branch mean is at or below the base mean in every case. No case has a stable run on both sides, so the size of the difference is not determined. The change adds one backward scan over the trailing bytes of each `if:` value and each static `runs-on` label. `unsound-condition` no longer runs on workflow files.
+
 **GitHub run** (2026-12-07). One push ran every check that needed GitHub. The branch `verify/github-behavior-2026-12` (`64b6bb7a`) had no shared history and held only seven workflows and two composite actions, so the repository's own workflows did not run. Each check that could make a whole workflow file invalid was in a file of its own. Runner 2.338.2, image `ubuntu-24.04` 20261129.29.1. The branch was deleted after this record. The runs stay in the repository's Actions history.
 
 | Check | Input | Result | Run |
@@ -570,7 +597,7 @@ The current Seiton (`76a70119`) reports on these files what §3.15 describes for
 | F10 | `Seiton_Linter_spec.md` §4.4; `docs/rules.md` |
 | F12, F13 | `Seiton_Parser_spec.md` §3.12 |
 | F6, F8, F9, F11, F14 | The files named in §3 |
-| F15 | `Seiton_Linter_spec.md` §4.4; `docs/rules.md` (`if-cond`, `unsound-condition`, `runner-label`) |
+| F15 | `Seiton_Linter_spec.md` §4.4, §4.5.6; `docs/rules.md` (`if-cond`, `unsound-condition`, `runner-label`, rule table) |
 
 Update `Seiton_Linter_go_spec.md` and `Seiton_Parser_go_spec.md` where the shared contract changes.
 

@@ -7,7 +7,23 @@ namespace Seiton.Core.Linting.Rules;
 /// <summary>Checks <c>if:</c> conditions for common mistakes (e.g. missing expression delimiters, always-true patterns).</summary>
 public sealed class IfCondRule() : RuleBase(RuleId.IfCond)
 {
+    // GitHub trims the trailing line breaks of if: in a workflow file, and the runner does not
+    // trim them in action.yml (see TrailingLineBreaks).
+    private bool trimTrailingLineBreaks;
+
     public override string Name => "If Condition Rule";
+
+    public override void VisitWorkflowPre(WorkflowRef workflow)
+    {
+        base.VisitWorkflowPre(workflow);
+        trimTrailingLineBreaks = true;
+    }
+
+    public override void VisitActionMetadataPre(ActionMetadataRef metadata)
+    {
+        base.VisitActionMetadataPre(metadata);
+        trimTrailingLineBreaks = false;
+    }
 
     public override void VisitJobPre(JobRef job)
     {
@@ -34,7 +50,8 @@ public sealed class IfCondRule() : RuleBase(RuleId.IfCond)
         }
 
         // The condition is the YAML value: a quoted scalar may write it with escapes.
-        var raw = condition.UnescapedValue;
+        var value = condition.UnescapedValue;
+        var raw = trimTrailingLineBreaks ? TrailingLineBreaks.Trim(value) : value;
         if (raw.Length == 0)
         {
             return;
@@ -43,7 +60,7 @@ public sealed class IfCondRule() : RuleBase(RuleId.IfCond)
         // For block scalars (trailing \n), report at the block indicator position (same line as if: key)
         // instead of the content position (next line). Scan backward from content start to find | or >.
         var diagRange = condition.Range;
-        if (raw[raw.Length - 1] == (byte)'\n' && ifKeyRange is { } kr)
+        if (value[value.Length - 1] == (byte)'\n' && ifKeyRange is { } kr)
         {
             var yaml = Config.Utf8Yaml;
             var contentStart = diagRange.Start;

@@ -456,6 +456,27 @@ public sealed class RunnerNoLatestFixMappingTests
 
     }
 
+    // GitHub trims the trailing line break of a runs-on block scalar (verified 2026-12-07). The fix
+    // replaces the label and keeps the line break that ends the block, or the next key would join the line.
+    [Test]
+    public async Task Fix_WithMapping_BlockScalarLabel_ReplacesLabelOnly()
+    {
+        var yaml = "on: push\njobs:\n  build:\n    runs-on: |\n      ubuntu-latest\n    steps:\n      - run: echo ng\n";
+
+        var config = BuildConfigWithFixMapping(new Dictionary<string, string>
+        {
+            ["ubuntu-latest"] = "ubuntu-24.04"
+        }, fixEnabled: true);
+
+        using var result = new LintEngine([new RunnerNoLatestRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml", config);
+        var diagnostics = result.Diagnostics.Where(d => d.RuleId == "runner-no-latest").ToArray();
+
+        await Assert.That(diagnostics.Length).IsEqualTo(1);
+        var edit = diagnostics[0].Fix!.Value.Edits[0];
+        await Assert.That(yaml.Substring(edit.Offset, edit.Length)).IsEqualTo("ubuntu-latest");
+        await Assert.That(edit.NewText).IsEqualTo("ubuntu-24.04");
+    }
+
     [Test]
     public async Task Fix_WithoutMapping_NoFixGenerated()
     {

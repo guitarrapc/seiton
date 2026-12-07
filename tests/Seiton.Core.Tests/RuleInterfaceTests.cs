@@ -866,8 +866,9 @@ public sealed partial class RuleInterfaceTests
             new FixabilityCase(
                 "unsound-condition",
                 new UnsoundConditionRule(),
-                "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    if: |\n      ${{ true }}\n    steps:\n      - run: echo ng\n",
-                ExpectsFix: true),
+                TrailingLineBreaksCompositeIf("|", "${{ true }}"),
+                ExpectsFix: true,
+                FileName: "action.yml"),
             new FixabilityCase(
                 "unpinned-tools",
                 new UnpinnedToolsRule(),
@@ -913,7 +914,7 @@ public sealed partial class RuleInterfaceTests
             var c = cases[i];
             using var result = new LintEngine([c.Rule]).Check(
                 Encoding.UTF8.GetBytes(NormalizeYaml(c.Yaml)),
-                $"fixability-{c.RuleId}.yml",
+                c.FileName ?? $"fixability-{c.RuleId}.yml",
                 new LintConfig { Fix = new FixConfig { Enabled = true } });
             var diagnostics = result.Diagnostics.Where(x => x.RuleId == c.RuleId).ToArray();
             if (diagnostics.Length == 0)

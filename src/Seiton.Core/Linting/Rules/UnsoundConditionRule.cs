@@ -4,8 +4,8 @@ using Seiton.Core.Parsing.Ast;
 namespace Seiton.Core.Linting.Rules;
 
 /// <summary>
-/// Flags <c>if:</c> conditions using block scalars (<c>|</c> or <c>&gt;</c>) with fenced expressions
-/// that evaluate to truthy due to trailing whitespace (e.g. newline from clip chomping).
+/// Flags <c>if:</c> conditions of composite steps using block scalars (<c>|</c> or <c>&gt;</c>) with
+/// fenced expressions that evaluate to truthy due to trailing whitespace (e.g. newline from clip chomping).
 /// The fix is to use strip chomping (<c>|-</c> or <c>&gt;-</c>).
 /// </summary>
 public sealed class UnsoundConditionRule() : RuleBase(RuleId.UnsoundCondition)
@@ -15,23 +15,17 @@ public sealed class UnsoundConditionRule() : RuleBase(RuleId.UnsoundCondition)
 
     public override string Name => "Unsound Condition Rule";
 
-    public override void VisitJobPre(JobRef job)
-    {
-        ValidateCondition(job.If, job, default, job.IfKeyRange);
-
-        var snapshot = job.Snapshot;
-        if (snapshot.HasValue)
-        {
-            ValidateCondition(snapshot.If, job, default, snapshot.IfKeyRange);
-        }
-    }
+    // GitHub trims the trailing line breaks of if: in a workflow file, so only action.yml keeps them
+    // (see TrailingLineBreaks).
+    public override bool SupportsDocumentKind(DocumentKind documentKind)
+        => documentKind == DocumentKind.ActionMetadata;
 
     public override void VisitStep(StepRef step)
     {
-        ValidateCondition(step.If, default, step, step.IfKeyRange);
+        ValidateCondition(step.If, step, step.IfKeyRange);
     }
 
-    private void ValidateCondition(StringRef condition, JobRef job, StepRef step, TextRange? ifKeyRange)
+    private void ValidateCondition(StringRef condition, StepRef step, TextRange? ifKeyRange)
     {
         if (!condition.HasValue || Config.Utf8Yaml is null)
         {
@@ -77,28 +71,13 @@ public sealed class UnsoundConditionRule() : RuleBase(RuleId.UnsoundCondition)
             fix = BuildFix(indicatorInfo.Value);
         }
 
-        if (job.HasValue)
+        if (fix is { } f)
         {
-            if (fix is { } f)
-            {
-                AddJobWarning(job, message, diagRange, f);
-            }
-            else
-            {
-                AddJobWarning(job, message, diagRange);
-            }
+            AddStepWarning(step, message, diagRange, f);
         }
-
-        if (step.HasValue)
+        else
         {
-            if (fix is { } f)
-            {
-                AddStepWarning(step, message, diagRange, f);
-            }
-            else
-            {
-                AddStepWarning(step, message, diagRange);
-            }
+            AddStepWarning(step, message, diagRange);
         }
     }
 
