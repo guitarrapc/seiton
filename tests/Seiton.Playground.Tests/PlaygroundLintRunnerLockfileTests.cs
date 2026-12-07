@@ -201,9 +201,46 @@ public sealed class PlaygroundLintRunnerLockfileTests : IDisposable
     }
 
     [Test]
+    public async Task LockfileSample_InMainJs_LocksEveryStepButTheOneItLeavesOut()
+    {
+        var js = await ReadWwwRootFileAsync("main.js");
+        var sample = JsTemplateLiteral(js, "lockfile", inObject: "SAMPLES");
+        var lockfile = JsTemplateLiteral(js, "lockfile", inObject: "SAMPLE_LOCKFILES");
+
+        await Assert.That(UnpinnedUsesMessages(Lint(sample)).Length).IsEqualTo(3);
+
+        await Assert.That(ArrayLength(PlaygroundLintRunner.SetLockfile(lockfile))).IsEqualTo(0);
+        var result = Lint(sample);
+        // The sample is otherwise clean, so the lockfile is all that it shows.
+        await Assert.That(RuleIds(result)).IsEquivalentTo(["unpinned-uses"]);
+        var message = UnpinnedUsesMessages(result).Single();
+        await Assert.That(message).Contains("'actions/cache@v6'");
+        await Assert.That(message).Contains("is not covered for this workflow");
+    }
+
+    [Test]
+    public async Task Samples_InMainJs_MatchTheSampleSelectAndUseActionsThatAreNotOutdated()
+    {
+        var js = await ReadWwwRootFileAsync("main.js");
+        var html = await ReadWwwRootFileAsync("index.html");
+        var samples = JsTemplateLiterals(js, "SAMPLES");
+        var select = html[html.IndexOf("id=\"sample-select\"", StringComparison.Ordinal)..];
+        select = select[..select.IndexOf("</select>", StringComparison.Ordinal)];
+        var options = System.Text.RegularExpressions.Regex.Matches(select, "<option value=\"([^\"]+)\"").Select(static m => m.Groups[1].Value).ToArray();
+
+        await Assert.That(options).Contains("lockfile");
+        await Assert.That(samples.Keys).IsEquivalentTo(options);
+        foreach (var (key, yaml) in samples)
+        {
+            var path = key == "actionComposite" ? "action.yml" : WorkflowPath;
+            await Assert.That(RuleIds(PlaygroundLintRunner.RunToJsonUtf8(yaml, path))).DoesNotContain("outdated-action-runner").Because(key);
+        }
+    }
+
+    [Test]
     public async Task LockfileTemplates_InMainJs_AreUsableAndMatchTheDefaultSample()
     {
-        var js = await File.ReadAllTextAsync(Path.Combine(RepoPaths.FindRepoRoot(), "src", "Seiton.Playground", "wwwroot", "main.js"));
+        var js = await ReadWwwRootFileAsync("main.js");
         var defaultSample = JsTemplateLiteral(js, "default");
         var onboarded = JsTemplateLiteral(js, "onboarded");
         var notOnboarded = JsTemplateLiteral(js, "notOnboarded");
@@ -217,12 +254,36 @@ public sealed class PlaygroundLintRunnerLockfileTests : IDisposable
         await Assert.That(messages.Any(static m => m.Contains("actions.lock"))).IsFalse();
     }
 
-    /// <summary>Reads <c>key: `...`</c> from main.js, with the escapes that the samples use.</summary>
-    private static string JsTemplateLiteral(string js, string key)
+    private static Task<string> ReadWwwRootFileAsync(string name)
+        => File.ReadAllTextAsync(Path.Combine(RepoPaths.FindRepoRoot(), "src", "Seiton.Playground", "wwwroot", name));
+
+    /// <summary>Reads <c>key: `...`</c> from main.js (the first one, or the one in <c>const {inObject} = {</c>).</summary>
+    private static string JsTemplateLiteral(string js, string key, string? inObject = null)
     {
-        var match = System.Text.RegularExpressions.Regex.Match(js, $@"\n\s*{key}:\s*`([^`]*)`");
-        return match.Success ? match.Groups[1].Value.Replace("\\${", "${") : throw new InvalidOperationException($"no template literal '{key}' in main.js");
+        var source = inObject is null ? js : JsObject(js, inObject);
+        var match = System.Text.RegularExpressions.Regex.Match(source, $@"\n\s*{key}:\s*`([^`]*)`");
+        return match.Success ? Unescape(match.Groups[1].Value) : throw new InvalidOperationException($"no template literal '{key}' in main.js");
     }
+
+    /// <summary>Reads every <c>key: `...`</c> of <c>const {objectName} = {</c> in main.js.</summary>
+    private static Dictionary<string, string> JsTemplateLiterals(string js, string objectName)
+        => System.Text.RegularExpressions.Regex.Matches(JsObject(js, objectName), @"\n  (\w+):\s*`([^`]*)`")
+            .ToDictionary(static m => m.Groups[1].Value, static m => Unescape(m.Groups[2].Value));
+
+    private static string JsObject(string js, string objectName)
+    {
+        var start = js.IndexOf($"const {objectName} = {{", StringComparison.Ordinal);
+        if (start < 0)
+        {
+            throw new InvalidOperationException($"no 'const {objectName}' in main.js");
+        }
+
+        return js[start..js.IndexOf("\n};", start, StringComparison.Ordinal)];
+    }
+
+    /// <summary>The escapes of a template literal that the samples use: <c>\\</c>, <c>\`</c>, and <c>\$</c>.</summary>
+    private static string Unescape(string literal)
+        => System.Text.RegularExpressions.Regex.Replace(literal, @"\\([\\`$])", "$1");
 
     private static byte[] Lint(string yaml) => PlaygroundLintRunner.RunToJsonUtf8(yaml, WorkflowPath);
 

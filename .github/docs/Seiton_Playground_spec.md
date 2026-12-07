@@ -228,7 +228,7 @@ This ensures cosmetic edits (adding/removing blank lines, trailing spaces) do no
 | Row click jump | Clicking a diagnostic row moves editor cursor to that position |
 | Loading indicator | "Loading WebAssembly binary..." shown until WASM runtime is ready |
 | File type selector | `workflow` (`.github/workflows/test.yml`) / `action.yml` |
-| Sample selector | Built-in YAML snippets: default, simple, minimal, fixPermissions, matrix, actionComposite. `actionComposite` auto-switches file type to `action.yml`; others switch to workflow. |
+| Sample selector | Built-in YAML snippets: default, simple, minimal, fixPermissions, matrix, parallelSteps, lockfile, actionComposite. `actionComposite` auto-switches file type to `action.yml`; others switch to workflow. Each sample is a workflow and its lockfile: `lockfile` also loads its `.github/workflows/actions.lock` (real commits and IDs, one step left out so both results show) into the Lockfile tab, applies it without the edit debounce, and shows that tab; every other sample clears the Lockfile tab, so it lints as on a fresh load. Samples use action versions that `outdated-action-runner` does not report, so their diagnostics show the intended problems only. |
 | Permalink (share) | v2: JSON `{v:2,y,c?,p?,l?}` → pako zlib deflate → base64url hash; restores YAML + config + lockfile + file path on load. v1 legacy: raw YAML deflate + standard base64 (config empty). P2: if URL/hash too long, retry YAML-only; else clipboard bundle. See §4.9. |
 | URL fetch | Fetch remote YAML by URL with validation and GitHub blob→raw conversion |
 | Toast notifications | Dismiss button + Escape key (capture phase), auto-dismiss with configurable duration |
@@ -367,7 +367,7 @@ CSS resources use non-blocking loading pattern (`media="print"` + `onload` swap 
 | v1 legacy decode | standard base64 + raw YAML bytes (no JSON wrapper) |
 | Limits | hash ≤ 16384 chars; full URL ≤ 8192 chars |
 | P2 fallback order | full v2 → YAML-only v2 (no config, no lockfile) → clipboard text bundle with `--- config ---` and `--- lockfile ---` sections (no URL update) |
-| Restore on load | YAML → editor; config → config panel + `SetConfig` after WASM ready; lockfile → Lockfile tab + `SetLockfile` after WASM ready, with the Lockfile tab shown when there is no config; path → file selector when option exists |
+| Restore on load | YAML → editor; config → config panel + `SetConfig` after WASM ready; lockfile → Lockfile tab + `SetLockfile` after WASM ready (of the editor content, which also covers a sample picked before then), with the Lockfile tab shown when there is no config; path → file selector when option exists |
 | Decode failure | Toast + default sample YAML |
 
 ---

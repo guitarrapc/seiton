@@ -28,11 +28,11 @@ jobs:
     runs-on: \${{ matrix.os }}
     steps:
       - run: echo "Checking commit '\${{ github.event.head_commit.message }}'"
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node_version: 18.x
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: \${{ matrix.platform }}-node-\${{ hashFiles('**/package-lock.json') }}
@@ -50,8 +50,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: ubuntu-node-\${{ hashFiles('**/package-lock.json') }}
@@ -68,7 +68,7 @@ jobs:
     steps:
       - run: echo "hello"
         if: contains('push', github.event_name)
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 `,
   fixPermissions:
     `on: push
@@ -90,7 +90,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
     runs-on: \${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: echo "\${{ runner.os }}"
 `,
   actionComposite:
@@ -118,6 +118,58 @@ jobs:
       - parallel:
         - run: npm run build-app1
         - run: npm run build-app2
+`,
+  lockfile:
+    `# This workflow has its .github/workflows/actions.lock in the Lockfile tab.
+# GitHub runs each locked step at the commit that the lockfile records,
+# so unpinned-uses does not report it.
+on:
+  push:
+    branches: [main]
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # Not in the lockfile: reported, and GitHub fails the run until
+      # 'gh actions-lock .github/workflows/test.yml' adds it.
+      - uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: npm-\${{ hashFiles('**/package-lock.json') }}
+      - run: npm ci && npm test
+`,
+};
+
+/**
+ * The .github/workflows/actions.lock of a sample, loaded into the Lockfile tab with it. A sample that is not listed
+ * has none, so it clears the tab. Commits, owner ids, and repo ids are the real values of each tag on GitHub.
+ */
+const SAMPLE_LOCKFILES = {
+  lockfile: `version: 'v0.0.3'
+workflows:
+    '.github/workflows/test.yml':
+        - 'actions/checkout@v7'
+        - 'actions/setup-node@v7'
+dependencies:
+    'actions/checkout@v7':
+        ref: 'v7'
+        commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
+        owner_id: 44036562
+        repo_id: 197814629
+    'actions/setup-node@v7':
+        ref: 'v7'
+        commit: 'sha1-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
+        owner_id: 44036562
+        repo_id: 189476904
 `,
 };
 
@@ -600,23 +652,23 @@ const LOCKFILE_TEMPLATES = {
   onboarded: `version: 'v0.0.3'
 workflows:
     '.github/workflows/test.yml':
-        - 'actions/cache@v4'
-        - 'actions/checkout@v4'
-        - 'actions/setup-node@v4'
+        - 'actions/cache@v6'
+        - 'actions/checkout@v7'
+        - 'actions/setup-node@v7'
 dependencies:
-    'actions/cache@v4':
-        ref: 'v4'
-        commit: 'sha1-0057852bfaa89a56745cba8c7296529d2fc39830'
+    'actions/cache@v6':
+        ref: 'v6'
+        commit: 'sha1-55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         owner_id: 44036562
         repo_id: 215566462
-    'actions/checkout@v4':
-        ref: 'v4'
-        commit: 'sha1-11d5960a326750d5838078e36cf38b85af677262'
+    'actions/checkout@v7':
+        ref: 'v7'
+        commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
         owner_id: 44036562
         repo_id: 197814629
-    'actions/setup-node@v4':
-        ref: 'v4'
-        commit: 'sha1-49933ea5288caeca8642d1e84afbd3f7d6820020'
+    'actions/setup-node@v7':
+        ref: 'v7'
+        commit: 'sha1-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
         owner_id: 44036562
         repo_id: 189476904
 `,
@@ -624,11 +676,11 @@ dependencies:
 version: 'v0.0.3'
 workflows:
     '.github/workflows/release.yml':
-        - 'actions/checkout@v4'
+        - 'actions/checkout@v7'
 dependencies:
-    'actions/checkout@v4':
-        ref: 'v4'
-        commit: 'sha1-11d5960a326750d5838078e36cf38b85af677262'
+    'actions/checkout@v7':
+        ref: 'v7'
+        commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
         owner_id: 44036562
         repo_id: 197814629
 `,
@@ -728,6 +780,24 @@ lockfileTemplateSelect.addEventListener('change', () => {
   lockfileEditor.setValue(LOCKFILE_TEMPLATES[key]);
   lockfileEditor.refresh();
 });
+
+/**
+ * Puts a sample's lockfile (or none) in the Lockfile tab and applies it at once, without the edit debounce, so the
+ * sample is never linted with the previous lockfile.
+ * @param {string} text
+ */
+function loadSampleLockfile(text) {
+  if (lockfileEditor.getValue() !== text) {
+    lockfileEditor.setValue(text);
+    lockfileEditor.refresh();
+  }
+  if (lockfileDebounceId !== null) {
+    clearTimeout(lockfileDebounceId);
+    lockfileDebounceId = null;
+  }
+  lockfileTemplateSelect.value = '';
+  renderLockfileDiagnostics(setLockfile(text));
+}
 
 configEditor.on('change', () => {
   if (configDebounceId !== null) {
@@ -1679,6 +1749,12 @@ sampleSelect.addEventListener('change', () => {
   lastLintedSource = '';
   lastLintedFilePath = '';
   flowViewResetPending = true;
+  // Each sample is a workflow and its lockfile; a sample without one clears the Lockfile tab.
+  const sampleLockfile = SAMPLE_LOCKFILES[key] ?? '';
+  loadSampleLockfile(sampleLockfile);
+  if (sampleLockfile) {
+    selectConfigTab('lockfile');
+  }
   runLint();
 });
 
@@ -2489,7 +2565,8 @@ void initializeRuntime();
 
 function applyShareConfigAfterRuntimeReady() {
   const cfg = shareFromUrl.state?.config ?? '';
-  const lockfile = shareFromUrl.state?.lockfile ?? '';
+  // The lockfile editor holds the shared lockfile, or that of a sample picked before the runtime was ready.
+  const lockfile = lockfileEditor.getValue();
   // Config and lockfile editors are pre-seeded from URL at construction time; only apply to WASM here.
   if (cfg.length) {
     expandConfigPanel();

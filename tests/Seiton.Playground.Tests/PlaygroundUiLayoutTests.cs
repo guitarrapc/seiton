@@ -1748,8 +1748,58 @@ public sealed class PlaygroundUiLayoutTests
         }
     }
 
+    [Test]
+    public async Task SampleSelect_LockfileSample_FillsLockfileTab_AndAnotherSampleClearsIt()
+    {
+        var host = await PlaygroundUiTestHost.GetOrCreateAsync();
+        var browser = await PlaygroundUiBrowserSession.GetBrowserAsync();
+        await using var context = await browser.NewContextAsync();
+        var page = await context.NewPageAsync();
+        await GotoPlaygroundAndWaitForLinterGridAsync(page, $"{host.BaseUrl.TrimEnd('/')}/?seitonTestHooks=1");
+        await page.WaitForFunctionAsync(
+            "() => globalThis.__SEITON_PLAYGROUND_TEST__?.isCurrentEditorLinted?.() === true",
+            arg: null,
+            new PageWaitForFunctionOptions { Timeout = 30_000 });
+
+        await page.SelectOptionAsync("#sample-select", "lockfile");
+        var locked = await SampleStateAfterLintAsync(page);
+        await Assert.That(locked.Lockfile).Contains("'.github/workflows/test.yml':");
+        await Assert.That(locked.LockfileTabSelected).IsTrue();
+        await Assert.That(locked.UnpinnedUses).IsEqualTo(1);
+
+        await page.SelectOptionAsync("#sample-select", "default");
+        var cleared = await SampleStateAfterLintAsync(page);
+        await Assert.That(cleared.Lockfile).IsEqualTo("");
+        await Assert.That(cleared.UnpinnedUses).IsEqualTo(3);
+    }
+
+    private static async Task<SampleState> SampleStateAfterLintAsync(IPage page)
+    {
+        // Read right after the change event: the sample's lockfile must be in effect without waiting for a debounce.
+        await page.WaitForFunctionAsync(
+            "() => globalThis.__SEITON_PLAYGROUND_TEST__.isCurrentEditorLinted()",
+            arg: null,
+            new PageWaitForFunctionOptions { Timeout = 30_000 });
+        return await page.EvaluateAsync<SampleState>(
+            """
+            () => ({
+              lockfile: document.querySelector('#lockfile-editor .CodeMirror').CodeMirror.getValue(),
+              lockfileTabSelected: document.getElementById('lockfile-tab-btn').getAttribute('aria-selected') === 'true',
+              unpinnedUses: [...document.querySelectorAll('#lint-result-body .rule-chip')]
+                .filter((el) => el.textContent === 'unpinned-uses').length,
+            })
+            """);
+    }
+
     /// <summary>Forwarded to <see cref="PlaygroundUiBrowserSession"/> for assembly teardown tests.</summary>
     internal static Task DisposePlaywrightSessionAsync() => PlaygroundUiBrowserSession.DisposeAsync();
+
+    private sealed class SampleState
+    {
+        public string Lockfile { get; set; } = "";
+        public bool LockfileTabSelected { get; set; }
+        public int UnpinnedUses { get; set; }
+    }
 
     private sealed class HeaderOverflow
     {

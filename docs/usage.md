@@ -822,6 +822,7 @@ The panel below the editor has two tabs:
 
 - **Config:** the content of `.github/seiton.yaml`.
 - **Lockfile:** the content of `.github/workflows/actions.lock`. Lint uses it the same way as the CLI does: a step that the lockfile covers is not reported as [`unpinned-uses`](rules.md#unpinned-uses), and **Apply all fixes** does not pin it.
+  - The **workflow + actions.lock** sample loads a workflow and its lockfile together. Every other sample clears the Lockfile tab.
   - The template select has a lockfile for the default sample, and one that locks another workflow only.
   - When the lockfile cannot be used, the tab shows why and gets a red dot.
   - An empty tab means no lockfile.
