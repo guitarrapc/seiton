@@ -505,14 +505,29 @@ seiton check --format flow-json .github/workflows/ci.yml
         {
           "id": "build",
           "kind": "job",
+          "line": 4,
+          "endLine": 11,
           "needs": [],
+          "reducedNeeds": [],
           "runsOn": ["ubuntu-latest"],
           "steps": [
-            { "kind": "uses", "uses": "actions/checkout@v4" },
-            { "kind": "parallel", "steps": [
-              { "kind": "run", "run": "npm run build-app1" },
-              { "kind": "run", "run": "npm run build-app2" }
+            { "kind": "uses", "line": 7, "endLine": 7, "uses": "actions/checkout@v7" },
+            { "kind": "parallel", "line": 8, "endLine": 8, "steps": [
+              { "kind": "run", "line": 9, "endLine": 9, "run": "npm run build-app1" },
+              { "kind": "run", "line": 10, "endLine": 10, "run": "npm run build-app2" }
             ] }
+          ]
+        },
+        {
+          "id": "deploy",
+          "kind": "job",
+          "line": 11,
+          "endLine": 16,
+          "needs": ["build"],
+          "reducedNeeds": ["build"],
+          "runsOn": ["ubuntu-latest"],
+          "steps": [
+            { "kind": "run", "line": 15, "endLine": 15, "run": "echo deploy" }
           ]
         }
       ]
@@ -540,14 +555,14 @@ flowchart LR
   %% .github/workflows/ci.yml — CI
   subgraph j0["build"]
     direction TB
-    j0n0["uses: actions/checkout@v4"]
+    j0n0["uses: actions/checkout@v7"]
     subgraph j0g1["parallel"]
       direction TB
       j0n2["run: npm run build-app1"]
       j0n3["run: npm run build-app2"]
     end
-    j0n0 --> j0g1
   end
+    j0n0 --> j0g1
   subgraph j1["deploy"]
     direction TB
     j1n0["run: echo deploy"]

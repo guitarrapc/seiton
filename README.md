@@ -179,7 +179,7 @@ Generate a starter config with `seiton init`.
 seiton init -c samples/readme/.github/seiton.yaml
 ```
 
-Then customize [`samples/readme/.github/seiton.yaml`](samples/readme/.github/seiton.yaml):
+Then customize `samples/readme/.github/seiton.yaml`:
 
 ```yaml
 # .github/seiton.yaml
