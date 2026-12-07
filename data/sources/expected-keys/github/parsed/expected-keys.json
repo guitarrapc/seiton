@@ -352,17 +352,6 @@
         "required",
         "type"
       ]
-    },
-    {
-      "name": "workflow-dispatch-input-field",
-      "description": "Expected keys for on.workflow_dispatch.inputs.\u003Cinput_id\u003E fields",
-      "keys": [
-        "default",
-        "description",
-        "options",
-        "required",
-        "type"
-      ]
     }
   ]
 }

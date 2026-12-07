@@ -89,7 +89,6 @@ internal sealed partial class WorkflowSyntaxExpectedKeysParser
         new("workflow-call-input-field", "Expected keys for on.workflow_call.inputs.<input_id> fields", ["default", "description", "required", "type"]),
         new("workflow-call-output-field", "Expected keys for on.workflow_call.outputs.<output_id> fields", ["description", "value"]),
         new("workflow-call-secret-field", "Expected keys for on.workflow_call.secrets.<secret_id> fields", ["description", "required"]),
-        new("workflow-dispatch-input-field", "Expected keys for on.workflow_dispatch.inputs.<input_id> fields", ["default", "description", "options", "required", "type"]),
     ];
 
     /// <summary>

@@ -526,12 +526,11 @@ public sealed class WorkflowSyntaxExpectedKeysParserTests
         await Assert.That(wfCallOutputField.Keys).Contains("description");
         await Assert.That(wfCallOutputField.Keys).Contains("value");
 
-        var wfDispatchInputField = model.Sections.First(s => s.Name == "workflow-dispatch-input-field");
-        await Assert.That(wfDispatchInputField.Keys).Contains("default");
-        await Assert.That(wfDispatchInputField.Keys).Contains("description");
-        await Assert.That(wfDispatchInputField.Keys).Contains("options");
-        await Assert.That(wfDispatchInputField.Keys).Contains("required");
-        await Assert.That(wfDispatchInputField.Keys).Contains("type");
+        // The docs have a heading for every on.workflow_dispatch.inputs.<input_id> field,
+        // so the keys come from headings and no hand-written section is added.
+        var wfDispatchInput = model.Sections.First(s => s.Name == "workflow-dispatch-input");
+        await Assert.That(wfDispatchInput.Keys).IsEquivalentTo(["default", "description", "options", "required", "type"]);
+        await Assert.That(model.Sections.Any(s => s.Name == "workflow-dispatch-input-field")).IsFalse();
     }
 
     private static string FindRepoRoot()

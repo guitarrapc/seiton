@@ -7,6 +7,9 @@ on:
 
 jobs:
   update-generated-data:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    concurrency:
+      group: generated-data-update
     permissions:
       contents: read
       pull-requests: read
@@ -16,7 +19,7 @@ jobs:
       - uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         id: app-token
         with:
-          app-id: ${{ secrets.SYNCED_ACTIONS_BOT_APPID }}
+          client-id: ${{ secrets.SYNCED_ACTIONS_BOT_APPID }}
           private-key: ${{ secrets.SYNCED_ACTIONS_BOT_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
@@ -26,6 +29,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
+          # A queued or rerun job can carry an older main commit.
+          ref: refs/heads/main
           persist-credentials: false
 
       - uses: guitarrapc/actions/.github/actions/setup-dotnet@c2e938426ab4b9ff4c08cedb0ad240181211f25a # v1.3.3
@@ -99,12 +104,17 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
-          git checkout -B automation/generated-data-update
+          branch="automation/generated-data-update"
+          git checkout -B "$branch"
           git add -A
           git commit -m "chore: update generated data snapshots"
 
           git remote set-url origin "https://github-actions:${GITHUB_TOKEN}@github.com/${{ github.repository }}"
-          git push --force-with-lease origin automation/generated-data-update
+          # The checkout has no tracking ref for the update branch. Without one, a bare
+          # --force-with-lease expects the branch to be absent and rejects the push when an
+          # earlier run left it. Lease on the commit the branch has now (empty: absent).
+          expected=$(git ls-remote --heads origin "refs/heads/${branch}" | cut -f1)
+          git push --force-with-lease="refs/heads/${branch}:${expected}" origin "$branch"
 
       - name: Create or update pull request via gh
         if: ${{ steps.changes.outputs.has_changes == 'true' }}
@@ -141,13 +151,11 @@ jobs:
               --head "automation/generated-data-update" \
               --title "$title" \
               --body-file "$body_file" \
-              --label "automated" \
               --label "generated-data"
           else
             gh pr edit "$pr_number" \
               --repo "${{ github.repository }}" \
               --title "$title" \
               --body-file "$body_file" \
-              --add-label "automated" \
               --add-label "generated-data"
           fi

@@ -131,9 +131,6 @@ internal static class ExpectedKeys
     /// <summary>Expected keys for on.workflow_dispatch.inputs.<input_id></summary>
     internal const string WorkflowDispatchInputKeys = "\"default\", \"description\", \"options\", \"required\", \"type\"";
 
-    /// <summary>Expected keys for on.workflow_dispatch.inputs.<input_id> fields</summary>
-    internal const string WorkflowDispatchInputFieldKeys = "\"default\", \"description\", \"options\", \"required\", \"type\"";
-
     /// <summary>UTF-8 ordinals for jobs.&lt;job_id&gt; mapping keys; matches <see cref="JobMappingKeyTable"/>.</summary>
     internal enum JobMappingKey : byte
     {

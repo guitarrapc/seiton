@@ -820,7 +820,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       # seiton: disable-next-line unpinned-uses
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 ```
 
 ### Network-Assisted SHA Pinning

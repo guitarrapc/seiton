@@ -242,10 +242,10 @@ public static partial class WorkflowParser
             var keySlice = reader.GetScalarSlice();
             var unknown = Encoding.UTF8.GetString(keyUtf8);
             reader.Read();
-            var wdInputSuggestion = SuggestionHelper.FindClosestFromFormattedKeys(unknown, Generated.ExpectedKeys.WorkflowDispatchInputFieldKeys);
+            var wdInputSuggestion = SuggestionHelper.FindClosestFromFormattedKeys(unknown, Generated.ExpectedKeys.WorkflowDispatchInputKeys);
             var wdInputMsg = wdInputSuggestion is not null
-                ? $"on.workflow_dispatch.inputs has unexpected key \"{unknown}\" for \"inputs\" section. did you mean \"{wdInputSuggestion}\"? expected one of {Generated.ExpectedKeys.WorkflowDispatchInputFieldKeys}"
-                : $"on.workflow_dispatch.inputs has unexpected key \"{unknown}\" for \"inputs\" section. expected one of {Generated.ExpectedKeys.WorkflowDispatchInputFieldKeys}";
+                ? $"on.workflow_dispatch.inputs has unexpected key \"{unknown}\" for \"inputs\" section. did you mean \"{wdInputSuggestion}\"? expected one of {Generated.ExpectedKeys.WorkflowDispatchInputKeys}"
+                : $"on.workflow_dispatch.inputs has unexpected key \"{unknown}\" for \"inputs\" section. expected one of {Generated.ExpectedKeys.WorkflowDispatchInputKeys}";
             var wdInputFix = wdInputSuggestion is not null
                 ? new DiagnosticFix($"replace '{unknown}' with '{wdInputSuggestion}'", [new TextEdit(keySlice.Offset, keySlice.Length, wdInputSuggestion)])
                 : (DiagnosticFix?)null;
