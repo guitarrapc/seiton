@@ -219,9 +219,9 @@ const fileSelect = document.getElementById('filetype-select');
 const sampleSelect = document.getElementById('sample-select');
 const permalinkBtn = document.getElementById('permalink-btn');
 const permalinkShareTitle =
-  'Share — copy link with workflow YAML and config in URL hash';
+  'Share — copy link with workflow YAML, config, and lockfile in URL hash';
 const permalinkYamlOnlyCopied =
-  'Link copied (workflow YAML only — config omitted because URL was too long)';
+  'Link copied (workflow YAML only — config and lockfile omitted because URL was too long)';
 const permalinkDoneCopied = 'Link copied to clipboard';
 const permalinkDoneNoClipboard = 'URL updated — copy from address bar if clipboard was blocked';
 const applyFixesBtn = document.getElementById('apply-fixes-btn');
@@ -454,6 +454,10 @@ function getInitialConfigYaml() {
   return shareFromUrl.state?.config ?? '';
 }
 
+function getInitialLockfileYaml() {
+  return shareFromUrl.state?.lockfile ?? '';
+}
+
 /**
  * @param {import('./share-payload.js').ShareState} state
  */
@@ -536,6 +540,12 @@ const configToggleBtn = document.getElementById('config-toggle-btn');
 const configEditorWrap = document.getElementById('config-editor-wrap');
 const configDiagnosticsEl = document.getElementById('config-diagnostics');
 const configTemplateSelect = document.getElementById('config-template-select');
+const configTabBtn = document.getElementById('config-tab-btn');
+const lockfileTabBtn = document.getElementById('lockfile-tab-btn');
+const configTabPanel = document.getElementById('config-tabpanel');
+const lockfileTabPanel = document.getElementById('lockfile-tabpanel');
+const lockfileDiagnosticsEl = document.getElementById('lockfile-diagnostics');
+const lockfileTemplateSelect = document.getElementById('lockfile-template-select');
 
 /** Built-in config templates for quick setup. */
 const CONFIG_TEMPLATES = {
@@ -582,6 +592,48 @@ exclusions:
 `,
 };
 
+/**
+ * Built-in .github/workflows/actions.lock templates for the default sample (.github/workflows/test.yml).
+ * Commits, owner ids, and repo ids are the real values of each tag on GitHub.
+ */
+const LOCKFILE_TEMPLATES = {
+  onboarded: `version: 'v0.0.3'
+workflows:
+    '.github/workflows/test.yml':
+        - 'actions/cache@v4'
+        - 'actions/checkout@v4'
+        - 'actions/setup-node@v4'
+dependencies:
+    'actions/cache@v4':
+        ref: 'v4'
+        commit: 'sha1-0057852bfaa89a56745cba8c7296529d2fc39830'
+        owner_id: 44036562
+        repo_id: 215566462
+    'actions/checkout@v4':
+        ref: 'v4'
+        commit: 'sha1-11d5960a326750d5838078e36cf38b85af677262'
+        owner_id: 44036562
+        repo_id: 197814629
+    'actions/setup-node@v4':
+        ref: 'v4'
+        commit: 'sha1-49933ea5288caeca8642d1e84afbd3f7d6820020'
+        owner_id: 44036562
+        repo_id: 189476904
+`,
+  notOnboarded: `# Only release.yml is locked; test.yml is not listed.
+version: 'v0.0.3'
+workflows:
+    '.github/workflows/release.yml':
+        - 'actions/checkout@v4'
+dependencies:
+    'actions/checkout@v4':
+        ref: 'v4'
+        commit: 'sha1-11d5960a326750d5838078e36cf38b85af677262'
+        owner_id: 44036562
+        repo_id: 197814629
+`,
+};
+
 const configEditor = CodeMirror(document.getElementById('config-editor'), {
   mode: 'yaml',
   theme: getCodeMirrorTheme(),
@@ -590,14 +642,64 @@ const configEditor = CodeMirror(document.getElementById('config-editor'), {
   value: getInitialConfigYaml(),
 });
 
+const lockfileEditor = CodeMirror(document.getElementById('lockfile-editor'), {
+  mode: 'yaml',
+  theme: getCodeMirrorTheme(),
+  lineNumbers: true,
+  lineWrapping: true,
+  value: getInitialLockfileYaml(),
+});
+
 let configDebounceId = null;
+let lockfileDebounceId = null;
+/** The tab shown in the config panel: 'config' or 'lockfile'. */
+let activeConfigTab = 'config';
+
+function getActiveConfigPanelEditor() {
+  return activeConfigTab === 'lockfile' ? lockfileEditor : configEditor;
+}
+
+function expandConfigPanel() {
+  if (configPanel.classList.contains('config-panel--collapsed')) {
+    configPanel.classList.remove('config-panel--collapsed');
+    configToggleBtn.setAttribute('aria-expanded', 'true');
+    configEditorWrap.hidden = false;
+  }
+}
+
+/**
+ * Shows the Config or Lockfile tab of the config panel, with its template select. Expands the panel if it is collapsed.
+ * @param {'config' | 'lockfile'} tab
+ */
+function selectConfigTab(tab) {
+  activeConfigTab = tab === 'lockfile' ? 'lockfile' : 'config';
+  const lockfile = activeConfigTab === 'lockfile';
+  configTabBtn.classList.toggle('config-panel__tab--active', !lockfile);
+  lockfileTabBtn.classList.toggle('config-panel__tab--active', lockfile);
+  configTabBtn.setAttribute('aria-selected', String(!lockfile));
+  lockfileTabBtn.setAttribute('aria-selected', String(lockfile));
+  configTabPanel.hidden = lockfile;
+  lockfileTabPanel.hidden = !lockfile;
+  configTemplateSelect.hidden = lockfile;
+  lockfileTemplateSelect.hidden = !lockfile;
+  expandConfigPanel();
+  getActiveConfigPanelEditor().refresh();
+}
+
+configTabBtn.addEventListener('click', () => selectConfigTab('config'));
+lockfileTabBtn.addEventListener('click', () => selectConfigTab('lockfile'));
+
+// A shared link with a lockfile and no config opens on the Lockfile tab.
+if (!getInitialConfigYaml() && getInitialLockfileYaml()) {
+  selectConfigTab('lockfile');
+}
 
 configToggleBtn.addEventListener('click', () => {
   const collapsed = configPanel.classList.toggle('config-panel--collapsed');
   configToggleBtn.setAttribute('aria-expanded', String(!collapsed));
   configEditorWrap.hidden = collapsed;
   if (!collapsed) {
-    configEditor.refresh();
+    getActiveConfigPanelEditor().refresh();
   }
 });
 
@@ -609,14 +711,22 @@ configTemplateSelect.addEventListener('change', () => {
     configEditor.refresh();
     return;
   }
-  // Expand panel if collapsed
-  if (configPanel.classList.contains('config-panel--collapsed')) {
-    configPanel.classList.remove('config-panel--collapsed');
-    configToggleBtn.setAttribute('aria-expanded', 'true');
-    configEditorWrap.hidden = false;
-  }
+  expandConfigPanel();
   configEditor.setValue(CONFIG_TEMPLATES[key]);
   configEditor.refresh();
+});
+
+lockfileTemplateSelect.addEventListener('change', () => {
+  const key = lockfileTemplateSelect.value;
+  if (!key || !LOCKFILE_TEMPLATES[key]) {
+    // "none" selected — clear lockfile editor
+    lockfileEditor.setValue('');
+    lockfileEditor.refresh();
+    return;
+  }
+  expandConfigPanel();
+  lockfileEditor.setValue(LOCKFILE_TEMPLATES[key]);
+  lockfileEditor.refresh();
 });
 
 configEditor.on('change', () => {
@@ -631,19 +741,32 @@ configEditor.on('change', () => {
   }, CONFIG_DEBOUNCE_MS);
 });
 
-// ─── Config editor resize handle ───
+lockfileEditor.on('change', () => {
+  if (lockfileDebounceId !== null) {
+    clearTimeout(lockfileDebounceId);
+  }
+  lockfileDebounceId = setTimeout(() => {
+    lockfileDebounceId = null;
+    const diags = setLockfile(lockfileEditor.getValue());
+    renderLockfileDiagnostics(diags);
+  }, CONFIG_DEBOUNCE_MS);
+});
+
+// ─── Config and lockfile editor resize handle (one height for both tabs) ───
 (function initConfigResize() {
   const handle = document.getElementById('config-resize-handle');
-  const cmEl = document.querySelector('#config-editor .CodeMirror');
-  if (!handle || !cmEl) return;
+  const cmEls = [configEditor.getWrapperElement(), lockfileEditor.getWrapperElement()];
+  if (!handle) return;
 
   let startY = 0;
   let startH = 0;
 
   function onPointerMove(e) {
     const newH = Math.max(80, startH + (e.clientY - startY));
-    cmEl.style.height = newH + 'px';
-    configEditor.refresh();
+    for (const cmEl of cmEls) {
+      cmEl.style.height = newH + 'px';
+    }
+    getActiveConfigPanelEditor().refresh();
   }
 
   function cleanupResize() {
@@ -656,7 +779,7 @@ configEditor.on('change', () => {
   handle.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     startY = e.clientY;
-    startH = cmEl.offsetHeight;
+    startH = getActiveConfigPanelEditor().getWrapperElement().offsetHeight;
     handle.classList.add('config-panel__resize-handle--active');
     document.addEventListener('pointermove', onPointerMove);
     document.addEventListener('pointerup', cleanupResize);
@@ -664,22 +787,35 @@ configEditor.on('change', () => {
   });
 })();
 
-function renderConfigDiagnostics(diagnostics) {
-  if (!diagnostics || diagnostics.length === 0) {
-    configDiagnosticsEl.hidden = true;
-    configDiagnosticsEl.textContent = '';
-    return;
-  }
-  configDiagnosticsEl.hidden = false;
-  configDiagnosticsEl.textContent = diagnostics
+/**
+ * Shows the messages under the editor of one tab, and marks the tab while it has any, so they are visible from the
+ * other tab too.
+ * @param {HTMLElement} diagnosticsEl
+ * @param {HTMLElement} tabBtn
+ * @param {Array} diagnostics
+ */
+function renderConfigPanelDiagnostics(diagnosticsEl, tabBtn, diagnostics) {
+  const messages = (diagnostics ?? [])
     .map(d => d.message || d.Message || '')
-    .filter(Boolean)
-    .join('\n');
+    .filter(Boolean);
+  diagnosticsEl.hidden = messages.length === 0;
+  diagnosticsEl.textContent = messages.join('\n');
+  tabBtn.classList.toggle('config-panel__tab--has-error', messages.length > 0);
+}
+
+function renderConfigDiagnostics(diagnostics) {
+  renderConfigPanelDiagnostics(configDiagnosticsEl, configTabBtn, diagnostics);
+}
+
+function renderLockfileDiagnostics(diagnostics) {
+  renderConfigPanelDiagnostics(lockfileDiagnosticsEl, lockfileTabBtn, diagnostics);
 }
 
 function syncConfigEditorTheme() {
-  configEditor.setOption('theme', getCodeMirrorTheme());
-  configEditor.refresh();
+  for (const cm of [configEditor, lockfileEditor]) {
+    cm.setOption('theme', getCodeMirrorTheme());
+    cm.refresh();
+  }
 }
 
 const DEBOUNCE_MS = 500;
@@ -703,7 +839,7 @@ let lintPendingRetry = false;
 let lastLintedSource = '';
 let lastLintedFilePath = '';
 
-/** Monotonically incremented on each successful SetConfig call; included in staleness check. */
+/** Monotonically incremented on each successful SetConfig call and each SetLockfile call; included in staleness check. */
 let configVersion = 0;
 let lastConfigVersion = 0;
 
@@ -1637,6 +1773,7 @@ permalinkBtn.addEventListener('click', async () => {
       yaml: editor.getValue(),
       config: configEditor.getValue(),
       filePath: getSelectedFilePath(),
+      lockfile: lockfileEditor.getValue(),
     };
     let hash = encodeShareState(shareState);
     let shareMode = 'full';
@@ -1655,12 +1792,13 @@ permalinkBtn.addEventListener('click', async () => {
         shareState.yaml,
         shareState.config,
         shareState.filePath,
+        shareState.lockfile,
       );
       const copied = await copyTextToClipboard(bundle);
       showToast(
         copied
-          ? 'URL too long for sharing. Workflow and config copied to clipboard instead.'
-          : 'URL too long for sharing. Copy workflow and config manually from the editors.',
+          ? 'URL too long for sharing. Workflow, config, and lockfile copied to clipboard instead.'
+          : 'URL too long for sharing. Copy workflow, config, and lockfile manually from the editors.',
         copied ? 'success' : 'info',
         8000,
       );
@@ -2147,6 +2285,33 @@ function setConfig(configYaml) {
   }
 }
 
+/**
+ * Sends .github/workflows/actions.lock content to the WASM SetLockfile export, increments configVersion, and
+ * re-lints: a usable, an unusable, and an empty lockfile each change the lint result. Returns the reason the lockfile
+ * cannot be used, as a diagnostics array (empty when it is usable or empty).
+ * @param {string} lockfileYaml
+ * @returns {Array} lockfile diagnostics (empty array when usable or empty)
+ */
+function setLockfile(lockfileYaml) {
+  if (!runtimeAlive || !runtimeReady || !exports) {
+    return [];
+  }
+  try {
+    const utf8Bytes = exports.Seiton.Playground.LintInterop.SetLockfile(lockfileYaml);
+    const diagnostics = JSON.parse(utf8Decoder.decode(utf8Bytes));
+    configVersion++;
+    runLint();
+    return diagnostics;
+  } catch (err) {
+    if (isRuntimeDeadError(err)) {
+      handleRuntimeDeath();
+      return [];
+    }
+    showToast(err?.message ?? String(err), 'error');
+    return [];
+  }
+}
+
 function renderResults(diagnostics) {
   resultBody.replaceChildren();
   editor.clearGutter('error-marker');
@@ -2259,6 +2424,10 @@ function installTestHooksIfRequested() {
         const diags = setConfig(configYaml ?? '');
         return { diagnostics: diags };
       },
+      setLockfile: (lockfileYaml) => {
+        const diags = setLockfile(lockfileYaml ?? '');
+        return { diagnostics: diags };
+      },
       getConfigVersion: () => configVersion,
       isCurrentEditorLinted: () => debounceId === null
         && !lintInProgress
@@ -2320,17 +2489,16 @@ void initializeRuntime();
 
 function applyShareConfigAfterRuntimeReady() {
   const cfg = shareFromUrl.state?.config ?? '';
-  if (!cfg.length) {
-    return;
+  const lockfile = shareFromUrl.state?.lockfile ?? '';
+  // Config and lockfile editors are pre-seeded from URL at construction time; only apply to WASM here.
+  if (cfg.length) {
+    expandConfigPanel();
+    renderConfigDiagnostics(setConfig(cfg));
   }
-  if (configPanel.classList.contains('config-panel--collapsed')) {
-    configPanel.classList.remove('config-panel--collapsed');
-    configToggleBtn.setAttribute('aria-expanded', 'true');
-    configEditorWrap.hidden = false;
+  if (lockfile.length) {
+    expandConfigPanel();
+    renderLockfileDiagnostics(setLockfile(lockfile));
   }
-  // Config editor is pre-seeded from URL at construction time; only apply to WASM here.
-  const diags = setConfig(cfg);
-  renderConfigDiagnostics(diags);
 }
 
 async function initializeRuntime() {

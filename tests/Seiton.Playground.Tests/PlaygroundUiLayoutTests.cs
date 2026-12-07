@@ -29,7 +29,7 @@ public sealed class PlaygroundUiLayoutTests
         // Structural checks (avoid pinning full SVG path d= — brittle on harmless icon tweaks).
         await Assert.That(Regex.IsMatch(html, @"id\s*=\s*""permalink-btn""[\s\S]*?<svg\b", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2))).IsTrue();
         await Assert.That(html).Contains(
-            "workflow YAML and config in URL hash",
+            "workflow YAML, config, and lockfile in URL hash",
             StringComparison.OrdinalIgnoreCase);
         await Assert.That(Regex.IsMatch(html, @"id\s*=\s*""fetch-btn""[\s\S]*?<svg\b", RegexOptions.IgnoreCase, TimeSpan.FromSeconds(2))).IsTrue();
         await Assert.That(html).Contains(
@@ -1708,8 +1708,55 @@ public sealed class PlaygroundUiLayoutTests
         await Assert.That((double)Math.Abs(editorBox.X - resultsBox.X)).IsLessThanOrEqualTo(24.0);
     }
 
+    [Test]
+    [Arguments(360)]
+    [Arguments(375)]
+    public async Task ConfigPanelHeader_NarrowPhone_DoesNotOverflowOnEitherTab(int width)
+    {
+        var host = await PlaygroundUiTestHost.GetOrCreateAsync();
+        var browser = await PlaygroundUiBrowserSession.GetBrowserAsync();
+        await using var context = await browser.NewContextAsync(new BrowserNewContextOptions
+        {
+            ViewportSize = new ViewportSize { Width = width, Height = 800 },
+        });
+        var page = await context.NewPageAsync();
+        await GotoPlaygroundAndWaitForLinterGridAsync(page, host.BaseUrl);
+
+        const string Overflow = """
+            () => {
+              const header = document.querySelector('.config-panel__header');
+              const box = header.getBoundingClientRect();
+              const visible = [...header.querySelectorAll('button, select')].filter((el) => el.offsetParent !== null);
+              return {
+                headerOverflows: header.scrollWidth > header.clientWidth,
+                childOutside: visible.some((el) => el.getBoundingClientRect().right > box.right + 0.5),
+                visibleCount: visible.length,
+              };
+            }
+            """;
+
+        var configTab = await page.EvaluateAsync<HeaderOverflow>(Overflow);
+        await page.Locator("#lockfile-tab-btn").ClickAsync();
+        var lockfileTab = await page.EvaluateAsync<HeaderOverflow>(Overflow);
+
+        foreach (var state in new[] { configTab, lockfileTab })
+        {
+            // Toggle, two tabs, and the template select of the tab.
+            await Assert.That(state.VisibleCount).IsEqualTo(4);
+            await Assert.That(state.HeaderOverflows).IsFalse();
+            await Assert.That(state.ChildOutside).IsFalse();
+        }
+    }
+
     /// <summary>Forwarded to <see cref="PlaygroundUiBrowserSession"/> for assembly teardown tests.</summary>
     internal static Task DisposePlaywrightSessionAsync() => PlaygroundUiBrowserSession.DisposeAsync();
+
+    private sealed class HeaderOverflow
+    {
+        public bool HeaderOverflows { get; set; }
+        public bool ChildOutside { get; set; }
+        public int VisibleCount { get; set; }
+    }
 
     private sealed class FlowPanSnapshot
     {

@@ -1,6 +1,6 @@
 import { deflate, inflate } from 'https://cdn.jsdelivr.net/npm/pako@2.1.0/+esm';
 
-/** @typedef {{ yaml: string, config: string, filePath: string }} ShareState */
+/** @typedef {{ yaml: string, config: string, filePath: string, lockfile: string }} ShareState */
 
 export const SHARE_PAYLOAD_VERSION = 2;
 export const DEFAULT_SHARE_FILE_PATH = '.github/workflows/test.yml';
@@ -14,6 +14,7 @@ export const MAX_SHARE_URL_LENGTH = 8192;
 export function encodeShareState(state) {
   const yaml = state.yaml ?? '';
   const config = state.config ?? '';
+  const lockfile = state.lockfile ?? '';
   let filePath = (state.filePath ?? '').trim();
   if (!filePath) {
     filePath = DEFAULT_SHARE_FILE_PATH;
@@ -26,6 +27,9 @@ export function encodeShareState(state) {
   }
   if (filePath !== DEFAULT_SHARE_FILE_PATH) {
     payload.p = filePath;
+  }
+  if (lockfile.length > 0) {
+    payload.l = lockfile;
   }
 
   const jsonUtf8 = new TextEncoder().encode(JSON.stringify(payload));
@@ -43,6 +47,7 @@ export function encodeYamlOnlyShare(yaml, filePath) {
     yaml,
     config: '',
     filePath: filePath ?? DEFAULT_SHARE_FILE_PATH,
+    lockfile: '',
   });
 }
 
@@ -81,6 +86,7 @@ export function decodeShareHash(hashSegment) {
       yaml: text,
       config: '',
       filePath: DEFAULT_SHARE_FILE_PATH,
+      lockfile: '',
     },
   };
 }
@@ -89,12 +95,13 @@ export function decodeShareHash(hashSegment) {
  * @param {string} yaml
  * @param {string} config
  * @param {string} filePath
+ * @param {string} [lockfile]
  * @returns {string}
  */
-export function formatClipboardBundle(yaml, config, filePath) {
+export function formatClipboardBundle(yaml, config, filePath, lockfile) {
   const path = (filePath ?? '').trim() || DEFAULT_SHARE_FILE_PATH;
   const parts = [
-    '# seiton playground — paste workflow into the editor and config into the config panel',
+    '# seiton playground — paste workflow into the editor, and config and lockfile into their tabs of the config panel',
     `--- workflow: ${path} ---`,
     yaml ?? '',
   ];
@@ -106,6 +113,11 @@ export function formatClipboardBundle(yaml, config, filePath) {
   if (cfg.length > 0) {
     text += '--- config ---\n';
     text += cfg.endsWith('\n') ? cfg : `${cfg}\n`;
+  }
+  const lock = lockfile ?? '';
+  if (lock.length > 0) {
+    text += '--- lockfile ---\n';
+    text += lock.endsWith('\n') ? lock : `${lock}\n`;
   }
   return text;
 }
@@ -134,7 +146,8 @@ function tryParseV2Json(text) {
     }
     const config = typeof obj.c === 'string' ? obj.c : '';
     let filePath = typeof obj.p === 'string' && obj.p.trim() ? obj.p.trim() : DEFAULT_SHARE_FILE_PATH;
-    return { yaml: obj.y, config, filePath };
+    const lockfile = typeof obj.l === 'string' ? obj.l : '';
+    return { yaml: obj.y, config, filePath, lockfile };
   } catch {
     return null;
   }

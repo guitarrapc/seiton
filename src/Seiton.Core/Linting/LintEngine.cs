@@ -365,6 +365,7 @@ public sealed class LintEngine
             config?.Verbose ?? false,
             parseResult.ExpressionArtifacts);
         _effectiveConfig.ReadWorkflowLockfile = config?.ReadWorkflowLockfile ?? true;
+        _effectiveConfig.WorkflowLockfile = config?.WorkflowLockfile;
         _effectiveConfig.OnlineAudit = config?.OnlineAudit;
         var effectiveConfig = _effectiveConfig;
 

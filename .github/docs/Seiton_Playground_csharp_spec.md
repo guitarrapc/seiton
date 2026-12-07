@@ -89,6 +89,9 @@ public static partial class LintInterop
     [JSExport]
     public static byte[] SetConfig(string? configYaml);
 
+    [JSExport]
+    public static byte[] SetLockfile(string? lockfileYaml);
+
     [JSImport("globalThis.console.error")]
     private static partial void ConsoleError(string message);
 }
@@ -100,6 +103,7 @@ public static partial class LintInterop
 | `ApplyAllFixes` | `string` | Fixed YAML text. Returns original source on error (prevents editor corruption). |
 | `ApplyAllFixesWithNetworkAsync` | `Task<string>` | JSON string: `{"yaml":"...","resolved":N,"skipped":N,"failed":N}`. Async for network I/O. Falls back to offline-only fixes on error. |
 | `SetConfig` | `byte[]` (UTF-8 JSON) | Config diagnostic array. Empty array `[]` on success; previous valid config retained on error. |
+| `SetLockfile` | `byte[]` (UTF-8 JSON) | Lockfile diagnostic array. Empty array `[]` when the lockfile is usable or empty; one entry with the reason when it cannot be used. |
 | `GetProductVersion` | `string` | For version badge display. |
 
 **Critical invariant**: Every `[JSExport]` method body is wrapped in `try/catch(Exception)`. The Mono WASM runtime aborts (`exit 1`) on any unhandled exception crossing the interop boundary, and cannot be restarted without a full page reload.
@@ -152,6 +156,7 @@ public static class PlaygroundLintRunner
     public static byte[] RunToJsonUtf8(string yamlSource, string filePath);
     public static string ApplyAllFixes(string yamlSource, string filePath);
     public static byte[] SetConfig(string configYaml);
+    public static byte[] SetLockfile(string? lockfileYaml);
 }
 ```
 
@@ -201,8 +206,24 @@ Result: "rules:\n  runner-no-latest: warn\n  # comment"
 
 **Integration with RunToJsonUtf8 / ApplyAllFixes:**
 
-- Both methods use `_cachedConfig ?? DefaultConfig` when invoking `LintEngine.Check()`
-- The `DefaultConfig` is the same hardcoded config currently used (Fix enabled, Network default, Output default, SkipSuppressionSummary=true)
+- Every run uses one `LintConfig`, built by `BuildActiveConfig` from the validated user config (or none) and the lockfile (or none). `SetConfig` and `SetLockfile` each build it again, so setting one keeps the other.
+- It always has `Fix.Enabled = true` and `SkipSuppressionSummary = true` (Playground-intrinsic, whatever the user wrote), `Network` and `Output` defaults when there is no user config, and `ReadWorkflowLockfile = false`.
+
+### 2.1.2 Lockfile Content-Hash Caching
+
+`SetLockfile` parses the Lockfile tab text once with `ActionsLockfileParser.Parse`, the parser of the CLI, and sets the result as `LintConfig.WorkflowLockfile`. The engine then resolves the lockfile state from it and never reads one from disk (`Seiton_Linter_spec.md` §4.5.4).
+
+```csharp
+private static ulong _lockfileHash;                     // XxHash64 of the UTF-8 lockfile text
+private static ActionsLockfileParseResult? _lockfile;   // null = no lockfile
+private static byte[] _cachedLockfileDiag;              // last SetLockfile result (JSON)
+```
+
+1. If input is null/empty/whitespace-only: no lockfile, clear hash, return `[]`.
+2. Compute XxHash64 of the UTF-8 bytes. The text is not normalized, because the lockfile checks reject some white space (a tab, a lone CR) that normalization would hide.
+3. If hash matches `_lockfileHash`: return `_cachedLockfileDiag` immediately.
+4. Otherwise parse. A lockfile that cannot be used is still kept, so lint reports the reason as it does for the file on disk; `_cachedLockfileDiag` is `[{"message":".github/workflows/actions.lock cannot be used: <reason>"}]`. Otherwise `[]`.
+5. Rebuild the active config and drop the lint output cache. The network resolver caches stay, because they do not depend on the lockfile.
 
 ### 2.2 Parse Strategy: Full Parse Per Call
 

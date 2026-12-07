@@ -308,7 +308,9 @@ Action metadata is also not covered. An onboarded workflow that calls the action
 | Workflow that is not onboarded, or no lockfile | Reported. The help also names the command that locks the workflow | Offered |
 | Action metadata, other ref | Reported | Offered |
 | Workflow that is not directly in `.github/workflows/` | Reported | Offered |
-| GitHub Enterprise Server, stdin, Playground, or other input without repository context | Reported | Offered |
+| GitHub Enterprise Server, stdin, Playground without lockfile content, or other input without repository context | Reported | Offered |
+
+**Lockfile given as content.** Input without a repository, such as the Playground, can give the lockfile content in place of the file. Seiton then reads no lockfile from disk, and the states, reports, and remediation are those of the table above. The file path is repository-relative. A workflow is directly in `.github/workflows/` when its path is `.github/workflows/<name>` (case-sensitive, `\` read as `/`), and other workflow paths are as without repository context. Action metadata uses the content at any path. The content is checked as in "Accepted lockfiles", except for the conditions of a file on disk (its name, reading it, and links). GitHub Enterprise Server ignores the content, as it ignores the file.
 
 A remote reference that no lockfile entry can cover, such as one of the forms above or a ref that a pin cannot have (see "Accepted lockfiles"), gets no command that locks it. This is about values that the remote-reference check accepts. Other values get its error. In an onboarded workflow the help says that Seiton does not match the form with the lockfile. When the lockfile cannot be used, the help has the advice for the lockfile instead.
 
