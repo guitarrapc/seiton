@@ -10,7 +10,9 @@ public sealed class CheckoutUnsafePrRule() : RuleBase(RuleId.CheckoutUnsafePr)
 {
     private const string InputName = "allow-unsafe-pr-checkout";
 
-    private Utf8Slice _lastUsesSlice;
+    // The key is a copy of the ref's bytes, not its slice: a slice points into one source, and the engine reuses the
+    // rule for the next one.
+    private byte[] _lastUses = [];
     private string? _lastMessage;
 
     public override string Name => "Checkout Unsafe PR Rule";
@@ -64,18 +66,15 @@ public sealed class CheckoutUnsafePrRule() : RuleBase(RuleId.CheckoutUnsafePr)
 
     private string GetCachedMessage(Utf8Slice usesSlice)
     {
-        if (_lastMessage is not null
-            && usesSlice.Length == _lastUsesSlice.Length
-            && Config.Utf8Yaml is not null
-            && usesSlice.AsSpan(Config.Utf8Yaml).SequenceEqual(_lastUsesSlice.AsSpan(Config.Utf8Yaml)))
+        var uses = usesSlice.AsSpan(Config.Utf8Yaml!);
+        if (_lastMessage is not null && uses.SequenceEqual(_lastUses))
         {
-            _lastUsesSlice = usesSlice;
             return _lastMessage;
         }
 
         var actionRef = Decode(usesSlice);
         var msg = BuildMessage(actionRef);
-        _lastUsesSlice = usesSlice;
+        _lastUses = uses.ToArray();
         _lastMessage = msg;
         return msg;
     }
