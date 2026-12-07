@@ -95,8 +95,8 @@
     <div id="controls">
       <div class="controls-row controls-row--primary">
         <button id="permalink-btn" type="button" class="toolbar-icon-btn"
-          title="Share — copy link with workflow YAML and config in URL hash"
-          aria-label="Share — copy link with workflow YAML and config in URL hash">
+          title="Share — copy link with workflow YAML, config, and lockfile in URL hash"
+          aria-label="Share — copy link with workflow YAML, config, and lockfile in URL hash">
           <svg class="toolbar-icon-btn__svg" fill="currentColor" viewBox="0 0 24 24" width="24" height="24"
             xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
             <path fill="currentColor"
@@ -132,6 +132,7 @@
             <option value="fixPermissions">fix: permissions (write-all)</option>
             <option value="matrix">matrix + expressions</option>
             <option value="parallelSteps">parallel / background steps</option>
+            <option value="lockfile">workflow + actions.lock</option>
             <option value="actionComposite">action.yml (composite)</option>
           </select>
         </label>
@@ -150,22 +151,38 @@
         <div id="config-panel" class="config-panel">
           <div class="config-panel__header">
             <button id="config-toggle-btn" type="button" class="config-panel__toggle" aria-expanded="true"
-              aria-controls="config-editor-wrap"
-              title="Toggle lint configuration editor. Included in Share links when the URL is not too long.">
+              aria-controls="config-editor-wrap" aria-label="Toggle the config and lockfile editors"
+              title="Toggle the config and lockfile editors. Both are included in Share links when the URL is not too long.">
               <span class="config-panel__toggle-icon" aria-hidden="true">&#9654;</span>
-              Config
             </button>
+            <div class="config-panel__tabs" role="tablist" aria-label="Lint input">
+              <button id="config-tab-btn" type="button" class="config-panel__tab config-panel__tab--active" role="tab"
+                aria-selected="true" aria-controls="config-tabpanel" title=".github/seiton.yaml">Config</button>
+              <button id="lockfile-tab-btn" type="button" class="config-panel__tab" role="tab"
+                aria-selected="false" aria-controls="lockfile-tabpanel" title=".github/workflows/actions.lock">Lockfile</button>
+            </div>
             <select id="config-template-select" class="config-panel__template-select" title="Load a config template">
               <option value="">none</option>
               <option value="timeoutAndLatest">timeout + latest mapping</option>
               <option value="fullFix">full fix (network pinning)</option>
               <option value="exclusions">rule exclusions</option>
             </select>
+            <select id="lockfile-template-select" class="config-panel__template-select" title="Load a lockfile template" hidden>
+              <option value="">none</option>
+              <option value="onboarded">lock test.yml (default sample)</option>
+              <option value="notOnboarded">lock another workflow only</option>
+            </select>
           </div>
           <div id="config-editor-wrap" class="config-panel__body">
-            <div id="config-editor"></div>
+            <div id="config-tabpanel" role="tabpanel" aria-labelledby="config-tab-btn">
+              <div id="config-editor"></div>
+              <div id="config-diagnostics" class="config-diagnostics" hidden></div>
+            </div>
+            <div id="lockfile-tabpanel" role="tabpanel" aria-labelledby="lockfile-tab-btn" hidden>
+              <div id="lockfile-editor"></div>
+              <div id="lockfile-diagnostics" class="config-diagnostics" hidden></div>
+            </div>
             <div id="config-resize-handle" class="config-panel__resize-handle" title="Drag to resize"></div>
-            <div id="config-diagnostics" class="config-diagnostics" hidden></div>
           </div>
         </div>
       </div>
@@ -234,9 +251,9 @@
       <p>
         You can edit YAML in the editor, load built-in samples, open a document from a URL you enter (your
         browser
-        requests that URL directly), or use Share to store <strong>workflow YAML and lint config</strong> in the page
-        URL when it fits. If the URL would be too long, Share falls back to workflow YAML only or copies both to your
-        clipboard. Very large snippets may exceed browser URL length limits when sharing.
+        requests that URL directly), or use Share to store <strong>workflow YAML, lint config, and lockfile</strong> in
+        the page URL when it fits. If the URL would be too long, Share falls back to workflow YAML only or copies all of
+        them to your clipboard. Very large snippets may exceed browser URL length limits when sharing.
       </p>
       <p>There are practical limits to what the playground can do:</p>
       <ul>

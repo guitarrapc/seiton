@@ -305,4 +305,15 @@ public sealed partial class RuleInterfaceTests
 
         await AssertRuleCases(new PopularActionInputsRule(), "popular-action-inputs", cases);
     }
+
+    [Test]
+    [Arguments(".github/workflows/test.yml")]
+    [Arguments("action.yml")]
+    public async Task RuleRegression_PopularActionInputsRule_NextFileDoesNotReuseActionName(string path)
+    {
+        var (first, second) = MessagesOfTwoCheckoutFiles(new PopularActionInputsRule(), "popular-action-inputs", path, with: "bogus: 1");
+
+        await Assert.That(first).Contains("'actions/checkout@v4'");
+        await Assert.That(second).Contains("'actions/checkout@v5'");
+    }
 }

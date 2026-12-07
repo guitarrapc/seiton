@@ -8,19 +8,12 @@ namespace Seiton.Core.Linting.Rules;
 /// <summary>Validates input names for well-known popular actions against their declared schemas.</summary>
 public sealed class PopularActionInputsRule() : RuleBase(RuleId.PopularActionInputs)
 {
-    // Cache last-decoded action name to avoid repeated Decode for the same uses slice
-    private Utf8Slice _lastUsesSlice;
+    // Cache last-decoded action name to avoid repeated Decode for the same uses ref. The key is a copy of the ref's
+    // bytes, not its slice: a slice points into one source, and the engine reuses the rule for the next one.
+    private byte[] _lastUses = [];
     private string? _lastActionName;
 
     public override string Name => "Popular Action Inputs Rule";
-
-    public override void VisitWorkflowPre(WorkflowRef workflow)
-    {
-        base.VisitWorkflowPre(workflow);
-        // Clear per-source cache — slice offsets are invalid across different source bytes.
-        _lastUsesSlice = default;
-        _lastActionName = null;
-    }
 
     public override void VisitStep(StepRef step)
     {
@@ -134,17 +127,14 @@ public sealed class PopularActionInputsRule() : RuleBase(RuleId.PopularActionInp
 
     private string GetCachedActionName(Utf8Slice usesSlice)
     {
-        if (_lastActionName is not null
-            && usesSlice.Length == _lastUsesSlice.Length
-            && Config.Utf8Yaml is not null
-            && usesSlice.AsSpan(Config.Utf8Yaml).SequenceEqual(_lastUsesSlice.AsSpan(Config.Utf8Yaml)))
+        var uses = usesSlice.AsSpan(Config.Utf8Yaml!);
+        if (_lastActionName is not null && uses.SequenceEqual(_lastUses))
         {
-            _lastUsesSlice = usesSlice;
             return _lastActionName;
         }
 
         var name = Decode(usesSlice);
-        _lastUsesSlice = usesSlice;
+        _lastUses = uses.ToArray();
         _lastActionName = name;
         return name;
     }

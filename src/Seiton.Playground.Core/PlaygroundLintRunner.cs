@@ -4,6 +4,7 @@ using System.Text.Json;
 using Seiton.Core.Flow;
 using Seiton.Core.Linting;
 using Seiton.Core.Linting.Fixing;
+using Seiton.Core.Linting.Lockfile;
 using Seiton.Core.Linting.PinRemediation;
 using Seiton.Core.Parsing;
 using Seiton.Core.Parsing.Ast;
@@ -40,16 +41,6 @@ public static class PlaygroundLintRunner
         "checkout-persist-credentials",
     ];
 
-    /// <summary>Lint runs with fixes enabled so diagnostics can expose <see cref="PlaygroundDiagnosticDto.Fixable"/> metadata.</summary>
-    private static readonly LintConfig LintWithFixMetadata = new()
-    {
-        Fix = new FixConfig { Enabled = true },
-        Network = new NetworkConfig(),
-        Output = new OutputConfig(),
-        SkipSuppressionSummary = true,
-        ReadWorkflowLockfile = false,
-    };
-
     /// <summary>Reusable buffer for JSON serialization. Guarded by <see cref="EngineGate"/>.</summary>
     private static ArrayBufferWriter<byte> JsonBuffer = new(4096);
 
@@ -66,13 +57,10 @@ public static class PlaygroundLintRunner
 
     // ─── Config Content-Hash Caching ───
 
-    /// <summary>Default config used when no user config is set.</summary>
-    private static readonly LintConfig DefaultConfig = LintWithFixMetadata;
-
     /// <summary>XxHash64 of normalized config content. Zero when no user config is set.</summary>
     private static ulong _configHash;
 
-    /// <summary>Last successfully parsed user config. Null means use <see cref="DefaultConfig"/>.</summary>
+    /// <summary>Last successfully validated user config. Null means the default config.</summary>
     private static LintConfig? _cachedConfig;
 
     /// <summary>Shared empty JSON array literal <c>[]</c>.</summary>
@@ -80,6 +68,20 @@ public static class PlaygroundLintRunner
 
     /// <summary>Last SetConfig diagnostic result (cached for hash-hit zero-alloc return).</summary>
     private static byte[] _cachedConfigDiag = EmptyJsonArray;
+
+    // ─── Lockfile Content-Hash Caching ───
+
+    /// <summary>XxHash64 of the lockfile content. Zero when no lockfile is set.</summary>
+    private static ulong _lockfileHash;
+
+    /// <summary>The lockfile from <see cref="SetLockfile"/>. Null means no lockfile.</summary>
+    private static ActionsLockfileParseResult? _lockfile;
+
+    /// <summary>Last SetLockfile result (cached for hash-hit zero-alloc return).</summary>
+    private static byte[] _cachedLockfileDiag = EmptyJsonArray;
+
+    /// <summary>The config of each run: the user config (or the default) and the lockfile.</summary>
+    private static LintConfig _activeConfig = BuildActiveConfig(null, null);
 
     // ─── Content-hash lint caching ───
     /// <summary>Content hash of the last linted YAML (XxHash64). Guarded by <see cref="EngineGate"/>.</summary>
@@ -101,7 +103,27 @@ public static class PlaygroundLintRunner
     private static byte[] _utf8Yaml = [];
 
     /// <summary>Gets the active lint config (user config if set, otherwise default).</summary>
-    private static LintConfig ActiveConfig => _cachedConfig ?? DefaultConfig;
+    private static LintConfig ActiveConfig => _activeConfig;
+
+    /// <summary>
+    /// Builds the config of each run. The playground always needs Fix.Enabled=true (so rules build DiagnosticFix
+    /// objects for "Apply all fixes" and diagnostics expose <see cref="PlaygroundDiagnosticDto.Fixable"/>) and
+    /// SkipSuppressionSummary=true. These are forced regardless of what the user wrote. The lockfile is never read
+    /// from disk: it is only the one that <see cref="SetLockfile"/> gives.
+    /// </summary>
+    private static LintConfig BuildActiveConfig(LintConfig? userConfig, ActionsLockfileParseResult? lockfile) => new()
+    {
+        Utf8Yaml = userConfig?.Utf8Yaml,
+        FilePath = userConfig?.FilePath,
+        Rules = userConfig?.Rules,
+        Exclusions = userConfig?.Exclusions,
+        Fix = (userConfig?.Fix ?? new FixConfig()) with { Enabled = true },
+        Network = userConfig?.Network ?? new NetworkConfig(),
+        Output = userConfig?.Output ?? new OutputConfig(),
+        SkipSuppressionSummary = true,
+        ReadWorkflowLockfile = false,
+        WorkflowLockfile = lockfile,
+    };
 
     /// <summary>Clears shared caches between playground tests.</summary>
     internal static void ResetSharedStateForTests()
@@ -111,6 +133,10 @@ public static class PlaygroundLintRunner
             _cachedConfig = null;
             _configHash = 0;
             _cachedConfigDiag = EmptyJsonArray;
+            _lockfile = null;
+            _lockfileHash = 0;
+            _cachedLockfileDiag = EmptyJsonArray;
+            _activeConfig = BuildActiveConfig(null, null);
             _diagnosticsJsonBuf = EmptyJsonArray;
             _lintFlowJsonOutput = EmptyJsonArray;
             JsonBuffer = new ArrayBufferWriter<byte>(4096);
@@ -153,6 +179,7 @@ public static class PlaygroundLintRunner
                 _cachedConfig = null;
                 _configHash = 0;
                 _cachedConfigDiag = EmptyJsonArray;
+                _activeConfig = BuildActiveConfig(null, _lockfile);
                 InvalidateLintCache();
                 return EmptyJsonArray;
             }
@@ -185,23 +212,8 @@ public static class PlaygroundLintRunner
                 if (validation.IsValid)
                 {
                     // Success: update cache.
-                    // The playground always needs Fix.Enabled=true (so rules build DiagnosticFix objects
-                    // for "Apply all fixes") and SkipSuppressionSummary=true. Force these regardless of
-                    // what the user wrote, since these are playground-intrinsic behaviors.
-                    var parsed = validation.Config!;
-                    var playgroundConfig = new LintConfig
-                    {
-                        Utf8Yaml = parsed.Utf8Yaml,
-                        FilePath = parsed.FilePath,
-                        Rules = parsed.Rules,
-                        Exclusions = parsed.Exclusions,
-                        Fix = parsed.Fix with { Enabled = true },
-                        Network = parsed.Network,
-                        Output = parsed.Output,
-                        SkipSuppressionSummary = true,
-                        ReadWorkflowLockfile = false,
-                    };
-                    _cachedConfig = playgroundConfig;
+                    _cachedConfig = validation.Config!;
+                    _activeConfig = BuildActiveConfig(_cachedConfig, _lockfile);
                     _configHash = hash;
                     _cachedConfigDiag = EmptyJsonArray;
                     InvalidateLintCache();
@@ -227,6 +239,63 @@ public static class PlaygroundLintRunner
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Sets the workflow lockfile (<c>.github/workflows/actions.lock</c>) from its text. Uses content-hash caching
+    /// (XxHash64) to skip re-parse when the text has not changed.
+    /// </summary>
+    /// <param name="lockfileYaml">Lockfile text. Null, empty, or whitespace-only means no lockfile, which is the default.</param>
+    /// <returns>
+    /// UTF-8 JSON array. Empty <c>[]</c> when there is no lockfile or it can be used. Otherwise one entry whose
+    /// <c>message</c> gives the reason. A lockfile that cannot be used is still set, and lint reports it.
+    /// </returns>
+    public static byte[] SetLockfile(string? lockfileYaml)
+    {
+        lock (EngineGate)
+        {
+            if (string.IsNullOrWhiteSpace(lockfileYaml))
+            {
+                _lockfile = null;
+                _lockfileHash = 0;
+                _cachedLockfileDiag = EmptyJsonArray;
+            }
+            else
+            {
+                var utf8Lockfile = Encoding.UTF8.GetBytes(lockfileYaml);
+                var hash = XxHash64.Hash(utf8Lockfile);
+                if (hash == _lockfileHash && _lockfile is not null)
+                {
+                    return _cachedLockfileDiag;
+                }
+
+                var result = ActionsLockfileParser.Parse(utf8Lockfile);
+                _lockfile = result;
+                _lockfileHash = hash;
+                _cachedLockfileDiag = result.Lockfile is null ? SerializeLockfileError(result.Error!) : EmptyJsonArray;
+            }
+
+            _activeConfig = BuildActiveConfig(_cachedConfig, _lockfile);
+
+            // The resolvers do not depend on the lockfile, so their cache of network results stays.
+            InvalidateLintOutput();
+            return _cachedLockfileDiag;
+        }
+    }
+
+    private static byte[] SerializeLockfileError(string error)
+    {
+        var buffer = new ArrayBufferWriter<byte>(256);
+        using (var writer = new Utf8JsonWriter(buffer, CamelCaseWriterOptions))
+        {
+            writer.WriteStartArray();
+            writer.WriteStartObject();
+            writer.WriteString("message", $"{ActionsLockfile.RelativePath} cannot be used: {error}");
+            writer.WriteEndObject();
+            writer.WriteEndArray();
+        }
+
+        return buffer.WrittenSpan.ToArray();
     }
 
     /// <summary>
@@ -269,11 +338,17 @@ public static class PlaygroundLintRunner
     /// <summary>Invalidates content-hash lint cache so next RunToJsonUtf8 re-lints.</summary>
     private static void InvalidateLintCache()
     {
+        InvalidateLintOutput();
+        _defaultActionShaResolver = null;
+        _defaultImageDigestResolver = null;
+    }
+
+    /// <summary>Drops the content-hash lint output, so the next RunToJsonUtf8 re-lints.</summary>
+    private static void InvalidateLintOutput()
+    {
         _lastYamlHash = 0;
         _lastFilePath = null;
         _lastJsonOutput = null;
-        _defaultActionShaResolver = null;
-        _defaultImageDigestResolver = null;
     }
 
     /// <summary>

@@ -66,6 +66,7 @@ Exported functions callable from JavaScript:
 | `ApplyAllFixes` | `(yamlSource: string, filePath: string)` | `string` | Fixed YAML (original text on error) |
 | `ApplyAllFixesWithNetworkAsync` | `(yamlSource: string, filePath: string)` | `Promise<string>` | JSON: `{"yaml":"...","resolved":N,"skipped":N,"failed":N}` |
 | `SetConfig` | `(configYaml: string)` | UTF-8 JSON byte array | Config diagnostic array (empty = success) |
+| `SetLockfile` | `(lockfileYaml: string)` | UTF-8 JSON byte array | Lockfile diagnostic array (empty = usable or no lockfile) |
 | `GetFlowJson` | `(yamlSource: string, filePath: string)` | UTF-8 JSON byte array | flow-json document for the Flow tab (see §2.7) |
 | `GetProductVersion` | none | `string` | Build version string |
 
@@ -76,6 +77,16 @@ Exported functions callable from JavaScript:
 - On parse/validation errors: returns diagnostic array (same schema as `RunLint`); previous valid config is retained
 - Empty or whitespace-only input: resets to default config (no overrides)
 - Uses content-hash caching to skip re-parse when config content has not meaningfully changed (see §3.4)
+- Keeps the lockfile of `SetLockfile`, also when the config is invalid
+
+#### 2.3.2 SetLockfile Behavior
+
+- Takes the text of `.github/workflows/actions.lock` from the Lockfile tab. Every later lint, flow, and fix call uses it as the lockfile of the repository, with the file selector path as the repository-relative path (`Seiton_Linter_spec.md` §4.5.4). The Playground never reads a lockfile from anywhere else.
+- **WHY**: without it, the Playground reported `unpinned-uses` for a step that a lockfile covers, and a network fix pinned that step, although the CLI does neither.
+- Empty or whitespace-only input: no lockfile, the default. Lint is as without repository context, so it does not suggest `gh actions-lock`. **WHY**: a user who never opened the tab should not get advice about a file that the Playground cannot have.
+- A lockfile that cannot be used is still set, so lint reports the reason on each step as it does for the file on disk. The return value is one entry, `{"message":".github/workflows/actions.lock cannot be used: <reason>"}`, which the tab shows under its editor.
+- Keeps the config of `SetConfig`.
+- Uses content-hash caching without normalization (see §3.4.5).
 
 ### 2.4 Diagnostic JSON Schema
 
@@ -108,6 +119,7 @@ Non-functional requirement:
 - `RunLint`: on internal error, returns a single-element diagnostic array with `ruleId: "internal-error"`, message prefixed with `[internal error]`, position `(1,1)`, severity `Error`, `fixable: false`.
 - `ApplyAllFixes`: on error, logs to browser console and returns the original input text unchanged.
 - `SetConfig`: on internal error, returns single-element diagnostic array (same as `RunLint` error format); previous valid config is retained.
+- `SetLockfile`: on internal error, returns single-element diagnostic array (same as `RunLint` error format).
 - `GetFlowJson`: on internal error, returns an empty flow document with an `error` property (`{"version":1,"workflows":[],"error":"..."}`) so the flow-json shape never breaks the UI parser.
 - `GetProductVersion`: on error, returns `"unknown"`.
 
@@ -133,10 +145,10 @@ Non-functional requirement:
 | Paste bypass | Lint executes immediately on paste (no debounce) |
 | Re-entry guard | `lintInProgress` flag prevents concurrent lint invocations |
 | Pending retry | If content changes during lint execution, a debounced re-lint is scheduled after completion |
-| Staleness check | Lint is skipped when `(source, filePath, configVersion)` triple is identical to the last successful lint |
+| Staleness check | Lint is skipped when `(source, filePath, configVersion)` triple is identical to the last successful lint; `configVersion` covers the config and the lockfile |
 | Intermediate YAML | Every debounced editor state is linted, including incomplete mapping keys and values; the UI does not maintain syntax-specific defer rules |
 | Staleness non-update | Internal-error results do not update the staleness cache (allows retry on next keystroke) |
-| Staleness invalidation | File-type change, fix application, URL fetch, and config change clear the staleness cache |
+| Staleness invalidation | File-type change, fix application, URL fetch, and config or lockfile change clear the staleness cache |
 
 ### 3.2 Runtime Death Detection
 
@@ -154,7 +166,7 @@ Detection pattern: catch errors matching `"runtime already exited"` from WASM in
 - If returned YAML differs from input: update editor, invalidate staleness, re-lint
 - If unchanged: show informational toast (no fix was applicable or an error occurred)
 - Network-dependent fixes (pinning via GitHub API, image digest resolution via OCI registries) require `enable-network` in the config; when enabled, resolves SHAs and digests concurrently before applying fixes
-- Uses the currently active config (last successful `SetConfig` result)
+- Uses the currently active config (last successful `SetConfig` result) and the lockfile of the last `SetLockfile` call; a network fix does not pin a step that the lockfile covers
 - Real-time analysis omits the browser structural-hint pre-pass for incomplete-input safety; this explicit operation uses the full fix-capable parse path on the editor snapshot
 
 ### 3.4 Config Content-Hash Caching
@@ -190,9 +202,15 @@ This ensures cosmetic edits (adding/removing blank lines, trailing spaces) do no
 
 #### 3.4.4 Interaction with Lint Staleness
 
-- JS side tracks a `configVersion` counter (incremented on each successful `SetConfig`)
-- When config changes: JS invalidates `lastLintedSource` / `lastLintedFilePath` staleness cache and triggers re-lint
+- JS side tracks a `configVersion` counter (incremented on each successful `SetConfig` and on each `SetLockfile`, whose result changes lint whether the lockfile is usable or not)
+- When config or lockfile changes: the new `configVersion` makes the staleness triple differ, and JS triggers re-lint
 - The staleness triple becomes `(source, filePath, configVersion)` — any component change triggers re-lint
+
+#### 3.4.5 Lockfile Content-Hash Caching
+
+- `SetLockfile` hashes the UTF-8 text with XxHash64 and parses only when the hash changes. The text is not normalized: the lockfile checks reject some white space, such as a tab or a lone CR, that normalization would hide.
+- One slot, as for the config. Empty or whitespace-only input clears it.
+- A change drops the lint output cache. The network resolver caches stay, because they do not depend on the lockfile.
 
 ---
 
@@ -203,18 +221,18 @@ This ensures cosmetic edits (adding/removing blank lines, trailing spaces) do no
 | Feature | Description |
 |---|---|
 | YAML editor | CodeMirror 5 with yaml mode, auto-grow (`viewportMargin: Infinity`), line numbers, active line highlight |
-| Config editor | CodeMirror 5 with yaml mode, collapsible panel below YAML editor; edits debounced 500ms before `SetConfig` call |
+| Config and lockfile editors | Collapsible panel below YAML editor with Config and Lockfile tabs (`role="tablist"`), each a CodeMirror 5 editor with yaml mode and its own template select; edits debounced 500ms before `SetConfig` / `SetLockfile` call; the reason a tab's content cannot be used shows under its editor, and the tab gets a red dot so it is visible from the other tab and while collapsed. Lockfile templates lock the default sample's actions for `test.yml` (real commits and IDs), or lock another workflow only. |
 | Real-time lint | Debounce 500ms, immediate on paste, staleness check |
 | Results table | Position chip + severity chip (Error/Warning/Info color-coded) + message + ruleId chip + fixable chip per diagnostic; left-border tint by severity (`data-severity` attribute). Long messages that overflow 3 lines when rendered show a link-style **Show more** / **Show less** control (toggle does not trigger row jump; omitted when line-clamp would not hide text) |
 | Gutter markers | Error = red (`--danger`), Warning = yellow (`--warning`), Info = blue (`--info`), CSS class-based |
 | Row click jump | Clicking a diagnostic row moves editor cursor to that position |
 | Loading indicator | "Loading WebAssembly binary..." shown until WASM runtime is ready |
 | File type selector | `workflow` (`.github/workflows/test.yml`) / `action.yml` |
-| Sample selector | Built-in YAML snippets: default, simple, minimal, fixPermissions, matrix, actionComposite. `actionComposite` auto-switches file type to `action.yml`; others switch to workflow. |
-| Permalink (share) | v2: JSON `{v:2,y,c?,p?}` → pako zlib deflate → base64url hash; restores YAML + config + file path on load. v1 legacy: raw YAML deflate + standard base64 (config empty). P2: if URL/hash too long, retry YAML-only; else clipboard bundle. See §4.9. |
+| Sample selector | Built-in YAML snippets: default, simple, minimal, fixPermissions, matrix, parallelSteps, lockfile, actionComposite. `actionComposite` auto-switches file type to `action.yml`; others switch to workflow. Each sample is a workflow and its lockfile: `lockfile` also loads its `.github/workflows/actions.lock` (the `onboarded` template, which locks every step; a step that a lockfile does not cover has no fix, because only `gh actions-lock` can add its entry, so a sample with one would show a warning that the Playground cannot fix) into the Lockfile tab, applies it without the edit debounce, and shows that tab; every other sample clears the Lockfile tab, so it lints as on a fresh load. Samples use action versions that `outdated-action-runner` does not report, so their diagnostics show the intended problems only. |
+| Permalink (share) | v2: JSON `{v:2,y,c?,p?,l?}` → pako zlib deflate → base64url hash; restores YAML + config + lockfile + file path on load. v1 legacy: raw YAML deflate + standard base64 (config empty). P2: if URL/hash too long, retry YAML-only; else clipboard bundle. See §4.9. |
 | URL fetch | Fetch remote YAML by URL with validation and GitHub blob→raw conversion |
 | Toast notifications | Dismiss button + Escape key (capture phase), auto-dismiss with configurable duration |
-| Apply all fixes | Offline autofix with priority ordering (network fixes skipped) |
+| Apply all fixes | Autofix with priority ordering; network fixes only with `enable-network` in the config, and never for a step that the lockfile covers (§3.3) |
 | Version badge | Shown after WASM startup, links to GitHub Release page |
 | Color theme | System / Light / Dark cycle with localStorage persistence |
 | Runtime crash detection | Stops calls, shows reload prompt |
@@ -300,7 +318,9 @@ Selecting a Flow node always highlights its source range in the editor. Wide lay
     <div #toast-stack aria-live="polite">
     <main>
       <section #linter>
-        editor pane (#editor-wrap > #editor + #apply-fixes-btn + #config-panel)
+        editor pane (#editor-wrap > #editor + #apply-fixes-btn
+                     + #config-panel (toggle + Config/Lockfile tabs + template selects
+                                      + #config-tabpanel (#config-editor) / #lockfile-tabpanel (#lockfile-editor)))
         results pane (.results-column > #loading + #results-tab-bar (Result/Flow/Mermaid tabs)
                       + #result-panel (#lint-result + #success-msg)
                       + #flow-panel (#flow-empty + #flow-graph + #flow-detail)
@@ -323,6 +343,8 @@ Selecting a Flow node always highlights its source range in the editor. Wide lay
 | ≤ 880px | Reduced padding, narrower layout |
 | Desktop | Two-column grid: editor (left, YAML editor + collapsible config panel stacked vertically) + results (right, sticky with independent scroll, max 100dvh) |
 
+The config panel header wraps at every width, so the toggle, the Config and Lockfile tabs, and the template select never overflow a narrow screen. The tabs are inside the panel so that they do not move the results on any layout.
+
 ### 4.8 External Dependencies (CDN)
 
 | Library | Version | Purpose | Integrity |
@@ -339,13 +361,13 @@ CSS resources use non-blocking loading pattern (`media="print"` + `onload` swap 
 | Item | Value |
 |---|---|
 | Codec module | `share-payload.js` (browser); `PlaygroundSharePayload` in `Seiton.Playground.Core` (tests/benchmarks; must stay in sync) |
-| v2 JSON keys | `v` (2), `y` (workflow YAML), optional `c` (config), optional `p` (file path) |
+| v2 JSON keys | `v` (2), `y` (workflow YAML), optional `c` (config), optional `p` (file path), optional `l` (lockfile; added without a version change, because decoders ignore unknown keys) |
 | Compression | pako / zlib deflate |
 | v2 encoding | base64url (no `+` `/` padding) |
 | v1 legacy decode | standard base64 + raw YAML bytes (no JSON wrapper) |
 | Limits | hash ≤ 16384 chars; full URL ≤ 8192 chars |
-| P2 fallback order | full v2 → YAML-only v2 → clipboard text bundle (no URL update) |
-| Restore on load | YAML → editor; config → config panel + `SetConfig` after WASM ready; path → file selector when option exists |
+| P2 fallback order | full v2 → YAML-only v2 (no config, no lockfile) → clipboard text bundle with `--- config ---` and `--- lockfile ---` sections (no URL update) |
+| Restore on load | YAML → editor; config → config panel + `SetConfig` after WASM ready; lockfile → Lockfile tab + `SetLockfile` after WASM ready (of the editor content, which also covers a sample picked before then), with the Lockfile tab shown when there is no config; path → file selector when option exists |
 | Decode failure | Toast + default sample YAML |
 
 ---

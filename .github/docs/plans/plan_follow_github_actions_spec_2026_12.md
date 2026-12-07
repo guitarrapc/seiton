@@ -82,6 +82,7 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 **Change.**
 
 1. Read the lockfile once per repository root at the boundary that already does file access, and pass it to rules as immutable data. Rules do no file access for it. Playground and stdin input have no lockfile and keep today's behavior.
+   - Changed on 2026-12-07: the Playground has a Lockfile tab beside Config. Its content is parsed once at the Playground boundary and given to the engine as `LintConfig.WorkflowLockfile`, so the states are those of a lockfile on disk (`Seiton_Linter_spec.md` §4.5.4). An empty tab keeps the behavior without a lockfile. Stdin still has no lockfile.
 2. `unpinned-uses` does not report a step when the workflow is onboarded, the workflow lists the key, and `dependencies` has that key with a full commit. In verbose mode it emits the same kind of info diagnostic as `ignore-actions`.
 3. In an onboarded workflow, a step that is not covered is still reported, but without pin metadata, so `--fix` does not rewrite it. The help text names `gh actions-lock`.
 4. Reusable workflow calls, `action.yml`, and container images keep today's behavior.

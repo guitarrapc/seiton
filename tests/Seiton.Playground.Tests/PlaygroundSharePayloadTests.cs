@@ -121,4 +121,69 @@ public sealed class PlaygroundSharePayloadTests
         await Assert.That(PlaygroundSharePayload.TryDecode(hash, out var decoded, out _)).IsTrue();
         await Assert.That(decoded!.FilePath).IsEqualTo(PlaygroundSharePayload.DefaultFilePath);
     }
+
+    [Test]
+    public async Task EncodeDecode_V2WithLockfile_RestoresLockfile()
+    {
+        var hash = PlaygroundSharePayload.Encode(new PlaygroundSharePayload.State(SampleYaml, SampleConfig, SamplePath, SampleLockfile));
+
+        await Assert.That(PlaygroundSharePayload.TryDecode(hash, out var decoded, out _)).IsTrue();
+        await Assert.That(decoded!.Lockfile).IsEqualTo(SampleLockfile);
+        await Assert.That(decoded.Config).IsEqualTo(SampleConfig);
+        await Assert.That(PayloadJson(hash)).Contains("\"l\":");
+    }
+
+    [Test]
+    public async Task Encode_EmptyLockfile_OmitsLockfileKey()
+    {
+        var hash = PlaygroundSharePayload.Encode(new PlaygroundSharePayload.State(SampleYaml, SampleConfig, SamplePath, ""));
+
+        await Assert.That(PayloadJson(hash)).DoesNotContain("\"l\":");
+        await Assert.That(PlaygroundSharePayload.TryDecode(hash, out var decoded, out _)).IsTrue();
+        await Assert.That(decoded!.Lockfile).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task TryDecode_PayloadWithoutLockfile_RestoresEmptyLockfile()
+    {
+        var v2 = PlaygroundSharePayload.Encode(new PlaygroundSharePayload.State(SampleYaml, SampleConfig, SamplePath));
+        var v1 = PlaygroundSharePayload.EncodeLegacyYamlOnly(SampleYaml);
+
+        await Assert.That(PlaygroundSharePayload.TryDecode(v2, out var fromV2, out _)).IsTrue();
+        await Assert.That(PlaygroundSharePayload.TryDecode(v1, out var fromV1, out _)).IsTrue();
+        await Assert.That(fromV2!.Lockfile).IsEqualTo("");
+        await Assert.That(fromV1!.Lockfile).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task Encode_YamlOnlyVariant_OmitsLockfileFromPayload()
+    {
+        var yamlOnly = PlaygroundSharePayload.EncodeYamlOnly(SampleYaml, SamplePath);
+
+        await Assert.That(PlaygroundSharePayload.TryDecode(yamlOnly, out var decoded, out _)).IsTrue();
+        await Assert.That(decoded!.Lockfile).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task FormatClipboardBundle_WithLockfile_ContainsLockfileSection()
+    {
+        var withLockfile = PlaygroundSharePayload.FormatClipboardBundle(SampleYaml, SampleConfig, SamplePath, SampleLockfile);
+        var withoutLockfile = PlaygroundSharePayload.FormatClipboardBundle(SampleYaml, SampleConfig, SamplePath);
+
+        await Assert.That(withLockfile).Contains("--- lockfile ---\n" + SampleLockfile);
+        await Assert.That(withLockfile.IndexOf("--- config ---", StringComparison.Ordinal)).IsLessThan(withLockfile.IndexOf("--- lockfile ---", StringComparison.Ordinal));
+        await Assert.That(withoutLockfile).DoesNotContain("--- lockfile ---");
+    }
+
+    private const string SampleLockfile = "version: 'v0.0.3'\nworkflows:\n  '.github/workflows/ci.yml': []\n";
+
+    private static string PayloadJson(string hash)
+    {
+        var base64 = hash.Replace('-', '+').Replace('_', '/');
+        base64 = base64.PadRight(base64.Length + ((4 - (base64.Length % 4)) % 4), '=');
+        using var input = new MemoryStream(Convert.FromBase64String(base64));
+        using var inflate = new System.IO.Compression.ZLibStream(input, System.IO.Compression.CompressionMode.Decompress);
+        using var reader = new StreamReader(inflate);
+        return reader.ReadToEnd();
+    }
 }

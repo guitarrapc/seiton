@@ -301,5 +301,16 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(diagnostics[0].Message).Contains("should not set with.allow-unsafe-pr-checkout to true or to an expression");
     }
 
+    [Test]
+    [Arguments(".github/workflows/test.yml")]
+    [Arguments("action.yml")]
+    public async Task RuleRegression_CheckoutUnsafePrRule_NextFileDoesNotReuseMessage(string path)
+    {
+        var (first, second) = MessagesOfTwoCheckoutFiles(new CheckoutUnsafePrRule(), "checkout-unsafe-pr", path, with: "allow-unsafe-pr-checkout: true");
+
+        await Assert.That(first).Contains("'actions/checkout@v4'");
+        await Assert.That(second).Contains("'actions/checkout@v5'");
+    }
+
     private readonly record struct FixCase(string Name, string Path, string Yaml, string ExpectedReplacement);
 }

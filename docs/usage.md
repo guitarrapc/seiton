@@ -816,13 +816,26 @@ The [seiton playground](https://guitarrapc.github.io/seiton/) runs linting in yo
 
 Good for a first try without installing the CLI: paste YAML, review diagnostics, then open the **Flow** tab to explore the job DAG and intra-job step flow (background steps, `parallel` boundaries, matrix variants). That view uses the same [`flow-json`](#flow-json-flow-json) contract as `seiton check --format flow-json`. To paste a Mermaid diagram into a PR or doc, use [`flow-mermaid`](#flow-mermaid-flow-mermaid) from the CLI.
 
+### Config and Lockfile tabs
+
+The panel below the editor has two tabs:
+
+- **Config:** the content of `.github/seiton.yaml`.
+- **Lockfile:** the content of `.github/workflows/actions.lock`. Lint uses it the same way as the CLI does: a step that the lockfile covers is not reported as [`unpinned-uses`](rules.md#unpinned-uses), and **Apply all fixes** does not pin it.
+  - The **workflow + actions.lock** sample loads a workflow and its lockfile together. The lockfile covers every step, so no step is reported. To see a step that it does not cover, delete that step's line under the workflow in the Lockfile tab. Every other sample clears the Lockfile tab.
+  - The template select has a lockfile for the default sample, and one that locks another workflow only.
+  - When the lockfile cannot be used, the tab shows why and gets a red dot.
+  - An empty tab means no lockfile.
+
+The playground cannot run `gh actions-lock`. Paste a lockfile that it generated.
+
 ### Sharing a link (Share button)
 
-Share copies a URL whose hash contains a compressed **v2 payload**: workflow YAML, lint config (when non-empty), and the selected virtual file path. Opening the link restores all three in the playground.
+Share copies a URL whose hash contains a compressed **v2 payload**: workflow YAML, lint config and lockfile (each when non-empty), and the selected virtual file path. Opening the link restores all of them in the playground.
 
-**Older links** that only encoded workflow YAML (v1) still open correctly; config stays empty for those URLs.
+**Older links** that only encoded workflow YAML (v1) still open correctly; config and lockfile stay empty for those URLs.
 
-**URL length limits:** If the full URL would exceed browser limits (~8 KB total, ~16 KB hash), Share tries again with **workflow YAML only** and shows a toast. If it is still too long, Share copies a **text bundle** (workflow + config + path) to the clipboard instead of updating the URL.
+**URL length limits:** If the full URL would exceed browser limits (~8 KB total, ~16 KB hash), Share tries again with **workflow YAML only** and shows a toast. If it is still too long, Share copies a **text bundle** (workflow + config + lockfile + path) to the clipboard instead of updating the URL.
 
 ---
 

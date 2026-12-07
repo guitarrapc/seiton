@@ -131,21 +131,21 @@ private readonly (byte[], ExprType)[] _overrides = new (byte[], ExprType)[3];
 
 When the same diagnostic message is emitted many times with the same dynamic content (e.g. the same action ref repeated across 120 steps), cache the last-generated message string and skip `Decode()` + string interpolation on cache hit.
 
+Key the cache by a copy of the bytes, not by the slice. The engine reuses a rule for the next document, and a slice is an offset into one source: a ref of the same length at the same offset in the next document compares equal to itself, so a slice key reports the previous document's message. A byte key is correct for any document, and it also reuses the message when the next document repeats the ref (a benchmark that lints one document repeatedly allocates nothing for it).
+
 ```csharp
 // Cache pattern: compare source bytes, reuse string
-private Utf8Slice _lastSlice;
+private byte[] _lastBytes = [];
 private string? _lastMessage;
 
 private string GetMessage(Utf8Slice usesSlice, byte[] source)
 {
-    if (_lastMessage is not null
-        && usesSlice.Length == _lastSlice.Length
-        && source.AsSpan(_lastSlice.Offset, _lastSlice.Length)
-            .SequenceEqual(source.AsSpan(usesSlice.Offset, usesSlice.Length)))
+    var bytes = usesSlice.AsSpan(source);
+    if (_lastMessage is not null && bytes.SequenceEqual(_lastBytes))
     {
         return _lastMessage;
     }
-    _lastSlice = usesSlice;
+    _lastBytes = bytes.ToArray();
     _lastMessage = BuildMessage(usesSlice, source);
     return _lastMessage;
 }

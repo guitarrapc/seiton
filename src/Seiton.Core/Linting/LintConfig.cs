@@ -29,6 +29,12 @@ public sealed class LintConfig
     public bool ReadWorkflowLockfile { get; set; } = true;
 
     /// <summary>
+    /// The workflow lockfile as content, for input without a repository (Playground). When set, the lockfile is not
+    /// read from disk, and <see cref="FilePath"/> is a repository-relative path such as <c>.github/workflows/ci.yml</c>.
+    /// </summary>
+    internal ActionsLockfileParseResult? WorkflowLockfile { get; set; }
+
+    /// <summary>
     /// Data that online rules read during the lint. Without it, online rules only collect their targets.
     /// Fill it with <see cref="OnlineAudit.OnlineAuditEngine.ResolveAsync"/> before the lint.
     /// </summary>
@@ -261,19 +267,23 @@ public sealed class LintConfig
             _workflowLockResolved = true;
 
             // GitHub Enterprise Server does not support lockfiles.
-            if (ReadWorkflowLockfile
-                && FilePath is not null
-                && Path.IsPathFullyQualified(FilePath)
-                && string.IsNullOrEmpty(Network.GitHub.GhesApiUrl))
+            if (FilePath is not null && string.IsNullOrEmpty(Network.GitHub.GhesApiUrl))
             {
-                _lockfileStore ??= new ActionsLockfileStore(RepositoryRoots);
-                if (isWorkflow)
+                if (WorkflowLockfile is { } lockfile)
                 {
-                    _workflowLock = WorkflowLock.ResolveWorkflow(FilePath, _lockfileStore);
+                    _workflowLock = WorkflowLock.ResolveGiven(FilePath, isWorkflow, lockfile);
                 }
-                else if (GetRepositoryRoot() is { } repositoryRoot)
+                else if (ReadWorkflowLockfile && Path.IsPathFullyQualified(FilePath))
                 {
-                    _workflowLock = WorkflowLock.ResolveActionMetadata(repositoryRoot, _lockfileStore);
+                    _lockfileStore ??= new ActionsLockfileStore(RepositoryRoots);
+                    if (isWorkflow)
+                    {
+                        _workflowLock = WorkflowLock.ResolveWorkflow(FilePath, _lockfileStore);
+                    }
+                    else if (GetRepositoryRoot() is { } repositoryRoot)
+                    {
+                        _workflowLock = WorkflowLock.ResolveActionMetadata(repositoryRoot, _lockfileStore);
+                    }
                 }
             }
         }

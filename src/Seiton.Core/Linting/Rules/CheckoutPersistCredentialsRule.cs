@@ -11,8 +11,9 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
     private const string PersistCredentialsKey = "persist-credentials";
     private const string FixHint = "review later authenticated git commands; for example, git push may require explicit auth setup such as `git remote set-url origin <url>` or `gh auth setup-git`";
 
-    // Cache last-produced message to avoid repeated string allocation for the same action ref
-    private Utf8Slice _lastUsesSlice;
+    // Cache last-produced message to avoid repeated string allocation for the same action ref. The key is a copy of
+    // the ref's bytes, not its slice: a slice points into one source, and the engine reuses the rule for the next one.
+    private byte[] _lastUses = [];
     private string? _lastMessage;
 
     public override string Name => "Checkout Persist Credentials Rule";
@@ -68,18 +69,15 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
 
     private string GetCachedMessage(Utf8Slice usesSlice)
     {
-        if (_lastMessage is not null
-            && usesSlice.Length == _lastUsesSlice.Length
-            && Config.Utf8Yaml is not null
-            && usesSlice.AsSpan(Config.Utf8Yaml).SequenceEqual(_lastUsesSlice.AsSpan(Config.Utf8Yaml)))
+        var uses = usesSlice.AsSpan(Config.Utf8Yaml!);
+        if (_lastMessage is not null && uses.SequenceEqual(_lastUses))
         {
-            _lastUsesSlice = usesSlice;
             return _lastMessage;
         }
 
         var actionRef = Decode(usesSlice);
         var msg = BuildMessage(actionRef);
-        _lastUsesSlice = usesSlice;
+        _lastUses = uses.ToArray();
         _lastMessage = msg;
         return msg;
     }

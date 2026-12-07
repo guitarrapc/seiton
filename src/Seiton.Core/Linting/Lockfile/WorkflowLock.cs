@@ -205,7 +205,36 @@ internal readonly struct WorkflowLock
             return new WorkflowLock(WorkflowLockStatus.NoLockfile);
         }
 
-        var workflowPath = ActionsLockfileStore.GetWorkflowPath(repositoryRoot, typedPath, workflowFileNames);
+        return ForWorkflow(ActionsLockfileStore.GetWorkflowPath(repositoryRoot, typedPath, workflowFileNames), result);
+    }
+
+    /// <summary>Resolves the lock of action metadata in <paramref name="repositoryRoot"/>.</summary>
+    internal static WorkflowLock ResolveActionMetadata(string repositoryRoot, ActionsLockfileStore store)
+    {
+        var result = store.Load(repositoryRoot);
+        return result == default ? default : ForActionMetadata(result);
+    }
+
+    /// <summary>
+    /// Resolves the lock of a file from a lockfile that is given as content. <paramref name="filePath"/> is
+    /// repository-relative. Only a path spelled as a file directly in <c>.github/workflows/</c> is a workflow.
+    /// </summary>
+    internal static WorkflowLock ResolveGiven(string filePath, bool isWorkflow, in ActionsLockfileParseResult lockfile)
+    {
+        if (!isWorkflow)
+        {
+            return ForActionMetadata(lockfile);
+        }
+
+        const string Directory = ActionsLockfile.WorkflowDirectory;
+        var workflowPath = filePath.Replace('\\', '/');
+        return workflowPath.StartsWith(Directory, StringComparison.Ordinal) && workflowPath.IndexOf('/', Directory.Length) < 0
+            ? ForWorkflow(workflowPath, lockfile)
+            : default;
+    }
+
+    private static WorkflowLock ForWorkflow(string workflowPath, in ActionsLockfileParseResult result)
+    {
         if (result.Lockfile is null)
         {
             return new WorkflowLock(workflowPath, result);
@@ -216,15 +245,8 @@ internal readonly struct WorkflowLock
             : new WorkflowLock(WorkflowLockStatus.NotOnboarded, workflowPath);
     }
 
-    /// <summary>Resolves the lock of action metadata in <paramref name="repositoryRoot"/>.</summary>
-    internal static WorkflowLock ResolveActionMetadata(string repositoryRoot, ActionsLockfileStore store)
+    private static WorkflowLock ForActionMetadata(in ActionsLockfileParseResult result)
     {
-        var result = store.Load(repositoryRoot);
-        if (result == default)
-        {
-            return default;
-        }
-
         return result.Lockfile is null
             ? new WorkflowLock(workflowPath: null, result)
             : new WorkflowLock(WorkflowLockStatus.ActionMetadata, pins: result.Lockfile.AllPins);

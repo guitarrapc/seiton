@@ -25,7 +25,8 @@ public static class PlaygroundSharePayload
     /// <param name="Yaml">Workflow YAML document.</param>
     /// <param name="Config">Optional playground config YAML.</param>
     /// <param name="FilePath">Selected virtual file path.</param>
-    public sealed record State(string Yaml, string Config, string FilePath);
+    /// <param name="Lockfile">Optional workflow lockfile (<c>.github/workflows/actions.lock</c>) text.</param>
+    public sealed record State(string Yaml, string Config, string FilePath, string Lockfile = "");
 
     /// <summary>Encodes v2 share payload (JSON + zlib + base64url).</summary>
     public static string Encode(State state)
@@ -33,6 +34,7 @@ public static class PlaygroundSharePayload
         ArgumentNullException.ThrowIfNull(state);
         var yaml = state.Yaml ?? "";
         var config = state.Config ?? "";
+        var lockfile = state.Lockfile ?? "";
         var path = string.IsNullOrWhiteSpace(state.FilePath) ? DefaultFilePath : state.FilePath.Trim();
 
         using var stream = new MemoryStream();
@@ -51,13 +53,18 @@ public static class PlaygroundSharePayload
                 writer.WriteString("p", path);
             }
 
+            if (lockfile.Length > 0)
+            {
+                writer.WriteString("l", lockfile);
+            }
+
             writer.WriteEndObject();
         }
 
         return CompressToHashSegment(stream.ToArray());
     }
 
-    /// <summary>Encodes YAML-only v2 share payload (config omitted).</summary>
+    /// <summary>Encodes YAML-only v2 share payload (config and lockfile omitted).</summary>
     public static string EncodeYamlOnly(string yaml, string? filePath = null)
     {
         var path = string.IsNullOrWhiteSpace(filePath) ? DefaultFilePath : filePath.Trim();
@@ -125,12 +132,12 @@ public static class PlaygroundSharePayload
     public static bool IsUrlWithinLimits(string url)
         => url.Length <= MaxUrlLength;
 
-    /// <summary>Builds clipboard fallback text containing workflow/config payloads.</summary>
-    public static string FormatClipboardBundle(string yaml, string config, string filePath)
+    /// <summary>Builds clipboard fallback text containing workflow/config/lockfile payloads.</summary>
+    public static string FormatClipboardBundle(string yaml, string config, string filePath, string lockfile = "")
     {
         var path = string.IsNullOrWhiteSpace(filePath) ? DefaultFilePath : filePath.Trim();
         var sb = new StringBuilder();
-        sb.Append("# seiton playground — paste workflow into the editor and config into the config panel\n");
+        sb.Append("# seiton playground — paste workflow into the editor, and config and lockfile into their tabs of the config panel\n");
         sb.Append("--- workflow: ").Append(path).Append(" ---\n");
         var y = yaml ?? "";
         sb.Append(y);
@@ -144,6 +151,16 @@ public static class PlaygroundSharePayload
             sb.Append("--- config ---\n");
             sb.Append(config);
             if (!config.EndsWith('\n'))
+            {
+                sb.Append('\n');
+            }
+        }
+
+        if (!string.IsNullOrEmpty(lockfile))
+        {
+            sb.Append("--- lockfile ---\n");
+            sb.Append(lockfile);
+            if (!lockfile.EndsWith('\n'))
             {
                 sb.Append('\n');
             }
@@ -186,7 +203,10 @@ public static class PlaygroundSharePayload
                 path = DefaultFilePath;
             }
 
-            state = new State(yaml, config, path);
+            var lockfile = root.TryGetProperty("l", out var lEl) && lEl.ValueKind == JsonValueKind.String
+                ? lEl.GetString() ?? ""
+                : "";
+            state = new State(yaml, config, path, lockfile);
             return true;
         }
         catch (JsonException)

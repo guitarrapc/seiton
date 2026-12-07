@@ -246,6 +246,25 @@ public static partial class LintInterop
     }
 
     /// <summary>
+    /// Sets the workflow lockfile (<c>.github/workflows/actions.lock</c>) from its text.
+    /// Parsed lockfile is cached with XxHash64 content hashing to avoid re-parse of the same text.
+    /// </summary>
+    /// <param name="lockfileYaml">Lockfile text. Null/empty means no lockfile.</param>
+    /// <returns>UTF-8 JSON byte array: empty array <c>[]</c> when usable or unset, one entry with the reason otherwise.</returns>
+    [JSExport]
+    public static byte[] SetLockfile(string? lockfileYaml)
+    {
+        try
+        {
+            return PlaygroundLintRunner.SetLockfile(lockfileYaml);
+        }
+        catch (Exception ex)
+        {
+            return SerializeInternalError(ex);
+        }
+    }
+
+    /// <summary>
     /// Reports an automatic-fix failure to the browser console without allowing the
     /// exception to cross the WASM interop boundary.
     /// </summary>

@@ -285,11 +285,51 @@ public sealed class PlaygroundHtmlContractTests
     }
 
     [Test]
+    public async Task IndexTemplate_ConfigPanel_HasConfigAndLockfileTabs()
+    {
+        var html = await ReadSourceIndexHtmlAsync();
+        await Assert.That(html).Contains("class=\"config-panel__tabs\" role=\"tablist\"", StringComparison.Ordinal);
+        await Assert.That(Regex.IsMatch(html, @"id=""config-tab-btn""[^>]*role=""tab""[^>]*aria-selected=""true""[^>]*aria-controls=""config-tabpanel""")).IsTrue();
+        await Assert.That(Regex.IsMatch(html, @"id=""lockfile-tab-btn""[^>]*role=""tab""[^>]*aria-selected=""false""[^>]*aria-controls=""lockfile-tabpanel""")).IsTrue();
+        await Assert.That(Regex.IsMatch(html, @"id=""config-tabpanel""[^>]*role=""tabpanel""[^>]*aria-labelledby=""config-tab-btn""")).IsTrue();
+        await Assert.That(Regex.IsMatch(html, @"id=""lockfile-tabpanel""[^>]*role=""tabpanel""[^>]*aria-labelledby=""lockfile-tab-btn""[^>]*hidden")).IsTrue();
+        await Assert.That(html).Contains("id=\"lockfile-editor\"", StringComparison.Ordinal);
+        await Assert.That(html).Contains("id=\"lockfile-diagnostics\"", StringComparison.Ordinal);
+        await Assert.That(Regex.IsMatch(html, @"id=""lockfile-template-select""[^>]*hidden")).IsTrue();
+        await Assert.That(html).Contains("value=\"onboarded\"", StringComparison.Ordinal);
+        await Assert.That(html).Contains("value=\"notOnboarded\"", StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task MainJs_LockfileEditor_HasDebounceAndSetLockfileCall()
+    {
+        var path = Path.Combine(RepoPaths.FindRepoRoot(), "src", "Seiton.Playground", "wwwroot", "main.js");
+        var js = await File.ReadAllTextAsync(path);
+        await Assert.That(js).Contains("lockfileEditor");
+        await Assert.That(js).Contains("LintInterop.SetLockfile(");
+        await Assert.That(js).Contains("renderLockfileDiagnostics");
+        await Assert.That(js).Contains("selectConfigTab(");
+        await Assert.That(js).Contains("lockfile: lockfileEditor.getValue()");
+        await Assert.That(js).Contains("setLockfile: (lockfileYaml) =>");
+    }
+
+    [Test]
+    public async Task Stylesheet_DefinesConfigPanelTabClassesAndWrapsHeader()
+    {
+        var path = Path.Combine(RepoPaths.FindRepoRoot(), "src", "Seiton.Playground", "wwwroot", "style.css");
+        var css = await File.ReadAllTextAsync(path);
+        await Assert.That(css).Contains(".config-panel__tab--active");
+        await Assert.That(css).Contains(".config-panel__tab--has-error");
+        await Assert.That(css).Contains("#lockfile-editor .CodeMirror");
+        await Assert.That(Regex.IsMatch(css, @"\.config-panel__header\s*\{[^}]*flex-wrap:\s*wrap")).IsTrue();
+    }
+
+    [Test]
     public async Task IndexTemplate_PermalinkButton_StatesYamlAndConfigInShareUrl()
     {
         var html = await ReadSourceIndexHtmlAsync();
         const string expected =
-            "Share — copy link with workflow YAML and config in URL hash";
+            "Share — copy link with workflow YAML, config, and lockfile in URL hash";
         await Assert.That(html).Contains($"id=\"permalink-btn\"", StringComparison.Ordinal);
         await Assert.That(html).Contains($"title=\"{expected}\"", StringComparison.Ordinal);
         await Assert.That(html).Contains($"aria-label=\"{expected}\"", StringComparison.Ordinal);
@@ -299,7 +339,7 @@ public sealed class PlaygroundHtmlContractTests
     public async Task IndexTemplate_AboutPlayground_StatesShareIncludesConfigWithFallback()
     {
         var html = await ReadSourceIndexHtmlAsync();
-        await Assert.That(html).Contains("workflow YAML and lint config", StringComparison.Ordinal);
+        await Assert.That(html).Contains("workflow YAML, lint config, and lockfile", StringComparison.Ordinal);
         await Assert.That(html).Contains("workflow YAML only", StringComparison.Ordinal);
         await Assert.That(html).Contains("clipboard", StringComparison.Ordinal);
     }
@@ -309,7 +349,7 @@ public sealed class PlaygroundHtmlContractTests
     {
         var html = await ReadSourceIndexHtmlAsync();
         await Assert.That(html).Contains(
-            "title=\"Toggle lint configuration editor. Included in Share links when the URL is not too long.\"",
+            "title=\"Toggle the config and lockfile editors. Both are included in Share links when the URL is not too long.\"",
             StringComparison.Ordinal);
     }
 

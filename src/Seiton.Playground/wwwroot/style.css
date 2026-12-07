@@ -1251,8 +1251,50 @@ footer a {
 
 .config-panel__header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.25rem 0.5rem;
+  /* A template select that wraps to its own row starts where the toggle icon does, and keeps a gap to the editor. */
+  padding: 0 0.75rem 0.25rem;
+}
+
+.config-panel__tabs {
+  display: flex;
+  gap: 0.15rem;
+}
+
+.config-panel__tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.82rem;
+  padding: 0.4rem 0.6rem;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+
+.config-panel__tab:hover {
+  color: var(--text);
+}
+
+.config-panel__tab--active {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+/* Marks a tab whose content cannot be used, so the error is visible from the other tab and while collapsed. */
+.config-panel__tab--has-error::after {
+  content: '';
+  display: inline-block;
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-left: 0.3rem;
+  border-radius: 50%;
+  background: var(--danger);
+  vertical-align: middle;
 }
 
 .config-panel__toggle {
@@ -1260,6 +1302,7 @@ footer a {
   align-items: center;
   gap: 0.4rem;
   padding: 0.4rem 0.75rem;
+  margin-left: -0.75rem;
   border: none;
   background: transparent;
   color: var(--muted);
@@ -1301,14 +1344,16 @@ footer a {
   padding: 0;
 }
 
-#config-editor .CodeMirror {
+#config-editor .CodeMirror,
+#lockfile-editor .CodeMirror {
   height: 260px;
   font-size: 0.85rem;
   border-top: 1px solid var(--border-pane);
 }
 
 @media (max-width: 880px) {
-  #config-editor .CodeMirror {
+  #config-editor .CodeMirror,
+  #lockfile-editor .CodeMirror {
     height: 360px;
   }
 }

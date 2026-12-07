@@ -3002,6 +3002,7 @@ gh actions-lock .github/workflows/ci.yml   # one workflow
 - The lockfile does not cover reusable workflow calls (`jobs.<job_id>.uses`) or container images. Pin those by SHA or digest.
 - A workflow in the lockfile that calls an `action.yml` of the same repository needs a lockfile entry for each ref in it. A workflow that is in no lockfile runs the ref as written, so it is reported. To pin it, call the action as `$/` in the workflows of the lockfile, pin the ref, and run `gh actions-lock <path>` for those workflows in the same change. `gh actions-lock` does not lock actions that a workflow calls as `./`.
 - The lockfile is ignored for stdin input, and when `network.github.ghes-api-url` is set, because GitHub Enterprise Server does not support lockfiles.
+- In the [Playground](usage.md#config-and-lockfile-tabs), paste the lockfile into the Lockfile tab.
 
 **Configuration:**
 
