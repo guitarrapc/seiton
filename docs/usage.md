@@ -717,10 +717,10 @@ Use this when the .NET SDK 10.0 or later is available and you do not want to add
 - uses: actions/setup-dotnet@v5
   with:
     dotnet-version: 10.0.x
-- run: dnx --yes seiton@1.8.0 -- --include-actions
+- run: dnx --yes seiton@1.9.0 -- --include-actions
 ```
 
-On Windows runners, use `dotnet tool exec --yes seiton@1.8.0` instead of `dnx`. See [.NET Tool](installation.md#net-tool) for the reason.
+On Windows runners, use `dotnet tool exec --yes seiton@1.9.0` instead of `dnx`. See [.NET Tool](installation.md#net-tool) for the reason.
 
 ### Docker
 
