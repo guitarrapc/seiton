@@ -11,7 +11,7 @@ The behavior contracts, decisions, and lessons of that work are in the specs und
 
 ## Status
 
-Checked on 2026-12-08 against `3b2204b3` (`main`). No item is started.
+Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O10 is in progress: two defects in the pull request steps were found and fixed, and a run on GitHub that takes those steps is still missing (§1.10). O12 was found during O8. The other items are not started.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
@@ -20,12 +20,13 @@ Checked on 2026-12-08 against `3b2204b3` (`main`). No item is started.
 | O3 | Medium | `disable-next-line` does not suppress `if-cond` on some block scalars | 2026-12 F15 | No |
 | O4 | — | `cache-poisoning-trigger` and an effective `cache-mode` of `read` or `none` | 2026-11 §3.6 (D4) | **Yes** (relaxes a rule) |
 | O5 | — | `on.image_version.types` | 2026-12 F5 | **Yes** (relaxes `syntax-check`) |
-| O6 | Low | Remove the hand-written `workflow-dispatch-input-field` section | 2026-11 §3.7 | No |
+| O6 | Low | Remove the hand-written `workflow-dispatch-input-field` section | 2026-11 §3.7 | No. **Done** |
 | O7 | Low | Trailing line of spaces indented deeper than the block scalar | 2026-12 F15 review | No |
-| O8 | Low | Stale examples in user-facing documents | 2026-12 F9, F14 | No |
+| O8 | Low | Stale examples in user-facing documents | 2026-12 F9, F14 | No. **Done** |
 | O9 | Low | Known limits of `outdated-action-runner` | 2026-12 F2 | No |
-| O10 | Low | Weekly update workflow: the commit and pull request steps have not run | 2026-12 F7 | No |
-| O11 | — | This repository's workflow still uses `app-id` | 2026-12 F14 | Owner task (needs a new secret) |
+| O10 | Medium | Weekly update workflow: the commit and pull request steps have not run, and two defects were found in them | 2026-12 F7 | No. Defects fixed; a run on GitHub is pending |
+| O11 | Low | This repository's workflow still uses `app-id` | 2026-12 F14 | No. **Done** |
+| O12 | Low | README walkthrough step 3 passes a config file that step 4 creates | Found during O8 | **Yes** (how to restructure the walkthrough) |
 
 Other open limits are recorded only in the specs and are not repeated here: escaped scalars in `Seiton_Parser_spec.md` §2.6 ("Still open"). Confirm the scope with the owner before work on them starts.
 
@@ -100,6 +101,8 @@ Reproduced on 2026-12-08:
 
 **Change.** Use `WorkflowDispatchInputKeys` in the parser and remove the hand-written section and its generated constant. Messages do not change. Run `verify --dataset all`.
 
+**Implemented** (2026-12-08). The section was removed, and `parse`, `merge`, and `sync` for `expected-keys` ran from the committed raw file, so no upstream fetch was needed. The parser reads `WorkflowDispatchInputKeys`. `Parse_CommittedRawMarkdown_ExtractsComprehensiveSections` now asserts that the heading-derived `workflow-dispatch-input` section has exactly the five keys and that the hand-written section is gone. It failed before the change. If the docs lose one of these headings, this test fails, which replaces the protection that the hand-written section gave.
+
 ### 1.7 O7: Trailing line of spaces in a block scalar
 
 `Seiton_Linter_spec.md` §4.5.6 records this as "Still open". In a workflow file, a trailing line that holds only spaces is removed with the trailing line breaks, even when it is indented deeper than the block scalar. YAML keeps such a line as text, so GitHub reads `${{ x }}\n   ` or the label `ubuntu-24.04\n   `. `if-cond` and the label rules report nothing. Nothing was run on GitHub for this case. The input is rare.
@@ -119,6 +122,12 @@ Checked on 2026-12-08:
 
 `README.md` keeps `actions/setup-node@v4` in the walkthrough, because the Node 20 warning is the subject there. Regenerate example output with the current CLI. Do not edit it by hand.
 
+**Implemented** (2026-12-08). What differs from the table above:
+
+- `docs/usage.md`: the `flow-json` example was older than the version: it had no `line`, `endLine`, or `reducedNeeds`, and it showed only the `build` job while the Mermaid example also had `deploy`. Both examples are now the output of the current CLI for one workflow with both jobs. The JSON keeps its compact layout and equals the CLI output by value. The Mermaid text equals the CLI output. The CLI writes a job's step chain after the job subgraph's `end`, so `j0n0 --> j0g1` moved there.
+- `docs/configuration.md` uses `actions/checkout@v7`. `docs/index.md` lists `allow-alpha`.
+- `README.md`: the link became a code span. Step 3 also fails, which is O12.
+
 ### 1.9 O9: Known limits of `outdated-action-runner`
 
 `docs/rules.md` records two limits that existed before F2:
@@ -132,24 +141,39 @@ Checked on 2026-12-08:
 
 The scheduled run of 2026-12-07 (run 47823599699) ran "Update generated data from upstream" and "Check popular-actions versions" and found no changes. The steps "Commit and push update branch" and "Create or update pull request via gh" were skipped. They have not run on GitHub since F7 changed them.
 
-**Change.** None. Check the first run that finds changes: the app token push, and `gh pr create --body-file` with the result of the popular-actions check.
+**Found on 2026-12-08.** Reading the two steps found two defects that would fail the first run with changes, or a later one:
+
+| Defect | Evidence | State |
+|---|---|---|
+| `gh pr create --label automated --label generated-data`: neither label existed in the repository. `gh` fails when a label does not exist. | `gh label list` | Fixed. The owner created `generated-data` on 2026-12-08 and decided that `automated` is not needed. Both `gh` calls now pass only `generated-data` |
+| `git push --force-with-lease` without an expected value: the checkout has no tracking ref for `automation/generated-data-update`, so git expects the branch to be absent. When an earlier run left the branch (a pull request still open, or merged without deleting the branch), the push is rejected with "stale info", and `gh pr edit` is never reached. | Reproduced with a local bare repository: the first push succeeds, the second is rejected | Fixed. The step reads the branch's commit with `git ls-remote` and passes it as the lease (`--force-with-lease=refs/heads/<branch>:<commit>`, empty when absent). Tested: first run, repeated run, a single-branch clone and a `git remote add` clone, and a commit pushed between the lookup and the push (still rejected) |
+
+The empty `gh pr list --jq '.[0].number'` result was also checked: it prints nothing when no pull request exists, so the `-z` test works.
+
+**Still to do.** Check one run with changes on GitHub. A run from `workflow_dispatch` on `main` takes the pull request path only when upstream changed. A run on a test branch whose generated file is stale takes it at once, but it opens a real pull request that must then be closed.
 
 ### 1.11 O11: `app-id` in this repository's workflow
 
-`.github/workflows/generated-data-update.yaml` passes `app-id` to `actions/create-github-app-token`. Since v3.4.0 its `action.yml` marks `app-id` with "Use 'client-id' instead." Changing it needs a new secret with the client ID, so it is the owner's task. `docs/rules.md` already shows `client-id` in the `github-app-token-inputs` example.
+`.github/workflows/generated-data-update.yaml` passes `app-id` to `actions/create-github-app-token`. Since v3.4.0 its `action.yml` marks `app-id` with "Use 'client-id' instead." `docs/rules.md` already shows `client-id` in the `github-app-token-inputs` example.
+
+**Implemented** (2026-12-08). No new secret was needed, which corrects the 2026-12 audit. The pinned v3.3.0 already has `client-id`. `homebrew-formula.yaml` and `benchmark.yaml` pass the same secret `SYNCED_ACTIONS_BOT_APPID` to `client-id` since 2026-07-14, and the v1.8.0 release job checked out with that token. GitHub accepts the App ID or the client ID as the JWT issuer. The workflow now does the same. Seiton reports 0 issues for it.
+
+### 1.12 O12: README walkthrough step 3
+
+Step 3 runs `seiton --fix --enable-pin-network -c samples/readme/.github/seiton.yaml ...`, but `samples/readme/.github/seiton.yaml` is created by `seiton init` in step 4 and is not committed. The CLI stops with `config file not found: samples/readme/.github/seiton.yaml`. Removing `-c` does not help from the repository root, because the CLI then reads this repository's `.github/seiton.yaml`.
+
+**Decision needed.** Possible changes: run steps 3 and 4 from `samples/readme` so that `.github/seiton.yaml` is discovered there, or move `seiton init` before step 3 and show the diagnostics with the starter config.
 
 ## 2. Order
 
 | Step | Content | Why here |
 |---|---|---|
-| 1 | O2 | With `ghes-fallback`, can write a commit from another repository |
-| 2 | O3 | Documented suppression does not work |
-| 3 | O6, O8 | Small and independent |
+| 1 | O10 | Confirms that the weekly update can deliver data |
+| 2 | O2 | With `ghes-fallback`, can write a commit from another repository |
+| 3 | O3 | Documented suppression does not work |
 | 4 | O1 | Needs the design questions answered |
-| 5 | O4, O5 | After the owner decides |
+| 5 | O4, O5, O12 | After the owner decides |
 | 6 | O7, O9 | Rare inputs or new findings |
-
-O10 and O11 need no pull request from this plan.
 
 ## 3. Not planned
 
