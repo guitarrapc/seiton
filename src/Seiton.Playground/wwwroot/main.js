@@ -122,7 +122,9 @@ jobs:
   lockfile:
     `# This workflow has its .github/workflows/actions.lock in the Lockfile tab.
 # GitHub runs each locked step at the commit that the lockfile records,
-# so unpinned-uses does not report it.
+# so unpinned-uses does not report it. To see a step that the lockfile
+# does not cover, delete its line under '.github/workflows/test.yml'
+# in the Lockfile tab.
 on:
   push:
     branches: [main]
@@ -139,37 +141,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      # Not in the lockfile: reported, and GitHub fails the run until
-      # 'gh actions-lock .github/workflows/test.yml' adds it.
       - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: npm-\${{ hashFiles('**/package-lock.json') }}
       - run: npm ci && npm test
-`,
-};
-
-/**
- * The .github/workflows/actions.lock of a sample, loaded into the Lockfile tab with it. A sample that is not listed
- * has none, so it clears the tab. Commits, owner ids, and repo ids are the real values of each tag on GitHub.
- */
-const SAMPLE_LOCKFILES = {
-  lockfile: `version: 'v0.0.3'
-workflows:
-    '.github/workflows/test.yml':
-        - 'actions/checkout@v7'
-        - 'actions/setup-node@v7'
-dependencies:
-    'actions/checkout@v7':
-        ref: 'v7'
-        commit: 'sha1-3d3c42e5aac5ba805825da76410c181273ba90b1'
-        owner_id: 44036562
-        repo_id: 197814629
-    'actions/setup-node@v7':
-        ref: 'v7'
-        commit: 'sha1-8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce'
-        owner_id: 44036562
-        repo_id: 189476904
 `,
 };
 
@@ -684,6 +660,15 @@ dependencies:
         owner_id: 44036562
         repo_id: 197814629
 `,
+};
+
+/**
+ * The .github/workflows/actions.lock of a sample, loaded into the Lockfile tab with it. A sample that is not listed
+ * has none, so it clears the tab. The lockfile sample is .github/workflows/test.yml with the actions that the
+ * onboarded template locks, so it uses that template.
+ */
+const SAMPLE_LOCKFILES = {
+  lockfile: LOCKFILE_TEMPLATES.onboarded,
 };
 
 const configEditor = CodeMirror(document.getElementById('config-editor'), {

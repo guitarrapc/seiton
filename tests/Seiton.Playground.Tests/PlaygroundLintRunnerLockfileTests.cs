@@ -201,19 +201,24 @@ public sealed class PlaygroundLintRunnerLockfileTests : IDisposable
     }
 
     [Test]
-    public async Task LockfileSample_InMainJs_LocksEveryStepButTheOneItLeavesOut()
+    public async Task LockfileSample_InMainJs_LocksEveryStep_AndReportsTheStepWhoseLineIsDeleted()
     {
         var js = await ReadWwwRootFileAsync("main.js");
         var sample = JsTemplateLiteral(js, "lockfile", inObject: "SAMPLES");
-        var lockfile = JsTemplateLiteral(js, "lockfile", inObject: "SAMPLE_LOCKFILES");
+        var lockfile = JsTemplateLiteral(js, "onboarded");
+        await Assert.That(JsObject(js, "SAMPLE_LOCKFILES")).Contains("lockfile: LOCKFILE_TEMPLATES.onboarded");
 
         await Assert.That(UnpinnedUsesMessages(Lint(sample)).Length).IsEqualTo(3);
 
         await Assert.That(ArrayLength(PlaygroundLintRunner.SetLockfile(lockfile))).IsEqualTo(0);
-        var result = Lint(sample);
-        // The sample is otherwise clean, so the lockfile is all that it shows.
-        await Assert.That(RuleIds(result)).IsEquivalentTo(["unpinned-uses"]);
-        var message = UnpinnedUsesMessages(result).Single();
+        // The sample is otherwise clean, so it shows no diagnostics at all.
+        await Assert.That(RuleIds(Lint(sample))).IsEmpty();
+
+        // What the sample's comment tells the reader to try.
+        var withoutCache = System.Text.RegularExpressions.Regex.Replace(lockfile, @"^ *- 'actions/cache@v6'\r?\n", "", System.Text.RegularExpressions.RegexOptions.Multiline);
+        await Assert.That(withoutCache).IsNotEqualTo(lockfile);
+        await Assert.That(ArrayLength(PlaygroundLintRunner.SetLockfile(withoutCache))).IsEqualTo(0);
+        var message = UnpinnedUsesMessages(Lint(sample)).Single();
         await Assert.That(message).Contains("'actions/cache@v6'");
         await Assert.That(message).Contains("is not covered for this workflow");
     }

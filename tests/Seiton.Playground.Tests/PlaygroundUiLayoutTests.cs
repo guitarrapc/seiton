@@ -1765,7 +1765,7 @@ public sealed class PlaygroundUiLayoutTests
         var locked = await SampleStateAfterLintAsync(page);
         await Assert.That(locked.Lockfile).Contains("'.github/workflows/test.yml':");
         await Assert.That(locked.LockfileTabSelected).IsTrue();
-        await Assert.That(locked.UnpinnedUses).IsEqualTo(1);
+        await Assert.That(locked.UnpinnedUses).IsEqualTo(0);
 
         await page.SelectOptionAsync("#sample-select", "default");
         var cleared = await SampleStateAfterLintAsync(page);
