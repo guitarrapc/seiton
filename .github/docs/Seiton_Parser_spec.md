@@ -383,6 +383,8 @@ Not kept: a node made from a key (a job ID, an input name), and an event name wr
 - **mapping**: `labels` + `group`
 - **expression**: labels specified via `${{ }}`
 
+A static label that becomes empty after trailing line breaks are removed is a syntax error.
+
 ### 2.13 Strategy / Matrix
 
 Strategy: `matrix?`, `fail-fast?`, `max-parallel?` (> 0)

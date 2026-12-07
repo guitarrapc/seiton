@@ -327,7 +327,6 @@ public sealed partial class ParserTests
             && d.Message.Contains("composite action", StringComparison.Ordinal))).IsTrue();
     }
 
-    // GitHub's runner fails to load the action: "Unexpected value 'timeout-minutes'" (verified 2026-12-07)
     [Test]
     public async Task Parse_ParallelSteps_ng_action_metadata_timeout_minutes()
     {
@@ -347,7 +346,6 @@ public sealed partial class ParserTests
             d.Message.Contains("unexpected key \"timeout-minutes\"", StringComparison.Ordinal)).ToArray();
         await Assert.That(diagnostics).Count().IsEqualTo(1);
         await Assert.That(diagnostics[0].Message).Contains("for step in composite action");
-        // the list of keys that the message offers does not include the rejected key
         await Assert.That(diagnostics[0].Message).Contains("\"shell\", \"uses\"");
         var step = new StepRefList(arena, arena!.GetActionMetadataRuns(result.ActionMetadata!.Runs).Steps)[0];
         await Assert.That(step.TimeoutMinutes.HasValue).IsFalse();
@@ -378,7 +376,6 @@ public sealed partial class ParserTests
         await Assert.That(step.TimeoutMinutes.HasValue).IsFalse();
     }
 
-    // A parallel child is a background step of a workflow job, and those accept timeout-minutes.
     [Test]
     public async Task Parse_ParallelSteps_ok_parallel_child_timeout_minutes()
     {
@@ -398,6 +395,21 @@ public sealed partial class ParserTests
         var child = new StepRefList(arena, result.Workflow!.Jobs.Values(arena!).First().Steps)[0].Exec.AsParallel().Steps[0];
         await Assert.That(child.TimeoutMinutes.HasValue).IsTrue();
         await Assert.That(child.TimeoutMinutes.Value).IsEqualTo(5d);
+    }
+
+    [Test]
+    [Arguments("run: echo hi\n      shell: bash", "with: {}", "with", "shell")]
+    [Arguments("uses: actions/checkout@v7", "shell: bash", "shell", "with")]
+    public async Task Parse_CompositeStep_DisallowedFormKey_OffersOnlyCompositeKeys(string primary, string invalid, string key, string allowedKey)
+    {
+        var yaml = $"name: A\ndescription: test\nruns:\n  using: composite\n  steps:\n    - {primary}\n      {invalid}\n";
+        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "action.yml", out _);
+        var diagnostic = result.Diagnostics.Single(d =>
+            d.Message.Contains($"unexpected key \"{key}\"", StringComparison.Ordinal));
+
+        await Assert.That(diagnostic.Message).Contains($"\", \"{allowedKey}\"");
+        await Assert.That(diagnostic.Message.Contains("\"background\"", StringComparison.Ordinal)).IsFalse();
+        await Assert.That(diagnostic.Message.Contains("\"timeout-minutes\"", StringComparison.Ordinal)).IsFalse();
     }
 
     [Test]

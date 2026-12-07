@@ -7,8 +7,7 @@ namespace Seiton.Core.Linting.Rules;
 /// <summary>Checks <c>if:</c> conditions for common mistakes (e.g. missing expression delimiters, always-true patterns).</summary>
 public sealed class IfCondRule() : RuleBase(RuleId.IfCond)
 {
-    // GitHub trims the trailing line breaks of if: in a workflow file, and the runner does not
-    // trim them in action.yml (see TrailingLineBreaks).
+    // Composite conditions keep line breaks because the runner reads them directly.
     private bool trimTrailingLineBreaks;
 
     public override string Name => "If Condition Rule";
@@ -57,8 +56,7 @@ public sealed class IfCondRule() : RuleBase(RuleId.IfCond)
             return;
         }
 
-        // For block scalars (trailing \n), report at the block indicator position (same line as if: key)
-        // instead of the content position (next line). Scan backward from content start to find | or >.
+        // Use the original value to keep the location on the if: line for simple block headers.
         var diagRange = condition.Range;
         if (value[value.Length - 1] == (byte)'\n' && ifKeyRange is { } kr)
         {
@@ -134,10 +132,11 @@ public sealed class IfCondRule() : RuleBase(RuleId.IfCond)
             return;
         }
 
-        if (ExpressionConstantEvaluator.TryEvaluateConstantBool(parseResult.RootNode, parseResult.Nodes, parseResult.Arguments, expression, out _))
+        if (ExpressionConstantEvaluator.TryEvaluateConstantBool(parseResult.RootNode, parseResult.Nodes, parseResult.Arguments, expression, out var constant))
         {
             var expressionText = Encoding.UTF8.GetString(expression).Trim();
-            var message = $"constant expression \"{expressionText}\" in condition. remove the if: section";
+            var advice = constant ? "remove the if: section" : "the condition is always false";
+            var message = $"constant expression \"{expressionText}\" in condition. {advice}";
             if (job.HasValue)
             {
                 AddJobWarning(job, message, diagRange);

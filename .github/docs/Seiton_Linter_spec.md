@@ -362,7 +362,7 @@ GitHub behaves this way (verified on GitHub 2026-12-07):
 
 Consequences:
 
-- `if-cond` checks a workflow `if: |` value as if it were written `if: |-`. A constant such as `${{ false }}` is reported as a constant expression. A block indicator still sets the diagnostic location (the `|` or `>` on the `if:` line).
+- `if-cond` checks a workflow `if: |` value as if it were written `if: |-`. A constant falsy expression is reported as always false. The diagnostic points to the block indicator when the value ends in LF and the source scan finds the indicator. Otherwise it points to the scalar content.
 - `unsound-condition` applies to action metadata only.
 - Only line breaks are removed, together with the indentation of the empty lines between them. A space or tab after the last text stays, because GitHub keeps it: `if: "${{ x }} "` and the label `"ubuntu-24.04 "` are still reported.
 - `runner-label`, `runner-no-latest`, and `self-hosted-runner-trigger` remove the line breaks of each static label, in the scalar form and in each sequence item. GitHub was run with the scalar form only. Labels that come from a matrix are not changed.
@@ -1350,7 +1350,7 @@ The following table classifies each default rule by fix feasibility.
 | `workflow-call-input-default` | ✗ Not auto-fixable | Default value corrections require understanding of caller contracts and intended type semantics. |
 | `use-trusted-publishing` | ✗ Not auto-fixable | Trusted publishing migration depends on registry ecosystem and release architecture. |
 | `if-expr-wrapper` | ✓ Auto-fixable (safe cases) | Wraps single-line `if:` expressions in `${{ }}`, including quoted scalars. Fix is suppressed for block scalars (structural newline) and values already containing `${{` markers (would nest). |
-| `unsound-condition` | ✓ Auto-fixable (safe cases) | Rewrites block-scalar indicators from clip chomping (`|` / `>`) to strip chomping (`|-` / `>-`) when the indicator can be located in source. |
+| `unsound-condition` | ✓ Auto-fixable (safe cases) | Changes clip or keep chomping to strip chomping when the block indicator can be located in source. Preserves any explicit indentation indicator. |
 | `unpinned-tools` | ✗ Not auto-fixable | Required version value depends on the intended tool release and repository compatibility policy. |
 | `concurrency-limits` | ✗ Not auto-fixable | Concurrency group naming and cancel-in-progress policy depend on workflow semantics and user intent. |
 

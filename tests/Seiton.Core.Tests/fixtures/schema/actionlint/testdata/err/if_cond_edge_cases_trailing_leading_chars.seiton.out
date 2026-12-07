@@ -1,4 +1,4 @@
-test.yaml:8:13: constant expression "false" in condition. remove the if: section [if-cond]
+test.yaml:8:13: constant expression "false" in condition. the condition is always false [if-cond]
 test.yaml:11:14: if: condition "${{ false }} " is always evaluated to true because extra characters are around ${{ }} [if-cond]
 test.yaml:13:14: if: condition " ${{ false }}" is always evaluated to true because extra characters are around ${{ }} [if-cond]
 test.yaml:13:14: if: condition " ${{ false }}" is not properly wrapped in ${{ }}; use a single ${{ expression }} [if-expr-wrapper]

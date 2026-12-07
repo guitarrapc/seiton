@@ -1,5 +1,6 @@
 ﻿using System.Text;
 using Seiton.Core.Linting;
+using Seiton.Core.Linting.Fixing;
 using Seiton.Core.Linting.Rules;
 
 namespace Seiton.Core.Tests;
@@ -52,5 +53,32 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(diag.RuleId).IsEqualTo("unsound-condition");
         await Assert.That(diag.Fix is not null).IsTrue();
         await Assert.That(diag.Fix!.Value.Edits[0].NewText).IsEqualTo("|-");
+    }
+
+    [Test]
+    [Arguments("|+", "|-")]
+    [Arguments(">2+", ">2-")]
+    [Arguments("|+2", "|-2")]
+    [Arguments("|+ # keep this |", "|- # keep this |")]
+    public async Task UnsoundConditionRule_AutoFix_ReplacesKeepChomping(string indicator, string expected)
+    {
+        var source = Encoding.UTF8.GetBytes(TrailingLineBreaksCompositeIf(indicator, TrailingLineBreaksExpr));
+        var engine = new LintEngine([new UnsoundConditionRule()]);
+        using var result = engine.Check(source, "action.yml");
+        var diagnostic = result.Diagnostics.Single(d => d.RuleId == "unsound-condition");
+        var fixedSource = FixEngine.Apply(source, diagnostic.Fix!.Value.Edits);
+
+        await Assert.That(Encoding.UTF8.GetString(fixedSource)).Contains($"if: {expected}\n");
+        using var relint = engine.Check(fixedSource, "action.yml");
+        await Assert.That(relint.Diagnostics).IsEmpty();
+    }
+
+    [Test]
+    public async Task UnsoundConditionRule_TrailingSpaceBeforeLineBreak_ReportsWithoutFix()
+    {
+        var yaml = TrailingLineBreaksCompositeIf("|+", TrailingLineBreaksExpr + " ");
+        using var result = new LintEngine([new UnsoundConditionRule()]).Check(Encoding.UTF8.GetBytes(yaml), "action.yml");
+        var diagnostic = result.Diagnostics.Single(d => d.RuleId == "unsound-condition");
+        await Assert.That(diagnostic.Fix.HasValue).IsFalse();
     }
 }

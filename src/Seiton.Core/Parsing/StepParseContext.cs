@@ -25,17 +25,31 @@ internal static class StepParseContextRules
     internal const string CompositeActionExpectedKeys =
         "\"continue-on-error\", \"env\", \"id\", \"if\", \"name\", \"run\", \"shell\", \"uses\", \"with\", \"working-directory\"";
 
+    private const string CompositeRunExpectedKeys =
+        "\"continue-on-error\", \"env\", \"id\", \"if\", \"name\", \"run\", \"shell\", \"working-directory\"";
+
+    private const string CompositeUsesExpectedKeys =
+        "\"continue-on-error\", \"env\", \"id\", \"if\", \"name\", \"uses\", \"with\"";
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsRestricted(StepParseContext context)
         => context is not StepParseContext.WorkflowJobStep;
 
-    /// <summary>GitHub's runner fails to load an action whose composite step has <c>timeout-minutes</c> (verified 2026-12-07).</summary>
+    /// <summary>The runner rejects <c>timeout-minutes</c> when it loads a composite action.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsTimeoutMinutesAllowed(StepParseContext context)
         => context is not StepParseContext.CompositeActionStep;
 
     internal static string GetExpectedKeys(StepParseContext context)
         => context is StepParseContext.CompositeActionStep ? CompositeActionExpectedKeys : ParallelChildExpectedKeys;
+
+    internal static string GetExpectedKeys(StepParseContext context, StepSchema.FormId form)
+        => (context, form) switch
+        {
+            (StepParseContext.CompositeActionStep, StepSchema.FormId.Run) => CompositeRunExpectedKeys,
+            (StepParseContext.CompositeActionStep, StepSchema.FormId.Uses) => CompositeUsesExpectedKeys,
+            _ => StepSchema.GetExpectedKeys(form),
+        };
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static string GetMissingPrimaryMessage(StepParseContext context)

@@ -6,7 +6,7 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are merged in #240. F11 and F14 are on `main` (`76a70119`). F12 is on `main` (`2f07dc38`). F15 is implemented and not merged. The other findings are not started. The run on GitHub that F13 needed is done (§6, "GitHub run"), so F13 can start.
+F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are merged in #240. F11 and F14 are on `main` (`76a70119`). F12 (`2f07dc38`) and F15 are implemented on `refuse`. The other findings are not started. The run on GitHub that F13 needed is done (§6, "GitHub run"), so F13 can start.
 
 | Item | Value |
 |---|---|
@@ -329,7 +329,7 @@ Other examples keep `ubuntu-24.04`, which is supported and is the convention in 
 **Implemented** (2026-12-07, `StepParseContext.cs`, `WorkflowParser.Steps.cs`). What differs from the plan above:
 
 - The key set was one list shared by composite steps and `parallel` children. It is now two lists. `parallel` children keep `timeout-minutes`, because they are background steps of a workflow job, and nothing says that those reject the key.
-- A composite step with `timeout-minutes` gets `has unexpected key "timeout-minutes" for step in composite action`, and the key list in the message no longer offers it. The value is skipped and not parsed, the same as for `background`, so an expression in it is not checked and the step has no timeout in the AST.
+- A composite step with `timeout-minutes` gets `has unexpected key "timeout-minutes" for step in composite action`. The expected keys in both context and form diagnostics exclude `timeout-minutes`. The parser skips the timeout value, and the step has no timeout in the AST.
 - Tests: 2 reported cases (a `run` step with a number, and a `uses` step with an expression) and 1 not reported (a `parallel` child). An existing `parallel` child test now also checks that its key list still offers `timeout-minutes`. The two reported cases failed before the change. `Seiton.Core.Tests` 3116 passed and 1 skipped, `Seiton.Tests` 462, `Seiton.Update.Tests` 286.
 - `Seiton_Parser_spec.md` §3.12 and `Seiton_Parser_csharp_spec.md` describe the context rule.
 
@@ -389,13 +389,13 @@ These stay reported: text before `${{`, text after `}}` that is not a newline, a
 **Implemented** (2026-12-07, `TrailingLineBreaks.cs`, `Seiton_Linter_spec.md` §4.4 and §4.5.6, `docs/rules.md`). What differs from the plan above:
 
 - `unsound-condition` applies to action metadata only. In a workflow file, the only extra characters that it reported are trailing line breaks, which GitHub removes. `seiton rules` shows its scope as `action`.
-- `if-cond` removes the trailing line breaks in a workflow file and then checks the rest of the value. A workflow `if: |` with `${{ false }}` is now reported as a constant expression, not as always true. The location stays at the `|` or `>`.
+- `if-cond` removes trailing line breaks before checking a workflow condition. A workflow `if: |` with `${{ false }}` is reported as always false.
 - The indentation of the empty lines of `|+` is removed with the line breaks. A space or tab after the last text stays, because GitHub keeps it.
 - Labels: `runner-label`, `runner-no-latest`, and `self-hosted-runner-trigger` remove the line breaks of each static label, in the scalar form and in each sequence item. GitHub was run with the scalar form only. Labels from a matrix are not changed: the upstream pull request warns on `matrix` values and does not trim them. `shell-name` matches labels by prefix, so it needed no change.
 - The `runner-no-latest` fix replaces only the label, so the line break before the next key stays.
 - Tests: 27 cases in `RuleInterfaceTests.TrailingLineBreaks.cs` and one fix test in `RunnerNoLatestFixMappingTests`. 16 of the 27 cases and the fix test failed before the change. Seven tests that expected a workflow `if: |` to be reported now use `action.yml` or a constant expression. One of them, a step `disable-next-line` test, had passed with no diagnostic at all: its block scalar ended the file without a line break, and its expression was not a constant. It now has a key after `if:`.
 - Two actionlint snapshots changed. In `if_cond_always_true`, line 19 is no longer reported, which is an intentional divergence from actionlint. In `if_cond_edge_cases_trailing_leading_chars`, line 8 is reported as a constant expression.
-- Not changed, found on the way: `if-cond` moves the location to the block indicator only when the value ends with a line break. A block scalar without one (`|-`, or a scalar at the end of the file) is reported at the content line, so a `disable-next-line` comment above `if:` does not suppress it. This was the same before the change.
+- Not changed, found on the way: `if-cond` moves the location to the block indicator only when the value ends with a line break. A block scalar without one (`|-`, or a scalar at the end of the file) is reported at the content line. A header comment can also leave the diagnostic on the content line. In either case, a `disable-next-line` comment above `if:` does not suppress it. This was the same before the change.
 - `Seiton.Core.Tests` 3144 passed and 1 skipped, `Seiton.Tests` 462, `Seiton.Update.Tests` 286, `Seiton.Playground.Tests` 192 passed and 1 skipped.
 
 ## 4. Order
@@ -561,7 +561,7 @@ Allocated bytes are equal in all runs, which is the criterion. The means are not
 
 † The standard deviation of that run is more than 5% of the mean.
 
-Allocated bytes are equal in all six cases, which is the criterion. The branch mean is at or below the base mean in every case. No case has a stable run on both sides, so the size of the difference is not determined. The change adds one backward scan over the trailing bytes of each `if:` value and each static `runs-on` label. `unsound-condition` no longer runs on workflow files.
+Allocated bytes are equal in all six cases, which is the criterion. The branch mean is at or below the base mean in every case. No case has a stable run on both sides, so the size of the difference is not determined. The affected rules scan the trailing bytes of workflow conditions and static runner labels. A label can be scanned more than once. `unsound-condition` no longer runs on workflow files.
 
 **GitHub run** (2026-12-07). One push ran every check that needed GitHub. The branch `verify/github-behavior-2026-12` (`64b6bb7a`) had no shared history and held only seven workflows and two composite actions, so the repository's own workflows did not run. Each check that could make a whole workflow file invalid was in a file of its own. Runner 2.338.2, image `ubuntu-24.04` 20261129.29.1. The branch was deleted after this record. The runs stay in the repository's Actions history.
 

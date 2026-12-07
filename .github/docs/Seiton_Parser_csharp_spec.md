@@ -707,7 +707,7 @@ Structural sections are rows addressed by typed IDs (`Ast/SectionData.cs`):
 - `DefaultsData` (`DefaultsId`) / `DefaultsRunData` (`DefaultsRunId`): shell / working-directory scalars.
 - `ConcurrencyData` (`ConcurrencyId`): group / cancel-in-progress / queue scalars.
 - `EnvironmentData` (`EnvironmentId`): name / url / deployment scalars.
-- `RunnerData` (`RunnerId`): `Labels` (`StringIdRange`), `LabelsExpr`, `Group`.
+- `RunnerData` (`RunnerId`): `Labels` (`StringIdRange`), `LabelsExpr`, `Group`. Static labels retain their source text for diagnostic locations. A label that becomes empty after trailing line breaks are removed produces a syntax error.
 - `WorkflowCallData` (`WorkflowCallId`): `Uses` + `with:` inputs and `secrets:` as key-embedded case-insensitive row maps + `InheritSecrets` flag. `WorkflowCallRef.IsSelfRepositoryReference` exposes whether the call uses the `$/` self-repository form; semantic validation enforces `$/.github/workflows/{filename}` and GitHub Enterprise Server compatibility.
 - `SnapshotData` (`SnapshotId`): job `snapshot:` section.
 - `cache-mode` has no row type. `Workflow.CacheMode` and `JobData.CacheMode` hold the scalar as a `StringNodeId`, read through `WorkflowRef.CacheMode` / `JobRef.CacheMode`. The `CacheModeKind` enum (one byte) classifies the value on the same rows. A missing key and a non-scalar value both have no string node, but their kinds are `Unspecified` and `Invalid`, respectively. A valid kind follows the decoded text (parser spec §2.6, §2.17).

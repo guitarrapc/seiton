@@ -21,10 +21,11 @@ public static partial class WorkflowParser
         SectionText stepPrefix,
         StepSchema.MappingKey firstPrimaryKey,
         TextPosition firstPrimaryMark,
-        StepSchema.FormId incomingForm)
+        StepSchema.FormId incomingForm,
+        StepParseContext context)
     {
         var firstKeyName = Encoding.UTF8.GetString(StepSchema.MappingKeyTable.Utf8Key((int)firstPrimaryKey));
-        var expectedKeys = StepSchema.GetExpectedKeys(incomingForm);
+        var expectedKeys = StepParseContextRules.GetExpectedKeys(context, incomingForm);
         var desc = StepSchema.GetUnexpectedKeyDescription(incomingForm);
         AddError(
             ref diagnostics,
@@ -37,14 +38,15 @@ public static partial class WorkflowParser
         SectionText stepPrefix,
         string keyName,
         TextPosition keyMark,
-        StepSchema.FormId form)
+        StepSchema.FormId form,
+        StepParseContext context)
     {
         if (keyMark == default)
         {
             return;
         }
 
-        var expectedKeys = StepSchema.GetExpectedKeys(form);
+        var expectedKeys = StepParseContextRules.GetExpectedKeys(context, form);
         var desc = StepSchema.GetUnexpectedKeyDescription(form);
         AddError(
             ref diagnostics,
@@ -301,7 +303,7 @@ public static partial class WorkflowParser
 
                     if (stepForm is StepSchema.FormId existingForm && existingForm != newForm)
                     {
-                        ReportPrimaryConflict(ref diagnostics, stepPrefix, firstPrimaryKey, firstPrimaryMark, newForm);
+                        ReportPrimaryConflict(ref diagnostics, stepPrefix, firstPrimaryKey, firstPrimaryMark, newForm, context);
                     }
 
                     firstPrimaryKey = stepKey;
@@ -662,17 +664,17 @@ public static partial class WorkflowParser
             switch (resolvedForm)
             {
                 case StepSchema.FormId.Run:
-                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "with", withKeyMark, resolvedForm);
+                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "with", withKeyMark, resolvedForm, context);
                     break;
                 case StepSchema.FormId.Uses:
-                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "shell", shellKeyMark, resolvedForm);
-                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "working-directory", wdKeyMark, resolvedForm);
+                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "shell", shellKeyMark, resolvedForm, context);
+                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "working-directory", wdKeyMark, resolvedForm, context);
                     break;
                 default:
-                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "shell", shellKeyMark, resolvedForm);
-                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "working-directory", wdKeyMark, resolvedForm);
-                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "with", withKeyMark, resolvedForm);
-                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "background", backgroundKeyMark, resolvedForm);
+                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "shell", shellKeyMark, resolvedForm, context);
+                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "working-directory", wdKeyMark, resolvedForm, context);
+                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "with", withKeyMark, resolvedForm, context);
+                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "background", backgroundKeyMark, resolvedForm, context);
                     break;
             }
 

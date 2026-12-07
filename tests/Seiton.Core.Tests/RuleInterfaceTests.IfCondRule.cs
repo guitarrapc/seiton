@@ -35,7 +35,7 @@ public sealed partial class RuleInterfaceTests
                     steps:
                         - run: echo ng
             """,
-            ["constant expression \"false\" in condition. remove the if: section"]),
+            ["constant expression \"false\" in condition. the condition is always false"]),
             new RuleCase(
             "ng-step-if-constant-true",
             """
@@ -96,7 +96,7 @@ public sealed partial class RuleInterfaceTests
                         - if: ${{ null }}
                           run: echo ng
             """,
-            ["constant expression \"null\" in condition. remove the if: section"]),
+            ["constant expression \"null\" in condition. the condition is always false"]),
             // regression: number literal should be detected as constant (0 = falsy)
             new RuleCase(
             "ng-step-if-number-zero",
@@ -109,7 +109,7 @@ public sealed partial class RuleInterfaceTests
                         - if: ${{ 0 }}
                           run: echo ng
             """,
-            ["constant expression \"0\" in condition. remove the if: section"]),
+            ["constant expression \"0\" in condition. the condition is always false"]),
             // regression: non-zero number is truthy
             new RuleCase(
             "ng-step-if-number-truthy",
@@ -135,7 +135,7 @@ public sealed partial class RuleInterfaceTests
                         - if: ${{ '' }}
                           run: echo ng
             """,
-            ["constant expression \"''\" in condition. remove the if: section"]),
+            ["constant expression \"''\" in condition. the condition is always false"]),
             // regression: non-empty string literal is truthy
             new RuleCase(
             "ng-step-if-nonempty-string",
@@ -213,7 +213,7 @@ public sealed partial class RuleInterfaceTests
                         - if: ' false'
                           run: echo ng
             """,
-            ["constant expression \"false\" in condition. remove the if: section"]),
+            ["constant expression \"false\" in condition. the condition is always false"]),
             // regression: block scalar newline in constant should be trimmed in message text
             new RuleCase(
             "ng-step-if-constant-block-scalar",

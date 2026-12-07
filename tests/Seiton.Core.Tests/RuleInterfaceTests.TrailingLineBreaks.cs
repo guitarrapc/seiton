@@ -4,15 +4,11 @@ using Seiton.Core.Linting.Rules;
 
 namespace Seiton.Core.Tests;
 
-// GitHub trims the trailing line breaks of `if:` and `runs-on:` in a workflow file before it reads
-// them: jobs and steps with `if: |` and `${{ false }}` were skipped, and `runs-on: |` with
-// `ubuntu-24.04` started (verified on GitHub 2026-12-07). The runner does not trim the `if:` of a
-// composite step in action.yml: such steps ran.
 public sealed partial class RuleInterfaceTests
 {
     private const string TrailingLineBreaksExpr = "${{ github.event_name == 'push' }}";
 
-    // Writes `key` with `value` in one scalar style. "|+" ends with an empty line, so the value keeps two line breaks.
+    // The empty line after "|+" distinguishes keep chomping from clip chomping.
     private static string TrailingLineBreaksScalar(string style, string keyLine, string contentIndent, string value) => style switch
     {
         "plain" => $"{keyLine} {value}\n",
@@ -68,7 +64,7 @@ public sealed partial class RuleInterfaceTests
         var messages = LintTrailingLineBreaks(new IfCondRule(), "if-cond", TrailingLineBreaksJobIf("|", "${{ false }}"), "wf.yml");
 
         await Assert.That(messages).Count().IsEqualTo(1);
-        await Assert.That(messages[0]).Contains("constant expression \"false\" in condition");
+        await Assert.That(messages[0]).IsEqualTo("constant expression \"false\" in condition. the condition is always false");
     }
 
     [Test]
@@ -137,7 +133,19 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(LintTrailingLineBreaks(new RunnerLabelRule(), "runner-label", yaml, "wf.yml")).IsEmpty();
     }
 
-    // Each label of a sequence is trimmed the same way. GitHub was only run with the scalar form.
+    [Test]
+    [Arguments("    runs-on: |+\n")]
+    [Arguments("    runs-on:\n      - self-hosted\n      - >+\n")]
+    [Arguments("    runs-on:\n      labels: |+\n")]
+    public async Task TrailingLineBreaks_RunsOn_NewlineOnlyLabel_ReportsSyntaxError(string runsOn)
+    {
+        var yaml = $"on: push\njobs:\n  build:\n{runsOn}\n    steps:\n      - run: echo ok\n";
+        using var result = new LintEngine().Check(Encoding.UTF8.GetBytes(yaml), "wf.yml");
+
+        await Assert.That(result.Diagnostics.Count(d =>
+            d.RuleId == "syntax" && d.Message.Contains("\"runs-on\" label should not be empty", StringComparison.Ordinal))).IsEqualTo(1);
+    }
+
     [Test]
     public async Task TrailingLineBreaks_RunsOn_SequenceItem_NotReported()
     {

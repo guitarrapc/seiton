@@ -1,9 +1,8 @@
-﻿namespace Seiton.Core.Linting;
+﻿namespace Seiton.Core.Parsing;
 
 /// <summary>
-/// GitHub trims the trailing line breaks of <c>if:</c> and <c>runs-on:</c> values in a workflow file
-/// before it reads them, so <c>if: |</c> with <c>${{ false }}</c> skips the job (verified on GitHub
-/// 2026-12-07). The runner does not trim the <c>if:</c> of a composite step in <c>action.yml</c>.
+/// GitHub reads workflow <c>if:</c> and <c>runs-on:</c> without trailing line breaks.
+/// The runner keeps them in a composite step's <c>if:</c>.
 /// </summary>
 internal static class TrailingLineBreaks
 {

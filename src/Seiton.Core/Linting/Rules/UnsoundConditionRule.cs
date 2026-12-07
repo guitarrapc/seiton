@@ -15,8 +15,7 @@ public sealed class UnsoundConditionRule() : RuleBase(RuleId.UnsoundCondition)
 
     public override string Name => "Unsound Condition Rule";
 
-    // GitHub trims the trailing line breaks of if: in a workflow file, so only action.yml keeps them
-    // (see TrailingLineBreaks).
+    // Workflow conditions lose the line breaks that trigger this rule.
     public override bool SupportsDocumentKind(DocumentKind documentKind)
         => documentKind == DocumentKind.ActionMetadata;
 
@@ -38,8 +37,7 @@ public sealed class UnsoundConditionRule() : RuleBase(RuleId.UnsoundCondition)
             return;
         }
 
-        // Only flag block scalars: raw value has trailing newline from clip chomping
-        if (raw[raw.Length - 1] != (byte)'\n')
+        if (raw[^1] != (byte)'\n')
         {
             return;
         }
@@ -120,22 +118,26 @@ public sealed class UnsoundConditionRule() : RuleBase(RuleId.UnsoundCondition)
         return null;
     }
 
-    private DiagnosticFix BuildFix(IndicatorInfo info)
+    private DiagnosticFix? BuildFix(IndicatorInfo info)
     {
         var yaml = Config.Utf8Yaml!;
-        // Check if there's already a chomping indicator after | or >
-        var afterIndicator = info.ByteOffset + 1;
-        if (afterIndicator < yaml.Length && yaml[afterIndicator] == (byte)'-')
+        var chompingOffset = info.ByteOffset + 1;
+        if (chompingOffset < yaml.Length && yaml[chompingOffset] is >= (byte)'1' and <= (byte)'9')
         {
-            // Already has strip chomping, no fix needed (shouldn't reach here but be safe)
-            return new DiagnosticFix(
-                info.IsLiteral ? FixDescriptionLiteral : FixDescriptionFolded,
-                [new TextEdit(info.ByteOffset, 2, info.IsLiteral ? "|-" : ">-")]);
+            chompingOffset++;
         }
 
-        // Insert '-' after the indicator
+        var chomping = chompingOffset < yaml.Length ? yaml[chompingOffset] : (byte)0;
+        if (chomping == (byte)'-')
+        {
+            return null;
+        }
+
         var description = info.IsLiteral ? FixDescriptionLiteral : FixDescriptionFolded;
-        var edit = new TextEdit(info.ByteOffset, 1, info.IsLiteral ? "|-" : ">-");
+        // YAML allows the indent digit on either side of the chomping indicator.
+        var edit = chomping == (byte)'+'
+            ? new TextEdit(chompingOffset, 1, "-")
+            : new TextEdit(info.ByteOffset, 1, info.IsLiteral ? "|-" : ">-");
         return new DiagnosticFix(description, [edit]);
     }
 }
