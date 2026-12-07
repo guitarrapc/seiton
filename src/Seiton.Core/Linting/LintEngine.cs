@@ -52,9 +52,13 @@ public sealed class LintEngine
 
     /// <summary>
     /// Online rules that were activated during the most recent <see cref="Check"/> call.
-    /// Pass to <see cref="OnlineAudit.OnlineAuditEngine.AuditAsync"/> for post-traversal async resolution.
+    /// Pass to <see cref="OnlineAudit.OnlineAuditEngine.ResolveAsync"/> to resolve their targets, then lint again
+    /// with <see cref="LintConfig.OnlineAudit"/> set to report on them.
     /// </summary>
     public IReadOnlyList<IOnlineRule> ActiveOnlineRules => _activeOnlineRules;
+
+    /// <summary>Whether <paramref name="config"/> enables an online rule of the default rule set, so that a lint needs online data first.</summary>
+    public static bool HasEnabledOnlineRule(LintConfig? config) => RuleCatalog.HasEnabledOnlineRule(config?.Rules);
 
     /// <summary>Creates a new <see cref="LintEngine"/> with the default rule set from <see cref="RuleCatalog"/>.</summary>
     public LintEngine()
@@ -361,6 +365,7 @@ public sealed class LintEngine
             config?.Verbose ?? false,
             parseResult.ExpressionArtifacts);
         _effectiveConfig.ReadWorkflowLockfile = config?.ReadWorkflowLockfile ?? true;
+        _effectiveConfig.OnlineAudit = config?.OnlineAudit;
         var effectiveConfig = _effectiveConfig;
 
         var workflowForSuppression = parseResult.Workflow ?? EmptyWorkflowForSuppression;
@@ -428,17 +433,13 @@ public sealed class LintEngine
         _ruleDiagnostics.Clear();
         for (var i = 0; i < _activeRules.Count; i++)
         {
-            var currentRuleDiagnostics = _activeRules[i].GetDiagnostics();
-            for (var j = 0; j < currentRuleDiagnostics.Count; j++)
-            {
-                var current = currentRuleDiagnostics[j];
-                if (TryGetSeverityOverride(current.RuleId, effectiveRules, out var severityOverride))
-                {
-                    current = current with { Severity = severityOverride };
-                }
+            AddRuleDiagnostics(_activeRules[i].GetDiagnostics(), effectiveRules);
+        }
 
-                _ruleDiagnostics.Add(current);
-            }
+        // Online rules report only when the config carries resolved online data.
+        for (var i = 0; i < _activeOnlineRules.Count; i++)
+        {
+            AddRuleDiagnostics(_activeOnlineRules[i].GetDiagnostics(), effectiveRules);
         }
 
         if (sortOrder == DiagnosticSortOrder.Rule)
@@ -519,6 +520,20 @@ public sealed class LintEngine
         }
 
         return BuildLintResultWithSuppression(parseResult, arena, documentKind, activeRuleCount, disabledRuleCount, disabledRuleIdsSnapshot);
+    }
+
+    private void AddRuleDiagnostics(IReadOnlyList<Diagnostic> ruleDiagnostics, IReadOnlyDictionary<string, RuleConfig>? effectiveRules)
+    {
+        for (var j = 0; j < ruleDiagnostics.Count; j++)
+        {
+            var current = ruleDiagnostics[j];
+            if (TryGetSeverityOverride(current.RuleId, effectiveRules, out var severityOverride))
+            {
+                current = current with { Severity = severityOverride };
+            }
+
+            _ruleDiagnostics.Add(current);
+        }
     }
 
     private (int ActiveRuleCount, string[] DisabledRuleIds) GetRuleActivationMetadataForDocumentKind(
@@ -727,7 +742,7 @@ public sealed class LintEngine
         };
     }
 
-    private static bool IsRuleEnabled(string? ruleId, IReadOnlyDictionary<string, RuleConfig>? rules)
+    internal static bool IsRuleEnabled(string? ruleId, IReadOnlyDictionary<string, RuleConfig>? rules)
     {
         if (!TryGetRuleConfig(ruleId, rules, out var ruleConfig))
         {

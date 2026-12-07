@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
 namespace Seiton.Core.Linting.Lockfile;
@@ -61,8 +62,21 @@ internal readonly struct WorkflowLock
     internal ActionsLockfileVersionError VersionError { get; }
 
     /// <summary>Whether the lockfile records the ref of a remote action reference.</summary>
-    internal bool Covers(ReadOnlySpan<byte> uses)
+    internal bool Covers(ReadOnlySpan<byte> uses) => TryFindPin(uses, out _);
+
+    /// <summary>
+    /// Gets the SHA-1 commit that GitHub runs for a step of an onboarded workflow. Returns <c>false</c> when the
+    /// lockfile does not cover the step, or covers it with a SHA-256 commit.
+    /// </summary>
+    internal bool TryGetLockedCommit(ReadOnlySpan<byte> uses, [NotNullWhen(true)] out string? commit)
     {
+        commit = Status == WorkflowLockStatus.Onboarded && TryFindPin(uses, out var pin) ? pin.Sha1Commit : null;
+        return commit is not null;
+    }
+
+    private bool TryFindPin(ReadOnlySpan<byte> uses, out ActionsLockfilePin pin)
+    {
+        pin = default;
         if (_pins is null || !TryParseActionReference(uses, out var owner, out var repo, out var reference))
         {
             return false;
@@ -72,6 +86,7 @@ internal readonly struct WorkflowLock
         {
             if (_pins[i].Matches(owner, repo, reference))
             {
+                pin = _pins[i];
                 return true;
             }
         }

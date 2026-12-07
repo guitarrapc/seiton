@@ -2,11 +2,30 @@
 using Seiton.Core.Linting;
 using Seiton.Core.Linting.OnlineAudit;
 using Seiton.Core.Linting.PinRemediation;
+using Seiton.Core.Parsing;
 
 namespace Seiton.Core.Tests;
 
 public sealed class OnlineAuditEngineTests
 {
+    private const string Sha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    private static readonly string ShaStep = $"""
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            steps:
+              - uses: actions/checkout@{Sha}
+        """;
+
+    private const string TagStep = """
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            steps:
+              - uses: actions/checkout@v4
+        """;
+
     private static LintConfig EnableAllOnlineRules() => new()
     {
         Rules = new Dictionary<string, RuleConfig>(StringComparer.Ordinal)
@@ -18,64 +37,90 @@ public sealed class OnlineAuditEngineTests
         },
     };
 
-    [Test]
-    public async Task AuditAsync_PassThrough_WhenProvidersReturnNoData()
-    {
-        var engine = new LintEngine();
-        var source = Encoding.UTF8.GetBytes(
-            """
-            jobs:
-              build:
-                runs-on: ubuntu-latest
-                steps:
-                  - uses: actions/checkout@v4
-            """);
-        using var lintResult = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
+    private static OnlineAuditEngine CreateAudit(Func<string, string, string, ActionRefResolution> resolve, NetworkConfig? network = null)
+        => new(null, new DelegateActionRefResolver((owner, repo, reference, _) => Task.FromResult(resolve(owner, repo, reference))), network ?? new NetworkConfig());
 
-        var auditEngine = new OnlineAuditEngine(
+    /// <summary>Lints once to collect the targets, resolves them, and lints again with the results.</summary>
+    private static async Task<Diagnostic[]> LintOnlineAsync(string yaml, OnlineAuditEngine audit, LintConfig? config = null)
+    {
+        config ??= EnableAllOnlineRules();
+        var engine = new LintEngine();
+        var source = Encoding.UTF8.GetBytes(yaml);
+        using (engine.Check(source, "workflow.yml", config))
+        {
+        }
+
+        await audit.ResolveAsync(engine.ActiveOnlineRules);
+        config.OnlineAudit = audit.Results;
+        using var result = engine.Check(source, "workflow.yml", config);
+        return [.. result.CopyDiagnostics().Where(static d => d.RuleId is "impostor-commit" or "ref-confusion" or "stale-action-refs" or "known-vulnerable-actions")];
+    }
+
+    [Test]
+    public async Task ResolveAsync_NoDiagnostics_WhenProvidersReturnNoData()
+    {
+        var audit = new OnlineAuditEngine(
             new DelegateActionAdvisoryProvider((_, _, _, _) => Task.FromResult<ActionAdvisory?>(null)),
             new DelegateActionRefResolver((_, _, _, _) => Task.FromResult(new ActionRefResolution())),
             new NetworkConfig());
 
-        var result = await auditEngine.AuditAsync(lintResult, engine.ActiveOnlineRules);
+        var diagnostics = await LintOnlineAsync(TagStep, audit);
 
-        await Assert.That(result.Diagnostics.Length).IsEqualTo(lintResult.Diagnostics.Length);
-        await Assert.That(result.AddedCount).IsEqualTo(0);
-        await Assert.That(result.SkippedCount).IsEqualTo(0);
-        await Assert.That(result.FailedCount).IsEqualTo(0);
+        await Assert.That(diagnostics).IsEmpty();
+        await Assert.That(audit.Results.SkippedCount).IsEqualTo(0);
+        await Assert.That(audit.Results.FailedCount).IsEqualTo(0);
     }
 
     [Test]
-    public async Task AuditAsync_ReturnsPassThrough_WhenOnlineRulesNotEnabled()
+    public async Task ResolveAsync_ResolvesNothing_WhenOnlineRulesNotEnabled()
     {
+        var calls = 0;
         var engine = new LintEngine();
-        var source = Encoding.UTF8.GetBytes(
-            """
-            jobs:
-              build:
-                runs-on: ubuntu-latest
-                steps:
-                  - uses: actions/checkout@v4
-            """);
-        // No config enabling online rules — they're opt-in
-        using var lintResult = engine.Check(source, "workflow.yml");
+        using (engine.Check(Encoding.UTF8.GetBytes(TagStep), "workflow.yml"))
+        {
+        }
 
-        var auditEngine = new OnlineAuditEngine(
-            new DelegateActionAdvisoryProvider((_, _, _, _) => Task.FromResult<ActionAdvisory?>(new ActionAdvisory("GHSA-test", "desc"))),
-            new DelegateActionRefResolver((_, _, _, _) => Task.FromResult(new ActionRefResolution())),
-            new NetworkConfig());
-
-        var result = await auditEngine.AuditAsync(lintResult, engine.ActiveOnlineRules);
+        var audit = CreateAudit((_, _, _) =>
+        {
+            calls++;
+            return default;
+        });
+        var resolved = await audit.ResolveAsync(engine.ActiveOnlineRules);
 
         await Assert.That(engine.ActiveOnlineRules.Count).IsEqualTo(0);
-        await Assert.That(result.AddedCount).IsEqualTo(0);
+        await Assert.That(resolved).IsEqualTo(0);
+        await Assert.That(calls).IsEqualTo(0);
     }
 
     [Test]
-    public async Task AuditAsync_AddsExpectedDiagnostics_ForWorkflowCallAndStepUses()
+    public async Task Check_WithoutResults_ReportsNoOnlineDiagnostics()
     {
+        // The lint that collects the targets has no data yet, so it must not report.
         var engine = new LintEngine();
-        var source = Encoding.UTF8.GetBytes(
+        using var result = engine.Check(Encoding.UTF8.GetBytes(ShaStep), "workflow.yml", EnableAllOnlineRules());
+
+        await Assert.That(result.CopyDiagnostics().Any(static d => d.RuleId is "impostor-commit" or "stale-action-refs")).IsFalse();
+        await Assert.That(engine.ActiveOnlineRules[0].CollectedTargets.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ResolveAsync_AddsExpectedDiagnostics_ForWorkflowCallAndStepUses()
+    {
+        var audit = new OnlineAuditEngine(
+            new DelegateActionAdvisoryProvider((owner, repo, reference, _) =>
+                Task.FromResult(owner == "actions" && repo == "setup-go" && reference == "main"
+                    ? new ActionAdvisory("GHSA-test", "known compromise")
+                    : null)),
+            new DelegateActionRefResolver((owner, repo, _, _) => Task.FromResult((owner, repo) switch
+            {
+                ("actions", "checkout") => new ActionRefResolution(CommitExists: true, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Reachable),
+                ("actions", "setup-go") => new ActionRefResolution(CommitExists: false, HasBranchReference: true, HasTagReference: true, IsTaggedCommit: false, Reachability: CommitReachability.Unknown),
+                ("octo-org", "reusable") => new ActionRefResolution(CommitExists: false, HasBranchReference: true, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Unknown),
+                _ => new ActionRefResolution(),
+            })),
+            new NetworkConfig());
+
+        var diagnostics = await LintOnlineAsync(
             """
             jobs:
               call-reusable:
@@ -85,185 +130,79 @@ public sealed class OnlineAuditEngineTests
                 steps:
                   - uses: actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
                   - uses: actions/setup-go@main
-            """);
-        using var lintResult = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
+            """,
+            audit);
 
-        var auditEngine = new OnlineAuditEngine(
-            new DelegateActionAdvisoryProvider((owner, repo, reference, _) =>
-            {
-                if (owner == "actions" && repo == "setup-go" && reference == "main")
-                {
-                    return Task.FromResult<ActionAdvisory?>(new ActionAdvisory("GHSA-test", "known compromise"));
-                }
-
-                return Task.FromResult<ActionAdvisory?>(null);
-            }),
-            new DelegateActionRefResolver((owner, repo, reference, _) =>
-            {
-                if (owner == "actions" && repo == "checkout")
-                {
-                    return Task.FromResult(new ActionRefResolution(
-                        CommitExists: true,
-                        HasBranchReference: false,
-                        HasTagReference: false,
-                        IsTaggedCommit: false,
-                        IsReachable: true));
-                }
-
-                if (owner == "actions" && repo == "setup-go")
-                {
-                    return Task.FromResult(new ActionRefResolution(
-                        CommitExists: false,
-                        HasBranchReference: true,
-                        HasTagReference: true,
-                        IsTaggedCommit: false,
-                        IsReachable: false));
-                }
-
-                if (owner == "octo-org" && repo == "reusable")
-                {
-                    return Task.FromResult(new ActionRefResolution(
-                        CommitExists: false,
-                        HasBranchReference: true,
-                        HasTagReference: false,
-                        IsTaggedCommit: false,
-                        IsReachable: false));
-                }
-
-                return Task.FromResult(new ActionRefResolution());
-            }),
-            new NetworkConfig());
-
-        var result = await auditEngine.AuditAsync(lintResult, engine.ActiveOnlineRules);
-        var added = result.Diagnostics.Skip(lintResult.Diagnostics.Length).ToArray();
-
-        await Assert.That(result.AddedCount).IsEqualTo(3);
-        await Assert.That(added.Any(x => x.RuleId == "known-vulnerable-actions" && x.Message.Contains("actions/setup-go@main", StringComparison.Ordinal))).IsTrue();
-        await Assert.That(added.Any(x => x.RuleId == "ref-confusion" && x.Message.Contains("actions/setup-go@main", StringComparison.Ordinal))).IsTrue();
-        await Assert.That(added.Any(x => x.RuleId == "stale-action-refs" && x.Message.Contains("actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(diagnostics.Length).IsEqualTo(3);
+        await Assert.That(diagnostics.Any(x => x.RuleId == "known-vulnerable-actions" && x.Message.Contains("actions/setup-go@main", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(diagnostics.Any(x => x.RuleId == "ref-confusion" && x.Message.Contains("actions/setup-go@main", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(diagnostics.Any(x => x.RuleId == "stale-action-refs" && x.Message.Contains("actions/checkout@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", StringComparison.Ordinal))).IsTrue();
     }
 
     [Test]
-    public async Task AuditAsync_AddsImpostorCommit_WhenShaMissing()
+    public async Task ResolveAsync_AddsImpostorCommit_WhenShaMissing()
     {
-        var engine = new LintEngine();
-        var source = Encoding.UTF8.GetBytes(
-            """
-            jobs:
-              build:
-                runs-on: ubuntu-latest
-                steps:
-                  - uses: actions/checkout@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-            """);
-        using var lintResult = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
+        var audit = CreateAudit(static (_, _, _) => new ActionRefResolution(CommitExists: false, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Unknown));
 
-        var auditEngine = new OnlineAuditEngine(
-            null,
-            new DelegateActionRefResolver((_, _, _, _) => Task.FromResult(new ActionRefResolution(
-                CommitExists: false,
-                HasBranchReference: false,
-                HasTagReference: false,
-                IsTaggedCommit: false,
-                IsReachable: false))),
-            new NetworkConfig());
+        var diagnostics = await LintOnlineAsync(ShaStep, audit);
 
-        var result = await auditEngine.AuditAsync(lintResult, engine.ActiveOnlineRules);
-
-        await Assert.That(result.AddedCount).IsEqualTo(1);
-        await Assert.That(result.Diagnostics.Any(x => x.RuleId == "impostor-commit")).IsTrue();
+        await Assert.That(diagnostics.Length).IsEqualTo(1);
+        await Assert.That(diagnostics[0].RuleId).IsEqualTo("impostor-commit");
+        await Assert.That(diagnostics[0].Message).Contains($"pins commit '{Sha}' that is not reachable in 'actions/checkout'");
     }
 
     [Test]
-    public async Task AuditAsync_ContinuesWhenFailOpenTrue_AndCountsFailures()
+    public async Task ResolveAsync_ContinuesWhenOnErrorSkip_AndCountsFailures()
     {
-        var engine = new LintEngine();
-        var source = Encoding.UTF8.GetBytes(
-            """
-            jobs:
-              build:
-                runs-on: ubuntu-latest
-                steps:
-                  - uses: actions/checkout@v4
-            """);
-        using var lintResult = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
-
-        var auditEngine = new OnlineAuditEngine(
+        var audit = new OnlineAuditEngine(
             null,
             new DelegateActionRefResolver((_, _, _, _) => throw new InvalidOperationException("boom")),
             new NetworkConfig());
 
-        var result = await auditEngine.AuditAsync(lintResult, engine.ActiveOnlineRules);
+        var diagnostics = await LintOnlineAsync(TagStep, audit);
 
-        await Assert.That(result.AddedCount).IsEqualTo(0);
-        await Assert.That(result.FailedCount).IsEqualTo(1);
+        await Assert.That(diagnostics).IsEmpty();
+        await Assert.That(audit.Results.FailedCount).IsEqualTo(1);
     }
 
     [Test]
-    public async Task AuditAsync_ThrowsWhenFailOpenFalse()
+    public async Task ResolveAsync_ThrowsWhenOnErrorFail()
     {
-        var engine = new LintEngine();
-        var source = Encoding.UTF8.GetBytes(
-            """
-            jobs:
-              build:
-                runs-on: ubuntu-latest
-                steps:
-                  - uses: actions/checkout@v4
-            """);
-        using var lintResult = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
-
-        var auditEngine = new OnlineAuditEngine(
+        var audit = new OnlineAuditEngine(
             null,
             new DelegateActionRefResolver((_, _, _, _) => throw new InvalidOperationException("boom")),
             new NetworkConfig { OnError = NetworkErrorMode.Fail });
 
-        await Assert.That(async () => await auditEngine.AuditAsync(lintResult, engine.ActiveOnlineRules))
-            .Throws<InvalidOperationException>();
+        await Assert.That(async () => await LintOnlineAsync(TagStep, audit)).Throws<InvalidOperationException>();
     }
 
     [Test]
-    public async Task AuditAsync_ProcessesAllActions_WhenNoIgnoreConfig()
+    public async Task ResolveAsync_AskedAgain_DoesNotResolveKnownTargets()
     {
+        var calls = 0;
+        var audit = CreateAudit((_, _, _) =>
+        {
+            Interlocked.Increment(ref calls);
+            return default;
+        });
         var engine = new LintEngine();
-        var source = Encoding.UTF8.GetBytes(
-            """
-            jobs:
-              build:
-                runs-on: ubuntu-latest
-                steps:
-                  - uses: actions/checkout@v4
-            """);
-        using var lintResult = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
+        using (engine.Check(Encoding.UTF8.GetBytes(TagStep), "workflow.yml", EnableAllOnlineRules()))
+        {
+        }
 
-        var auditEngine = new OnlineAuditEngine(
-            new DelegateActionAdvisoryProvider((_, _, _, _) => Task.FromResult<ActionAdvisory?>(new ActionAdvisory("GHSA-test", "desc"))),
-            new DelegateActionRefResolver((_, _, _, _) => Task.FromResult(new ActionRefResolution(
-                CommitExists: false,
-                HasBranchReference: true,
-                HasTagReference: true,
-                IsTaggedCommit: false,
-                IsReachable: false))),
-            new NetworkConfig());
+        var first = await audit.ResolveAsync(engine.ActiveOnlineRules);
+        var second = await audit.ResolveAsync(engine.ActiveOnlineRules);
 
-        var result = await auditEngine.AuditAsync(lintResult, engine.ActiveOnlineRules);
-
-        await Assert.That(result.AddedCount).IsGreaterThanOrEqualTo(0);
-        await Assert.That(result.SkippedCount).IsEqualTo(0);
+        await Assert.That(first).IsEqualTo(1);
+        await Assert.That(second).IsEqualTo(0);
+        await Assert.That(calls).IsEqualTo(1);
     }
 
     [Test]
     public async Task ActiveOnlineRules_ContainsAllFourRules_WhenEnabled()
     {
         var engine = new LintEngine();
-        var source = Encoding.UTF8.GetBytes(
-            """
-            jobs:
-              build:
-                runs-on: ubuntu-latest
-                steps:
-                  - uses: actions/checkout@v4
-            """);
-        using var ignored = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
+        using var ignored = engine.Check(Encoding.UTF8.GetBytes(TagStep), "workflow.yml", EnableAllOnlineRules());
 
         await Assert.That(engine.ActiveOnlineRules.Count).IsEqualTo(4);
         var ruleIds = engine.ActiveOnlineRules.Select(r => r.Id).OrderBy(id => id).ToArray();
@@ -294,197 +233,129 @@ public sealed class OnlineAuditEngineTests
             """);
         using var ignored = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
 
-        // Each online rule should have collected 3 remote targets (excluding local and docker)
         for (var i = 0; i < engine.ActiveOnlineRules.Count; i++)
         {
-            var rule = engine.ActiveOnlineRules[i];
             // org/repo (workflow call) + actions/checkout = 2 remote targets
-            await Assert.That(rule.CollectedTargets.Count).IsEqualTo(2);
+            await Assert.That(engine.ActiveOnlineRules[i].CollectedTargets.Count).IsEqualTo(2);
         }
     }
 
     [Test]
-    public async Task AuditAsync_MatchingIgnoreActions_Skips_DoesNotCallProviders()
+    public async Task ResolveAsync_MatchingIgnoreActions_Skips_DoesNotCallProviders()
     {
-        var engine = new LintEngine();
-        var source = Encoding.UTF8.GetBytes(
-            """
-            jobs:
-              build:
-                runs-on: ubuntu-latest
-                steps:
-                  - uses: actions/checkout@v4
-            """);
-        using var lintResult = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
-
-        var advisoryThrows = new DelegateActionAdvisoryProvider((_, _, _, _) =>
-            throw new InvalidOperationException("advisory"));
-        var refThrows = new DelegateActionRefResolver((_, _, _, _) =>
-            throw new InvalidOperationException("resolver"));
-
-        var auditEngine = new OnlineAuditEngine(
-            advisoryThrows,
-            refThrows,
+        var audit = new OnlineAuditEngine(
+            new DelegateActionAdvisoryProvider((_, _, _, _) => throw new InvalidOperationException("advisory")),
+            new DelegateActionRefResolver((_, _, _, _) => throw new InvalidOperationException("resolver")),
             new NetworkConfig(),
             [new IgnoreActionEntry("actions/*", "v4")]);
 
-        var result = await auditEngine.AuditAsync(lintResult, engine.ActiveOnlineRules);
+        var diagnostics = await LintOnlineAsync(TagStep, audit);
 
-        await Assert.That(result.SkippedCount).IsEqualTo(1);
-        await Assert.That(result.FailedCount).IsEqualTo(0);
+        await Assert.That(diagnostics).IsEmpty();
+        await Assert.That(audit.Results.SkippedCount).IsEqualTo(1);
+        await Assert.That(audit.Results.FailedCount).IsEqualTo(0);
     }
 
     [Test]
-    public async Task AuditAsync_WildcardNonMatch_AdvisoryRuns()
+    public async Task ResolveAsync_WildcardNonMatch_AdvisoryRuns()
     {
-        var engine = new LintEngine();
-        var source = Encoding.UTF8.GetBytes(
-            """
-            jobs:
-              build:
-                runs-on: ubuntu-latest
-                steps:
-                  - uses: actions/checkout@v4
-            """);
-
-        using var lintResult = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
-
         var calls = 0;
-
-        var auditEngine = new OnlineAuditEngine(
+        var audit = new OnlineAuditEngine(
             new DelegateActionAdvisoryProvider((_, _, _, _) =>
             {
                 Interlocked.Increment(ref calls);
                 return Task.FromResult<ActionAdvisory?>(null);
             }),
-            new DelegateActionRefResolver((_, _, _, _) =>
-                Task.FromResult(new ActionRefResolution())),
+            new DelegateActionRefResolver((_, _, _, _) => Task.FromResult(new ActionRefResolution())),
             new NetworkConfig(),
             [new IgnoreActionEntry("other-org/*", "*")]);
 
-        var result = await auditEngine.AuditAsync(lintResult, engine.ActiveOnlineRules);
+        _ = await LintOnlineAsync(TagStep, audit);
 
-        await Assert.That(result.SkippedCount).IsEqualTo(0);
+        await Assert.That(audit.Results.SkippedCount).IsEqualTo(0);
         await Assert.That(calls).IsEqualTo(1);
     }
 
     [Test]
-    public async Task AuditAsync_AddsImpostorCommit_WhenCommitExistsButNotReachable()
+    public async Task ResolveAsync_ImpostorCommit_ByReachability()
     {
-        var engine = new LintEngine();
-        var source = Encoding.UTF8.GetBytes(
-            """
-            jobs:
-              build:
-                runs-on: ubuntu-latest
-                steps:
-                  - uses: actions/checkout@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-            """);
-        using var lintResult = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
+        var cases = new (string Name, ActionRefResolution Resolution, bool Expected)[]
+        {
+            ("unreachable", new(CommitExists: true, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Unreachable), true),
+            ("tagged", new(CommitExists: true, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: true, Reachability: CommitReachability.Reachable), false),
+            ("in the history of a branch", new(CommitExists: true, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Reachable), false),
+            ("reachability unknown", new(CommitExists: true, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Unknown), false),
+        };
 
-        var auditEngine = new OnlineAuditEngine(
-            null,
-            new DelegateActionRefResolver((_, _, _, _) => Task.FromResult(new ActionRefResolution(
-                CommitExists: true,
-                HasBranchReference: false,
-                HasTagReference: false,
-                IsTaggedCommit: false,
-                IsReachable: false))),
-            new NetworkConfig());
+        foreach (var (name, resolution, expected) in cases)
+        {
+            var diagnostics = await LintOnlineAsync(ShaStep, CreateAudit((_, _, _) => resolution));
 
-        var result = await auditEngine.AuditAsync(lintResult, engine.ActiveOnlineRules);
-
-        await Assert.That(result.AddedCount).IsEqualTo(1);
-        await Assert.That(result.Diagnostics.Any(x => x.RuleId == "impostor-commit" && x.Message.Contains("impostor commit from a fork", StringComparison.Ordinal))).IsTrue();
+            var impostor = diagnostics.Where(static d => d.RuleId == "impostor-commit").ToArray();
+            await Assert.That(impostor.Length).IsEqualTo(expected ? 1 : 0).Because(name);
+            if (expected)
+            {
+                await Assert.That(impostor[0].Message).Contains("is not in the history of any branch or tag (possible impostor commit from a fork)").Because(name);
+            }
+        }
     }
 
     [Test]
-    public async Task AuditAsync_NoImpostorCommit_WhenCommitIsTagged()
+    public async Task ResolveAsync_StaleActionRefs_ByTagState()
     {
-        var engine = new LintEngine();
-        var source = Encoding.UTF8.GetBytes(
-            """
-            jobs:
-              build:
-                runs-on: ubuntu-latest
-                steps:
-                  - uses: actions/checkout@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-            """);
-        using var lintResult = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
+        var cases = new (string Name, ActionRefResolution Resolution, bool Expected)[]
+        {
+            ("untagged and reachable", new(CommitExists: true, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Reachable), true),
+            ("untagged and reachability unknown", new(CommitExists: true, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Unknown), true),
+            ("tagged", new(CommitExists: true, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: true, Reachability: CommitReachability.Reachable), false),
+            ("tag list incomplete", new(CommitExists: true, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Reachable, IsTagListComplete: false), false),
+            // impostor-commit reports this one.
+            ("unreachable", new(CommitExists: true, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Unreachable), false),
+            ("missing", new(CommitExists: false, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Unknown), false),
+        };
 
-        var auditEngine = new OnlineAuditEngine(
-            null,
-            new DelegateActionRefResolver((_, _, _, _) => Task.FromResult(new ActionRefResolution(
-                CommitExists: true,
-                HasBranchReference: false,
-                HasTagReference: false,
-                IsTaggedCommit: true,
-                IsReachable: true))),
-            new NetworkConfig());
+        foreach (var (name, resolution, expected) in cases)
+        {
+            var diagnostics = await LintOnlineAsync(ShaStep, CreateAudit((_, _, _) => resolution));
 
-        var result = await auditEngine.AuditAsync(lintResult, engine.ActiveOnlineRules);
-
-        await Assert.That(result.Diagnostics.Any(x => x.RuleId == "impostor-commit")).IsFalse();
+            await Assert.That(diagnostics.Count(static d => d.RuleId == "stale-action-refs")).IsEqualTo(expected ? 1 : 0).Because(name);
+        }
     }
 
     [Test]
-    public async Task AuditAsync_NoImpostorCommit_WhenCommitIsBranchHead()
+    public async Task ResolveAsync_SeverityOverride_AppliesToOnlineDiagnostics()
     {
-        var engine = new LintEngine();
-        var source = Encoding.UTF8.GetBytes(
-            """
-            jobs:
-              build:
-                runs-on: ubuntu-latest
-                steps:
-                  - uses: actions/checkout@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-            """);
-        using var lintResult = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
+        var config = new LintConfig
+        {
+            Rules = new Dictionary<string, RuleConfig>(StringComparer.Ordinal)
+            {
+                [RuleId.ImpostorCommit.ToId()] = new() { Enabled = true, Severity = DiagnosticSeverity.Warning },
+            },
+        };
+        var audit = CreateAudit(static (_, _, _) => new ActionRefResolution(CommitExists: false, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Unknown));
 
-        var auditEngine = new OnlineAuditEngine(
-            null,
-            new DelegateActionRefResolver((_, _, _, _) => Task.FromResult(new ActionRefResolution(
-                CommitExists: true,
-                HasBranchReference: false,
-                HasTagReference: false,
-                IsTaggedCommit: false,
-                IsReachable: true))),
-            new NetworkConfig());
+        var diagnostics = await LintOnlineAsync(ShaStep, audit, config);
 
-        var result = await auditEngine.AuditAsync(lintResult, engine.ActiveOnlineRules);
-
-        await Assert.That(result.Diagnostics.Any(x => x.RuleId == "impostor-commit")).IsFalse();
+        await Assert.That(diagnostics.Length).IsEqualTo(1);
+        await Assert.That(diagnostics[0].Severity).IsEqualTo(DiagnosticSeverity.Warning);
     }
 
     [Test]
-    public async Task AuditAsync_StaleRefs_SkipsUnreachableCommit()
+    public async Task ResolveAsync_InlineSuppression_AppliesToOnlineDiagnostics()
     {
-        var engine = new LintEngine();
-        var source = Encoding.UTF8.GetBytes(
-            """
+        var yaml = $"""
             jobs:
               build:
                 runs-on: ubuntu-latest
                 steps:
-                  - uses: actions/checkout@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-            """);
-        using var lintResult = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
+                  # seiton: disable-next-line impostor-commit
+                  - uses: actions/checkout@{Sha}
+            """;
+        var audit = CreateAudit(static (_, _, _) => new ActionRefResolution(CommitExists: false, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Unknown));
 
-        var auditEngine = new OnlineAuditEngine(
-            null,
-            new DelegateActionRefResolver((_, _, _, _) => Task.FromResult(new ActionRefResolution(
-                CommitExists: true,
-                HasBranchReference: false,
-                HasTagReference: false,
-                IsTaggedCommit: false,
-                IsReachable: false))),
-            new NetworkConfig());
+        var diagnostics = await LintOnlineAsync(yaml, audit);
 
-        var result = await auditEngine.AuditAsync(lintResult, engine.ActiveOnlineRules);
-
-        // impostor-commit should fire, but stale-action-refs should NOT (defers to impostor-commit)
-        await Assert.That(result.Diagnostics.Any(x => x.RuleId == "impostor-commit")).IsTrue();
-        await Assert.That(result.Diagnostics.Any(x => x.RuleId == "stale-action-refs")).IsFalse();
+        await Assert.That(diagnostics).IsEmpty();
     }
 
     private sealed class DelegateActionAdvisoryProvider(

@@ -31,7 +31,7 @@ Features:
 
 - **Security-first rules** — template injection, unpinned actions/images, dangerous triggers, secret misuse, and more.
 - **Correctness checks** — job structure, needs-graph cycles, glob syntax, shell names, ID naming, expression type-checking.
-- **Supply-chain hygiene** — unpinned `uses:`, archived actions, known vulnerable actions (online), impostor commits (online).
+- **Supply-chain hygiene** — unpinned `uses:`, archived actions, impostor commits and ambiguous or untagged action refs (online, opt-in).
 - **Auto-fix support** — `seiton --fix` applies machine-safe remediations in place (including network-assisted SHA/digest pinning).
 - **Multiple output formats** — `text` (default locally), `github-actions` (default on GitHub Actions: job summary Markdown + rich stdout), `json`, `sarif` (GitHub Advanced Security), plus `flow-json` / `flow-mermaid` for workflow structure (same contract as the Playground Flow tab).
 - **Config file** — optional `.github/seiton.yaml` for rule tuning, exclusions, and network options.

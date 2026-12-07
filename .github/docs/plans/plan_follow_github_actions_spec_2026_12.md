@@ -6,15 +6,15 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are merged in #240. F11 and F14 are on `main` (`76a70119`). F12 (`2f07dc38`) and F15 are implemented on `refuse`. F13 is implemented on `refuse` (`043a3f76` and `bbc37149`). The other findings are not started.
+F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are merged in #240. F11 and F14 are on `main` (`76a70119`). F12, F13, and F15 are merged in #241. F1 (online rules) is implemented on `follow-spec/f1-online` (2026-12-07), not merged. F16 is not started.
 
 | Item | Value |
 |---|---|
 | Audit date | 2026-12-01 |
 | Base commit | `24f5984` (`main`) |
 | Latest release | 1.8.0 |
-| Findings | 15 (6 high, 6 medium, 3 low). F15 was added on 2026-12-03 (§1). |
-| Decisions open | 6 (§5). None needs the owner's decision. D1, D2, D3, D5, D11, and D12 are decided. |
+| Findings | 16 (6 high, 7 medium, 3 low). F15 was added on 2026-12-03 (§1). F16 was added on 2026-12-07 during F1 (§3.16). |
+| Decisions open | 8 (§5). None needs the owner's decision. D1, D2, D3, D5, D11, and D12 are decided. |
 
 ## 1. How the gaps were found
 
@@ -30,7 +30,7 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 
 | ID | Priority | Upstream fact | Seiton today | Effect | Evidence | Status |
 |---|---|---|---|---|---|---|
-| F1 | High | Workflow dependency lockfiles are generally available (2026-10-28) | Offline rules: implemented. Before: `actions.lock` was ignored. Online rules still ignore it | Before: false positive, and `--fix` made the workflow disagree with its lockfile | Reproduced (dry run), upstream guide | Offline rules: done (#233). Online rules: not started |
+| F1 | High | Workflow dependency lockfiles are generally available (2026-10-28) | Offline rules: implemented. Online rules: check the locked commit. Before: `actions.lock` was ignored, and the CLI never ran online rules | Before: false positive, and `--fix` made the workflow disagree with its lockfile | Reproduced (dry run), upstream guide | Offline rules: done (#233). Online rules: implemented (2026-12-07), not merged (§3.1) |
 | F2 | High | Node 20 removed (2026-09-23) | Only node12 and node16 are known as deprecated | Missed finding | Reproduced | Done (#239) |
 | F3 | High | `ubuntu-22.04*` deprecated (2026-09-17), VS2026 labels deprecated (2026-12-01) | `deprecated-labels.json` is empty and no rule reads it | Missed finding | Reproduced | Done (`2be67653`) |
 | F4 | High | Only seven triggers may write the default-branch cache | Three low-trust triggers are built in | Missed finding | Reproduced | Done (#240) |
@@ -41,9 +41,10 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 | F9 | Medium | `ubuntu-latest` is 26.04, `macos-latest` is 26 | `fix-mapping` examples use 24.04 and 15 | Copying the example downgrades the image | Source | Done (`2be67653`) |
 | F10 | Medium | A called workflow may not request more cache access than its caller allows | Not checked | Missed finding | Reproduced | Done (#240) |
 | F11 | Medium | `pull_request_target` is blocked by default in public repositories from 2026-12-02 | `dangerous-triggers` documentation does not say so | Outdated guidance | Documentation | Done (`76a70119`) |
-| F15 | Medium | The server trims trailing newlines in `if:` and `runs-on:` | A block scalar with a trailing newline is reported in both fields | False-positive warnings | Reproduced, upstream pull request, run on GitHub | Implemented (2026-12-07), not merged (§3.15) |
-| F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced, run on GitHub | Done (`2f07dc38`) |
-| F13 | Low | Documented limits: 500 KB per workflow file, 21,000 characters per `run`, step `timeout-minutes` integer up to 360 | Not checked | Missed finding | Reproduced, run on GitHub | Implemented on `refuse` (§3.13) |
+| F15 | Medium | The server trims trailing newlines in `if:` and `runs-on:` | A block scalar with a trailing newline is reported in both fields | False-positive warnings | Reproduced, upstream pull request, run on GitHub | Done (#241) |
+| F16 | Medium | — | `known-vulnerable-actions` has no advisory source and reports nothing | Missed findings for users who enable it | Source | Not started (§3.16) |
+| F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced, run on GitHub | Done (#241) |
+| F13 | Low | Documented limits: 500 KB per workflow file, 21,000 characters per `run`, step `timeout-minutes` integer up to 360 | Not checked | Missed finding | Reproduced, run on GitHub | Done (#241) |
 | F14 | Low | Archived actions, removed events, deprecated inputs | Short lists and old examples | Missed findings, outdated examples | Partly reproduced | Done (`76a70119`) |
 
 ## 3. Work items
@@ -86,7 +87,27 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 4. Reusable workflow calls, `action.yml`, and container images keep today's behavior.
 5. A lockfile that is malformed, oversized, reached through a reparse point, or of a newer version grants no relaxation. The CLI prints one notice per lockfile.
 
-**Second part, separate pull request.** `known-vulnerable-actions`, `impostor-commit`, `ref-confusion`, and `stale-action-refs` should evaluate the locked commit instead of the symbolic ref. zizmor 1.33 did this for `impostor-commit` and `ref-confusion`.
+**Second part, separate pull request.** `known-vulnerable-actions`, `impostor-commit`, `ref-confusion`, and `stale-action-refs` should evaluate the locked commit instead of the symbolic ref.
+
+Implemented on `follow-spec/f1-online` (2026-12-07). The contract is `Seiton_Linter_spec.md` §4.5.7.
+
+- **Found first:** the CLI never ran the online rules. `OnlineAuditEngine` existed, but no command called it, and its diagnostics bypassed severity overrides and suppression. The owner chose to wire `check` and `fix` in the same change. Users who had enabled an online rule now get API calls and reports.
+- **Wiring:** a first lint collects the targets of all files, one lookup per `owner/repo@ref` resolves them, and the lint that reports reads the results from `LintConfig.OnlineAudit`. A ref that a fix writes is resolved before the final lint of that file.
+- **Locked commit:** `impostor-commit` and `stale-action-refs` check the locked SHA-1 commit of a covered step. `ref-confusion` checks the ref as written (D13).
+- **Correction to the audit:** zizmor 1.33 does not evaluate the locked commit. It skips `impostor-commit` and `ref-confusion` for a locked step (zizmor #2534, #2536). Seiton checks instead, so nothing is relaxed.
+- **Resolver bugs that would have caused false positives** (D14):
+  - A SHA that the repository does not have answers 422, which failed the lookup.
+  - Only the first 100 tags were read.
+  - Reachability meant "head of a branch", so every older commit on `main` without a tag was an impostor.
+- **`known-vulnerable-actions`** stays inactive, because there is no advisory source. The docs say so, and F16 tracks the source.
+
+Verification on 2026-12-07:
+- `Seiton.Core.Tests`: 3212 passed, 1 skipped.
+- `Seiton.Tests`: 468 passed.
+- `Seiton.Update.Tests`: 286 passed.
+- `Seiton.Playground.Tests`: 192 passed, 1 skipped.
+
+Benchmarks and a run against the GitHub API are in §6.
 
 **Tests.** Equivalence classes for the step check, one case each at minimum:
 
@@ -409,6 +430,20 @@ These stay reported: text before `${{`, text after `}}` that is not a newline, a
 - Found in the review of `5a33fe0b`, not fixed: a trailing line of spaces that is indented deeper than the block scalar is removed in workflow files, although YAML keeps it as text. `if-cond` and the label rules miss it. The review fixed only the `unsound-condition` fix in action metadata. The input is rare, so it is recorded as Still open in `Seiton_Linter_spec.md` §4.5.6.
 - At `8203fed4`, `Seiton.Core.Tests` reported 3144 passed and 1 skipped, `Seiton.Tests` 462 passed, `Seiton.Update.Tests` 286 passed, and `Seiton.Playground.Tests` 192 passed and 1 skipped.
 
+### 3.16 F16: Advisory source for `known-vulnerable-actions`
+
+**Seiton today.** `known-vulnerable-actions` is an online rule, but Seiton has no advisory source. `OnlineAuditEngine` accepts an `IAdvisoryProvider`, and the CLI passes none, so the rule never reports. F1 did not change this. `docs/rules.md` says that the rule is not active yet.
+
+**Candidate source.** The GitHub Advisory Database has an `actions` ecosystem. The REST endpoint `GET /advisories?ecosystem=actions&affects=<owner>/<repo>@<version>` lists the reviewed advisories for one action version. Not checked yet: how this endpoint matches versions, its rate limit without a token, and whether GitHub Enterprise Server has it.
+
+**Questions before the design:**
+
+- Which version is queried for a SHA pin or a locked commit? The resolver already reads the tags of a repository, so the tag of the commit is a candidate.
+- Does the rule report when no tag matches the commit?
+- What are the severity and the message? Do they depend on the advisory severity?
+
+**Change.** Not designed. The rule stays inactive until a source exists. Activating it adds reports for users who enabled it, so this is not a relaxation.
+
 ## 4. Order
 
 Each row is one pull request. Every step is independent of the others except where noted.
@@ -423,8 +458,9 @@ Each row is one pull request. Every step is independent of the others except whe
 | 5 | F3, F6, F9 | All runner labels |
 | 6 | F4, F10 | All cache access |
 | 7 | F11, F12, F13, F14 | Documentation and low priority. The run on GitHub (§6) settled the F13 parts that needed it. |
-| 8 | F1, online rules | Needs step 3 |
+| 8 | F1, online rules (implemented, not merged) | Needs step 3 |
 | 9 | F15 | D11 is decided and the run on GitHub is done (§3.15). Changes `runner-label`, which step 5 also changes |
+| 10 | F16 | Needs step 8, which wires the online rules into the CLI |
 
 ## 5. Decisions
 
@@ -442,6 +478,8 @@ Each row is one pull request. Every step is independent of the others except whe
 | D10 | Reject `timeout-minutes` in composite steps? | Yes. The run on GitHub (§6) confirmed the error. | No |
 | D11 | May `if-cond`, `unsound-condition`, and `runner-label` stop reporting trailing newlines in workflow files? This relaxes three rules. | Yes. The run on GitHub (§6) confirmed the trim in workflow files, and that the runner does not trim in `action.yml` (§3.15). Keep the `action.yml` behavior. | **Decided 2026-12-07: yes** |
 | D12 | Which repositories go into the `archived-uses` built-in list? | Archived repositories in the GitHub-owned `actions` organization that have an `action.yml` at the root. Keep the four `actions-rs/*` entries, because removing them relaxes released behavior. Other archived repositories go to `forbidden-uses` `deny`. | **Decided 2026-12-07: `actions` organization only, keep `actions-rs`** |
+| D13 | Which online rules read the locked commit of a covered step? | `impostor-commit` and `stale-action-refs` read it, because GitHub runs it. `ref-confusion` keeps the ref as written, because the ref decides what the next lock records. Nothing is relaxed, so this needs no owner decision. A locked branch ref such as `@main` now gets a `stale-action-refs` warning. | No |
+| D14 | When may `impostor-commit` report? | Only when a lookup shows that no branch or tag contains the commit: GitHub's web endpoint `branch_commits` (github.com only, no token), as zizmor and clank use it. The head of a branch, a tag, or the default-branch history proves the commit reachable. Anything else is unknown and not reported. The tag list stops at 10 pages of 100, and `stale-action-refs` does not report past an incomplete list. | No |
 
 ## 6. Verification
 
@@ -602,6 +640,32 @@ Allocated bytes are equal in all nine runs, which is the criterion. The branch m
 
 The current Seiton (`76a70119`) reports on these files what §3.15 describes for the D11 inputs. It reports nothing for the D10 and F13 inputs.
 
+**Step 8 (F1, online rules) against `1407810c`** (2026-12-07). `CoreLintBenchmark` and `WorkflowLockfileBenchmark`, `ShortRun`. `1407810c` ran in a second worktree, and then the branch state ran in a third worktree. The online rules are off in both benchmarks, so the run measures the offline path that the change touches: `LintConfig.OnlineAudit`, the loop in `FinalizeRuleDiagnostics`, and the lockfile pin that now stores its commit.
+
+| Case | Allocated (base and branch) | Mean base | Mean branch |
+|---|---:|---:|---:|
+| `LintEngine.Check`, Small, fix off | 4.19 KB | 84.36 μs | 79.30 μs |
+| `LintEngine.Check`, Small, fix on | 5.57 KB | 88.79 μs † | 85.05 μs |
+| `LintEngine.Check`, Medium, fix off | 11.26 KB | 620.24 μs | 612.01 μs |
+| `LintEngine.Check`, Medium, fix on | 23.49 KB | 637.11 μs | 628.57 μs |
+| `LintEngine.Check`, Large, fix off | 34.46 KB | 2,867.62 μs | 2,834.77 μs † |
+| `LintEngine.Check`, Large, fix on | 83.99 KB | 2,839.44 μs | 2,901.90 μs |
+| Workflow files of one repository, relative path | 4.37 KB | 158.6 μs † | 167.0 μs † |
+| Workflow files of one repository, full path | 9.63 KB | 250.9 μs † | 164.4 μs † |
+| Workflow files of one repository, full path with lockfile | 8.98 KB | 294.1 μs † | 222.1 μs |
+
+† The standard deviation of that run is more than 5% of the mean.
+
+Allocated bytes are equal in all nine cases, which is the criterion. The largest increase in mean is +5.3% (relative path), and both runs of that case are unstable.
+
+**Step 8 against the GitHub API** (2026-12-07, no token, CLI built from the branch state). `impostor-commit`, `ref-confusion`, and `stale-action-refs` were enabled in a copy of `.github/seiton.yaml`.
+
+- On this repository's eight workflows, 13 action references resolved in about 2 seconds with 26 API requests. Nothing was reported, and the exit code was 0.
+- On a test workflow with three `actions/checkout` steps:
+  - A tagged commit got no report.
+  - A commit from the `main` history with no tag got only `stale-action-refs`.
+  - A SHA that the repository does not have got `impostor-commit`.
+
 **Per step.** Follow `.claude/skills/test-first-development/SKILL.md`: failing test, implementation, full `dotnet test`, `verify --dataset all` when data changed.
 
 **Performance gate.** Allocated bytes are the criterion: no increase on the clean path. Mean must stay within +10%. The local `ShortRun` varied by up to 40% between identical runs in earlier work, so compare mean only between two worktrees, back to back, with the default job. The paths touched are `unpinned-uses` (only references that are not SHA pins), `runner-label` (one more lookup per label), `cache-poisoning-trigger` (per event), `reusable-workflow` (per local call), and, for F15, `if-cond` and `unsound-condition` (per condition).
@@ -612,7 +676,8 @@ The current Seiton (`76a70119`) reports on these files what §3.15 describes for
 
 | Step | Documents |
 |---|---|
-| F1 | `Seiton_Linter_spec.md` §4.4, §4.5, §5.8.8, §8.4; `Seiton_Linter_csharp_spec.md`; `docs/rules.md`; `docs/usage.md`; `feature_matrix.md` |
+| F1 | `Seiton_Linter_spec.md` §4.4, §4.5, §5.8.8, §8.4; `Seiton_Linter_csharp_spec.md`; `docs/rules.md`; `docs/usage.md`; `feature_matrix.md`. Online rules: `Seiton_Linter_spec.md` §4.4, §4.5.4, §4.5.7, §5.13; `Seiton_Linter_csharp_spec.md`; `src/Seiton.Core/Linting/Rules/AGENTS.md`; `docs/rules.md`; `docs/configuration.md`; `README.md` |
+| F16 | `Seiton_Linter_spec.md` §4.4, §4.5.7; `docs/rules.md` |
 | F2 | `Seiton_Linter_spec.md` §4.4 and the severity table; `Seiton_Update_spec.md` §4.3.4, §4.3.5; `docs/rules.md` |
 | F3 | `Seiton_Linter_spec.md` §4.4, §5.8.2; `Seiton_Update_spec.md` §3.1.3; `docs/rules.md`; `docs/configuration.md` |
 | F4 | `Seiton_Linter_spec.md` §4.4, §5.8.4; `Seiton_Configuration_spec.md`; `docs/rules.md`; `docs/configuration.md` |
@@ -639,6 +704,8 @@ Update `Seiton_Linter_go_spec.md` and `Seiton_Parser_go_spec.md` where the share
 ## 8. Sources
 
 - Lockfiles: <https://github.blog/changelog/2026-10-28-github-actions-workflow-lockfiles-are-generally-available>, <https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles>, <https://github.com/github/gh-actions-lock/blob/main/docs/troubleshooting.md>, <https://github.com/github/actions-lockfile>
+- Online rules and lockfiles in zizmor: <https://github.com/zizmorcore/zizmor/pull/2534>, <https://github.com/zizmorcore/zizmor/pull/2536>
+- Advisories: <https://docs.github.com/en/rest/security-advisories/global-advisories>
 - Node 20: <https://github.blog/changelog/2026-09-23-node-20-is-no-longer-available-in-github-actions>
 - Runner labels: <https://github.com/actions/runner-images/issues/14254>, <https://github.com/actions/runner-images/issues/15373>, <https://github.com/actions/runner-images/issues/14748>, <https://github.blog/changelog/2026-09-17-ubuntu-26-generally-available-and-latest-migration>
 - Cache: <https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching>, <https://github.blog/changelog/2026-06-26-read-only-actions-cache-for-untrusted-triggers>, <https://github.blog/changelog/2026-09-10-control-github-actions-cache-access-with-cache-mode>

@@ -2,30 +2,33 @@
 
 namespace Seiton.Core.Linting.Rules;
 
-/// <summary>Flags action references pinned to commit SHAs that may be impostor commits (not on any branch/tag).</summary>
+/// <summary>
+/// Flags action references whose commit is not in the history of any branch or tag of the repository (possible
+/// impostor commits from a fork). The commit is a SHA as written, or the locked commit of a step that the lockfile covers.
+/// </summary>
 public sealed class ImpostorCommitRule() : OnlineRuleBase(RuleId.ImpostorCommit)
 {
     public override string Name => "Impostor Commit";
 
-    public override void EvaluateTarget(ActionAuditTarget target, ActionAdvisory? advisory, ActionRefResolution? resolution)
+    public override void EvaluateTarget(ActionAuditTarget target, OnlineAuditResults results)
     {
-        if (resolution is null || !target.IsCommitSha)
+        if (target.Commit is not { } commit || !results.TryGetRefResolution(target.Owner, target.Repo, commit, out var resolution))
         {
             return;
         }
 
-        if (!resolution.Value.CommitExists)
+        if (!resolution.CommitExists)
         {
             AddError(
-                $"'{target.UsesText}' pins commit '{target.Reference}' that is not reachable in '{target.Owner}/{target.Repo}'",
+                $"'{target.UsesText}' {DescribeCommit(target, commit)} that is not reachable in '{target.Owner}/{target.Repo}'",
                 target.Location);
             return;
         }
 
-        if (!resolution.Value.IsReachable)
+        if (resolution.Reachability == CommitReachability.Unreachable)
         {
             AddError(
-                $"'{target.UsesText}' pins commit '{target.Reference}' that exists in '{target.Owner}/{target.Repo}' object storage but is not reachable from any branch HEAD or tag (possible impostor commit from a fork)",
+                $"'{target.UsesText}' {DescribeCommit(target, commit)} that exists in '{target.Owner}/{target.Repo}' object storage but is not in the history of any branch or tag (possible impostor commit from a fork)",
                 target.Location);
         }
     }

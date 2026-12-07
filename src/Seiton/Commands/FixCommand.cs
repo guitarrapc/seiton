@@ -2,6 +2,7 @@
 using Seiton.Config;
 using Seiton.Core.Linting;
 using Seiton.Core.Linting.Fixing;
+using Seiton.Core.Linting.OnlineAudit;
 using Seiton.Core.Linting.PinRemediation;
 using Seiton.Core.Parsing;
 using Seiton.Output;
@@ -30,7 +31,8 @@ internal static class FixCommand
         bool showDiff = false,
         bool formatExplicitlySet = false,
         TextWriter? output = null,
-        TextWriter? error = null)
+        TextWriter? error = null,
+        IActionRefResolver? onlineRefResolver = null)
     {
         var outputWriter = output ?? Console.Out;
         var errorWriter = error ?? Console.Error;
@@ -166,6 +168,14 @@ internal static class FixCommand
                 Verbose = lintConfig?.Verbose ?? false,
                 ConfigFilePath = lintConfig?.ConfigFilePath,
             };
+
+            // Online rules need their targets resolved before the lint that reports on them.
+            using var onlineAudit = OnlineAuditSession.Create(fixEnabledLintConfig, onlineRefResolver);
+            if (onlineAudit is not null)
+            {
+                await onlineAudit.PrepareAsync(resolvedFiles, fixEnabledLintConfig, verboseLogger);
+                fixEnabledLintConfig.OnlineAudit = onlineAudit.Results;
+            }
 
             for (var i = 0; i < resolvedFiles.Length; i++)
             {
@@ -308,7 +318,7 @@ internal static class FixCommand
 
                     // Relint the hypothetical fixed YAML to report remaining diagnostics,
                     // consistent with the normal fix path's final-lint behavior.
-                    using (var dryRunHandle = engine.Check(dryRunYaml, filePath, fixEnabledLintConfig))
+                    using (var dryRunHandle = await CheckFinalAsync(engine, dryRunYaml, filePath, fixEnabledLintConfig, onlineAudit))
                     {
                         await AddFinalDiagnosticsAsync(allDiagnostics, pinRemediation, dryRunHandle, dryRunYaml);
                     }
@@ -353,7 +363,7 @@ internal static class FixCommand
                 var applyContentChanged = false;
                 try
                 {
-                    currentHandle = engine.Check(currentYaml, filePath, fixEnabledLintConfig);
+                    currentHandle = await CheckFinalAsync(engine, currentYaml, filePath, fixEnabledLintConfig, onlineAudit);
                     applyContentChanged = !currentYaml.AsSpan().SequenceEqual(utf8Yaml);
                     if (applyContentChanged)
                     {
@@ -388,6 +398,8 @@ internal static class FixCommand
                     fixedFiles.Add((filePath, appliedFixes));
                 }
             }
+
+            onlineAudit?.WriteWarnings(errorWriter, verboseLogger);
 
             // Apply ignore patterns
             if (ignore.Length > 0)
@@ -500,6 +512,11 @@ internal static class FixCommand
                 return ExitCode.LintIssuesFound;
 
             return CheckCommand.HasActionableDiagnostics(allDiagnostics) ? ExitCode.LintIssuesFound : ExitCode.Success;
+        }
+        catch (OnlineAuditFailedException ex)
+        {
+            errorWriter.WriteLine($"error: online audit failed: {ex.Message}");
+            return ExitCode.FatalError;
         }
         finally
         {
@@ -1025,6 +1042,38 @@ internal static class FixCommand
         }
 
         return (yaml, appliedCount);
+    }
+
+    /// <summary>
+    /// The final lint of a file. A fix can write refs that the online audit has not resolved, such as a pinned SHA;
+    /// they are resolved, and the file is linted again to report on them.
+    /// </summary>
+    private static async Task<LintResult> CheckFinalAsync(LintEngine engine, byte[] yaml, string filePath, LintConfig config, OnlineAuditSession? onlineAudit)
+    {
+        var result = engine.Check(yaml, filePath, config);
+        if (onlineAudit is null)
+        {
+            return result;
+        }
+
+        bool hasNewTargets;
+        try
+        {
+            hasNewTargets = await onlineAudit.ResolvePendingAsync(engine.ActiveOnlineRules);
+        }
+        catch
+        {
+            result.Dispose();
+            throw;
+        }
+
+        if (!hasNewTargets)
+        {
+            return result;
+        }
+
+        result.Dispose();
+        return engine.Check(yaml, filePath, config);
     }
 
     private static async Task AddFinalDiagnosticsAsync(

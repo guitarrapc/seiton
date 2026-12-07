@@ -50,12 +50,16 @@ internal readonly struct ActionsLockfilePin
     private readonly byte[] _repo;
     private readonly byte[] _reference;
 
-    internal ActionsLockfilePin(byte[] owner, byte[] repo, byte[] reference)
+    internal ActionsLockfilePin(byte[] owner, byte[] repo, byte[] reference, string? sha1Commit = null)
     {
         _owner = owner;
         _repo = repo;
         _reference = reference;
+        Sha1Commit = sha1Commit;
     }
+
+    /// <summary>The 40-digit commit that GitHub runs for this pin, or null when the entry records a SHA-256 commit.</summary>
+    internal string? Sha1Commit { get; }
 
     /// <summary>Owner and repository ignore ASCII case. The ref is compared as written, because Git refs are case-sensitive.</summary>
     internal bool Matches(ReadOnlySpan<byte> owner, ReadOnlySpan<byte> repo, ReadOnlySpan<byte> reference)

@@ -7,9 +7,9 @@ public sealed class KnownVulnerableActionsRule() : OnlineRuleBase(RuleId.KnownVu
 {
     public override string Name => "Known Vulnerable Actions";
 
-    public override void EvaluateTarget(ActionAuditTarget target, ActionAdvisory? advisory, ActionRefResolution? resolution)
+    public override void EvaluateTarget(ActionAuditTarget target, OnlineAuditResults results)
     {
-        if (advisory is null)
+        if (results.GetAdvisory(target.Owner, target.Repo, target.Reference) is not { } advisory)
         {
             return;
         }

@@ -230,7 +230,7 @@ rules:
     severity: warning
 
   # Enable an opt-in online audit rule.
-  known-vulnerable-actions:
+  impostor-commit:
     enabled: true
 
   # Extend the built-in dangerous-trigger event set.
@@ -861,7 +861,7 @@ network:
 
 | Key | Default | Description |
 |---|---|---|
-| `on-error` | `skip` | `skip` silently ignores network failures. `fail` treats them as errors. |
+| `on-error` | `skip` | `skip` continues after network failures. Online rules do not check a reference whose lookup failed, and Seiton prints a warning with the count. `fail` stops the run with a fatal error. |
 | `timeout-seconds` | `30` | Per-request GitHub REST timeout (**`0`**–**`300`** seconds; larger values emit an error diagnostic and clamp to **`300`**). |
 | `max-concurrency` | `min(4, ProcessorCount)` | Concurrent GitHub requests. When omitted, effective default is **`min(4, N)`**, where **N** = `Environment.ProcessorCount`, minimum **`1`** (never exceeds **N**). When set explicitly: **`1`**–**N**; larger values emit an error diagnostic and clamp to **N**. |
 | `github.ghes-api-url` | `""` | GitHub Enterprise Server API base URL. Empty = github.com only. Must be an absolute **`https`** URL (non-HTTPS schemes and embedded user credentials are rejected during config validation). When set, `unpinned-uses` ignores `.github/workflows/actions.lock`, because GitHub Enterprise Server does not support lockfiles. |
@@ -877,6 +877,8 @@ Seiton resolves a GitHub token in this order:
 2. `GITHUB_TOKEN` environment variable
 
 This order is hardcoded and cannot be changed via config file.
+
+Online rules look up each remote `uses:` reference with several API requests. Without a token, GitHub allows 60 requests per hour, so set one when you enable online rules.
 
 ---
 
