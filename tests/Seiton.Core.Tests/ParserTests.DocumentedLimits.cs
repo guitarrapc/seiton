@@ -179,12 +179,27 @@ public sealed partial class ParserTests
         await Assert.That(LimitsDiagnostics(yaml, "wf.yml", "characters long")).Count().IsEqualTo(1);
     }
 
-    // Only a workflow file was run on GitHub. The runner has the same limit in its source, but where
-    // it checks the limit for action.yml was not confirmed, so composite steps are not checked.
+    // The runner builds the same format() expression from a composite step's run, and its expression
+    // parser rejects an expression longer than 21000 characters when the step is evaluated
+    // (actions/runner source; no composite action was run on GitHub).
     [Test]
-    public async Task Parse_CompositeRunWithExpression_Above21000Characters_NotReported()
+    public async Task Parse_CompositeRunWithExpression_Above21000Characters_ReportsError()
     {
         var value = LimitsRunValue(21_001, LimitsRunExpressionLine);
+
+        var diagnostics = LimitsDiagnostics(LimitsCompositeRun(value), "action.yml", "characters long");
+
+        await Assert.That(diagnostics).Count().IsEqualTo(1);
+        await Assert.That(diagnostics[0].Severity).IsEqualTo(DiagnosticSeverity.Error);
+        await Assert.That(diagnostics[0].Message).Contains("run is 21001 characters long and contains ${{ }}");
+        await Assert.That(diagnostics[0].Location.StartLine).IsEqualTo(7);
+        await Assert.That(diagnostics[0].Location.StartColumn).IsEqualTo(7);
+    }
+
+    [Test]
+    public async Task Parse_CompositeRunWithExpression_Exactly21000Characters_NotReported()
+    {
+        var value = LimitsRunValue(21_000, LimitsRunExpressionLine);
 
         await Assert.That(LimitsDiagnostics(LimitsCompositeRun(value), "action.yml", "characters long")).IsEmpty();
     }

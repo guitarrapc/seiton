@@ -79,6 +79,8 @@ public static partial class WorkflowParser
 
     // GitHub's maximum expression length. A run value with ${{ }} becomes one expression, and a longer
     // one makes the workflow file invalid: "Exceeded max expression length 21000" (verified 2026-12-07).
+    // The runner builds the same expression for a composite step and rejects it when the step is
+    // evaluated (actions/runner ExpressionParser; not run on GitHub).
     private const int MaxExpressionLength = 21_000;
 
     /// <summary>
@@ -355,8 +357,7 @@ public static partial class WorkflowParser
                     case StepSchema.MappingKey.Run:
                         if (!reader.End)
                         {
-                            // GitHub ran this check on a workflow file only (2026-12-07), so composite steps are not checked.
-                            if (context is not StepParseContext.CompositeActionStep && reader.CurrentKind == YamlEventKind.Scalar)
+                            if (reader.CurrentKind == YamlEventKind.Scalar)
                             {
                                 ReportRunExpressionLength(ref diagnostics, stepPrefix, reader.GetScalarUtf8(), keyMark);
                             }
