@@ -369,6 +369,8 @@ Consequences:
 - The `runner-no-latest` fix preserves trailing line breaks in the source. The rule warns without editing labels defined in anchors or read through aliases.
 - This is an intentional divergence from actionlint, which reports a workflow `if: |` with a fenced expression as always true.
 
+**Still open**: in a workflow file, a trailing line that holds only spaces is removed with the line breaks, even when it is indented deeper than the block scalar. YAML keeps such a line as text, so GitHub reads `${{ x }}\n   ` or the label `ubuntu-24.04\n   `. `if-cond` and the label rules report nothing for it. `unsound-condition` in action metadata already treats such a line as text and offers no fix. The input is rare, so it is not fixed. Nothing was run on GitHub for this case.
+
 ## 5. Lint Configuration Contract
 
 Current baseline contract:
