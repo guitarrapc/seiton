@@ -82,6 +82,7 @@ Running Tests. See the [test-first-development skill](.claude/skills/test-first-
 
 ```shell
 dotnet test
+dotnet test treenode-filter /*/*/YourTestClass/YourTestMethod*
 ```
 
 Running Benchmarks.
