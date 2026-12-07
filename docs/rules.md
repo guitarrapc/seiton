@@ -3387,11 +3387,11 @@ rules:
     enabled: true
 ```
 
-When the config enables one of them, `seiton check` and `seiton --fix` look up each remote `uses:` reference through the GitHub API before they lint.
+When the config enables `impostor-commit`, `ref-confusion`, or `stale-action-refs`, `seiton check` and `seiton --fix` look up each remote `uses:` reference through the GitHub API before they lint. `known-vulnerable-actions` alone sends no request.
 
 - **Token.** Set `SEITON_GITHUB_TOKEN` or `GITHUB_TOKEN`. Without a token, GitHub allows 60 API requests per hour, and one reference can take several.
-- **Failures.** With `network.on-error: skip` (default), a reference whose lookup fails is not checked, and Seiton prints a warning with the count. With `fail`, the run stops with a fatal error.
-- **Suppression.** Online diagnostics follow severity overrides, inline suppression, and exclusions like other rules. `fix.pinning.ignore-actions` also excludes references from the lookup.
+- **Failures.** With `network.on-error: skip` (default), a reference whose lookup fails is not checked, and Seiton prints a warning with the count. With `fail`, the run stops with a fatal error at the first failure. `network.timeout-seconds` limits each request.
+- **Suppression.** Online diagnostics follow severity overrides, inline suppression, and exclusions like other rules. `fix.pinning.ignore-actions` also excludes references from the lookup. It matches the ref as written, so a step locked to a commit is still checked when the same commit written as a SHA in another step is ignored.
 - **Lockfile.** For a step that `.github/workflows/actions.lock` covers in an onboarded workflow, GitHub runs the locked commit, not the ref as written. `impostor-commit` and `stale-action-refs` check that locked commit, and the message names the lockfile. `ref-confusion` still checks the ref as written, because the ref decides which commit the next lock records. A SHA-256 locked commit is not checked.
 
 ---
@@ -3404,7 +3404,7 @@ When the config enables one of them, `seiton check` and `seiton --fix` look up e
 
 Errors when `uses:` references resolve to action versions listed in known vulnerability advisory data.
 
-> **Not active yet.** Seiton has no advisory source, so this rule reports nothing even when it is enabled.
+> **Not active yet.** Seiton has no advisory source, so this rule reports nothing even when it is enabled, and enabling it alone sends no request.
 
 **Why:** Known-vulnerable action versions represent documented exploit paths and should be removed from the pipeline trust chain.
 
@@ -3488,7 +3488,7 @@ jobs:
 |---|---|---|
 | ✗ | online | ✗ |
 
-Warns when the commit that a `uses:` runs is not the commit of any current tag. The commit is a SHA as written, or the locked commit of a step that the lockfile covers, so a locked branch ref such as `@main` is reported. Seiton reads at most 1,000 tags of a repository; when it has more, a commit that is not among them is not reported. A commit that `impostor-commit` reports is not reported again.
+Warns when the commit that a `uses:` runs is not the commit of any current tag. The commit is a SHA as written, or the locked commit of a step that the lockfile covers, so a locked branch ref such as `@main` is reported. Seiton reads at most 1,000 tags of a repository; when it has more, a commit that is not among them is not reported, unless no branch or tag contains it. When `impostor-commit` is enabled, a commit that it reports is not reported again. When it is disabled, this rule also reports a commit that the repository does not have or that no branch or tag contains.
 
 **Why:** Stale pins miss upstream fixes and security patches, increasing long-term supply-chain exposure.
 

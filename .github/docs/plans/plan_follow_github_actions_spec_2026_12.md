@@ -109,6 +109,19 @@ Verification on 2026-12-07:
 
 Benchmarks and a run against the GitHub API are in §6.
 
+**Review follow-up (2026-12-07).** A review of #242 found eight defects in the online audit. All were reproduced with a failing test and fixed. The contract is `Seiton_Linter_spec.md` §4.5.7.
+
+- `ignore-actions` and the lockfile shared one result per key. When a SHA as written was ignored and another step was locked to the same commit, the order of the steps decided whether the locked step was checked or the ignored step was reported. The rules now match `ignore-actions` against the ref as written of each target, apart from the lookup results.
+- `ghes-fallback` chose the host per request. A branch on GHES and a tag on github.com made a false `ref-confusion`. The host is now chosen once per repository, as §5.13 already said. A repository read from github.com now also gets the web reachability lookup.
+- `check` read each file twice: once to collect the targets and once to lint. A file changed in between passed without its online check. `check` now lints the content that it collected from.
+- `stale-action-refs` never reported a missing or unreachable commit, even with `impostor-commit` disabled. It now leaves those commits to `impostor-commit` only when that rule is enabled. Stricter, so no owner decision.
+- `known-vulnerable-actions` alone started the lookup, which could only fail the run. It now sends no request.
+- `timeout-seconds` limited a whole lookup instead of each request, and a waiter that timed out left the shared tag read running beside the next lookup. The timeout is now per request, inside the resolver.
+- With `on-error: fail`, the lookups after the first failure still ran. The first failure now cancels the others.
+- `fix` rejected stdin only after the lookup, so a network failure hid the input error. It now rejects stdin first. `fix a.yml -` no longer edits `a.yml` before it fails.
+- Not fixed: pin remediation has the same two network defects (per-operation timeout, per-request GHES fallback). Recorded as Still open in `Seiton_Linter_spec.md` §5.13.
+- Verification: `dotnet test`, 4174 tests, 0 failed, 2 skipped. Against the GitHub API with no token: this repository's workflows resolved 13 references in about 2.5 seconds and reported nothing. With only `stale-action-refs` enabled, a SHA that `actions/checkout` does not have was reported and a tagged commit was not. With only `known-vulnerable-actions` enabled, no request was sent. Benchmarks were not run: the change is on the online path only, and the benchmarks keep the online rules off.
+
 **Tests.** Equivalence classes for the step check, one case each at minimum:
 
 - Not reported: tag key, branch key, SHA key, sub-action path, owner or repo in another case, transitive-only entries present beside the key.

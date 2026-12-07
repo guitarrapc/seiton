@@ -204,7 +204,7 @@ Column definitions:
 | `known-vulnerable-actions` | ✗ | `online` | Error when `uses:` resolves to known vulnerable action versions. Not active yet: Seiton has no advisory source, so the rule reports nothing (§4.5.7). |
 | `impostor-commit` | ✗ | `online` | Error when the commit that a `uses:` runs (a SHA as written, or the locked commit of a step that `actions.lock` covers) is missing from the repository, or is in the history of no branch or tag (fork-origin impostor detection). A lookup that cannot decide reports nothing (§4.5.7). |
 | `ref-confusion` | ✗ | `online` | Error when a symbolic ref in `uses:` is ambiguous (same name in tag and branch namespaces). Checks the ref as written, also for a locked step. |
-| `stale-action-refs` | ✗ | `online` | Warn when the commit that a `uses:` runs (a SHA as written, or the locked commit) is not the commit of any current tag. Not reported when the tag list is incomplete or when `impostor-commit` reports the commit. |
+| `stale-action-refs` | ✗ | `online` | Warn when the commit that a `uses:` runs (a SHA as written, or the locked commit) is not the commit of any current tag. Not reported when the tag list is incomplete, or when `impostor-commit` is enabled and reports the commit. |
 | `deny-read-all` | ✓ | — | Error when workflow/job permissions use `read-all`. |
 | `deny-inherit-secrets` | ✓ | — | Error when reusable-workflow call jobs use `secrets: inherit`. |
 | `job-timeout-minutes-required` | ✓ | — | Error when executable jobs omit `timeout-minutes`. |
@@ -375,11 +375,14 @@ Consequences:
 
 #### 4.5.7 Online Rules
 
-**Design decision**: when the config enables an online rule, `check` and `fix` read every remote `uses:` reference through the GitHub API before the lint that reports on them. The rules then report during the lint, so their diagnostics take severity overrides, inline suppression, exclusions, and sorting like any other rule. Without the resolved data, an online rule reports nothing.
+**Design decision**: when the config enables `impostor-commit`, `ref-confusion`, or `stale-action-refs`, `check` and `fix` read every remote `uses:` reference through the GitHub API before the lint that reports on them. The rules then report during the lint, so their diagnostics take severity overrides, inline suppression, exclusions, and sorting like any other rule. Without the resolved data, an online rule reports nothing. `known-vulnerable-actions` alone sends no request, because it has no data to read (Advisories, below).
 
 - One lookup per `owner/repo@ref`, shared by all files of the run. A fix can write a new ref, such as a pinned SHA. Its lookup runs before the final lint of that file.
-- `fix.pinning.ignore-actions` also excludes references from the lookup.
-- `network.on-error: skip` leaves a reference that failed unchecked and prints a warning with the count. A missing report must not look like a clean result. `fail` stops the run with a fatal error.
+- `check` lints the content that the lookup step read. A file that changes during the run cannot bring in a ref that no lookup resolved, because a missing report must not look like a clean result.
+- `fix.pinning.ignore-actions` matches the ref as written. A matched reference is not looked up, and no online rule reports on it. Another step that needs the same reference still gets it: a step locked to a commit is checked even when the same commit written as a SHA elsewhere is ignored. The result does not depend on the order of the steps.
+- `network.on-error: skip` leaves a reference that failed unchecked and prints a warning with the count. A missing report must not look like a clean result. `fail` stops the run with a fatal error at the first failure: the lookups in flight are canceled, and no other lookup starts.
+- `network.timeout-seconds` limits each request. A lookup of several requests can take longer in all.
+- With `network.github.ghes-fallback`, the host is decided once per repository: GHES, or github.com when GHES answers 404 for the repository. One result never combines the answers of the two hosts, so a branch on GHES and a tag of the same name on github.com are not reported as `ref-confusion`.
 
 **Which commit.** `impostor-commit` and `stale-action-refs` check the commit that GitHub runs:
 
@@ -393,14 +396,16 @@ This is an intentional divergence from zizmor 1.33, which skips `impostor-commit
 **Reachability.** `impostor-commit` reports a commit that the repository's object storage has but that no branch or tag contains. GitHub serves such a commit when a fork pushed it. Seiton asks, cheapest first:
 
 1. Is the commit the commit of a tag, or the head of a branch?
-2. GitHub's web lookup of the branches and tags that contain the commit. This lookup is github.com only, sends no token, and is not part of the REST API.
+2. GitHub's web lookup of the branches and tags that contain the commit. This lookup is for a repository on github.com only (also one that `ghes-fallback` reads from github.com), sends no token, and is not part of the REST API. Any failure, a timeout included, leaves it undecided.
 3. Does the default branch contain the commit? (compare API)
 
 Only step 2 can show that no branch or tag contains the commit. When no step decides, the rule does not report. A commit that is not the head of a branch, in a private or GitHub Enterprise Server repository, and not on its default branch, stays undecided.
 
-**Tags.** Seiton reads at most 1,000 tags of a repository. When the repository has more, `stale-action-refs` does not report a commit that it did not find among them.
+**Tags.** Seiton reads at most 1,000 tags of a repository. When the repository has more, `stale-action-refs` does not report a commit that it did not find among them, unless no branch or tag contains the commit.
 
-**Advisories.** `known-vulnerable-actions` has no advisory source yet. It is accepted in the config and reports nothing.
+**`stale-action-refs` and `impostor-commit`.** A commit that the repository does not have, or that no branch or tag contains, is no tag's commit. `impostor-commit` reports it as an error. When `impostor-commit` is enabled, `stale-action-refs` does not report it again. When it is disabled, `stale-action-refs` reports it, so that enabling only `stale-action-refs` does not hide the commits that are furthest from a tag.
+
+**Advisories.** `known-vulnerable-actions` has no advisory source yet. It is accepted in the config, reports nothing, and sends no request.
 
 ## 5. Lint Configuration Contract
 
@@ -1143,10 +1148,12 @@ network:
 - `network.on-error`: controls behavior when network operations fail.
   - `skip` (default): resolution failures leave the diagnostic without fix and continue processing. Online rules do not check a reference whose lookup failed, and the run prints a warning with the count (§4.5.7).
   - `fail`: any resolution failure causes the operation to return an error immediately.
-- `network.timeout-seconds`: HTTP request timeout in seconds. Default: **`30`**. Accepted range after validation: **`0`–`300`**; larger values emit an error diagnostic and normalize to **`300`**.
+- `network.timeout-seconds`: HTTP request timeout in seconds. The online rules apply it to each request (§4.5.7). Default: **`30`**. Accepted range after validation: **`0`–`300`**; larger values emit an error diagnostic and normalize to **`300`**.
 - `network.max-concurrency`: maximum concurrent network operations. When omitted, the effective default is **`min(4, logical processor count)`** (minimum **`1`**), so the implicit default never exceeds the cap. Accepted range after validation when set: **`1`**–**`logical processor count`**; larger values emit an error diagnostic and normalize to that cap.
 - `network.github.ghes-api-url`: optional GitHub Enterprise Server API URL. Empty string = github.com only. When set, **must** be an absolute `https` URI; `http`, other schemes, and embedded credentials (`https://user@host/...`) are configuration errors. Stored value is normalized to absolute URI form.
 - `network.github.ghes-fallback`: when `true` and `ghes-api-url` is set, repositories not found on GHES are retried against github.com. Default: `false`.
+
+**Still open**: pin remediation (`fix --enable-pin-network`) does not follow two of these contracts yet. It applies `timeout-seconds` to one remediation, which can make several requests. Its `ghes-fallback` retries each request or ref resolution on github.com after a 404, so a repository on GHES that lacks the ref can be pinned to a commit of the same-named repository on github.com. The online rules decide per request and per repository (§4.5.7).
 
 HTTP clients that send the GitHub Bearer token use `AllowAutoRedirect = false` at the transport layer and manually follow **same-origin** `3xx` responses only; cross-origin redirects are not followed, so the token is not automatically replayed against a different scheme/host/port after a redirect response.
 

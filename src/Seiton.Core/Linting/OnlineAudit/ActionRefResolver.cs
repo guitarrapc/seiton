@@ -42,10 +42,13 @@ public readonly record struct ActionRefResolution(
     bool IsTagListComplete = true);
 
 /// <summary>Default implementation of <see cref="IActionRefResolver"/> using the GitHub REST API.</summary>
-public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig githubConfig) : IActionRefResolver
+/// <param name="requestTimeout">The limit of each request (<c>network.timeout-seconds</c>), or null for none. A request over it throws <see cref="TimeoutException"/>.</param>
+public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig githubConfig, TimeSpan? requestTimeout = null) : IActionRefResolver
 {
     /// <summary>The most tag pages of 100 that one repository may cost.</summary>
     internal const int MaxTagPages = 10;
+
+    private const string ApiAccept = "application/vnd.github+json";
 
     private static readonly Uri PublicApiBaseUri = new("https://api.github.com/");
     private static readonly Uri PublicWebBaseUri = new("https://github.com/");
@@ -53,7 +56,9 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
 
     private readonly HttpClient httpClient = httpClient;
     private readonly GitHubNetworkConfig githubConfig = githubConfig;
+    private readonly TimeSpan? requestTimeout = requestTimeout;
     private readonly ConcurrentDictionary<string, ActionRefResolution> cache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Uri> apiBaseUriCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, Lazy<Task<TagCommits>>> tagCache = new(StringComparer.OrdinalIgnoreCase);
 
     public async Task<ActionRefResolution> ResolveAsync(
@@ -69,22 +74,65 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
         }
 
         var token = ResolveToken();
+        var apiBaseUri = await GetApiBaseUriAsync(owner, repo, token, cancellationToken);
         var resolved = IsFullCommitSha(reference)
-            ? await ResolveCommitAsync(owner, repo, reference, token, cancellationToken)
-            : await ResolveSymbolicRefAsync(owner, repo, reference, token, cancellationToken);
+            ? await ResolveCommitAsync(apiBaseUri, owner, repo, reference, token, cancellationToken)
+            : await ResolveSymbolicRefAsync(apiBaseUri, owner, repo, reference, token, cancellationToken);
 
         cache.TryAdd(cacheKey, resolved);
         return resolved;
     }
 
+    /// <summary>
+    /// The API host of a repository. It is decided once per repository, so that one result never combines the answers
+    /// of GHES and github.com. With <c>ghes-fallback</c>, a repository that GHES does not have (404) is read from github.com.
+    /// </summary>
+    private async Task<Uri> GetApiBaseUriAsync(string owner, string repo, string token, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(githubConfig.GhesApiUrl))
+        {
+            return PublicApiBaseUri;
+        }
+
+        var ghesBaseUri = NormalizeApiBaseUri(githubConfig.GhesApiUrl!);
+        if (!githubConfig.GhesFallback)
+        {
+            return ghesBaseUri;
+        }
+
+        var repositoryKey = string.Concat(owner, "/", repo);
+        if (apiBaseUriCache.TryGetValue(repositoryKey, out var cached))
+        {
+            return cached;
+        }
+
+        Uri apiBaseUri;
+        using (var response = await SendGetAsync(ghesBaseUri, $"repos/{owner}/{repo}", token, ApiAccept, cancellationToken))
+        {
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                apiBaseUri = PublicApiBaseUri;
+            }
+            else
+            {
+                response.EnsureSuccessStatusCode();
+                apiBaseUri = ghesBaseUri;
+            }
+        }
+
+        apiBaseUriCache.TryAdd(repositoryKey, apiBaseUri);
+        return apiBaseUri;
+    }
+
     private async Task<ActionRefResolution> ResolveCommitAsync(
+        Uri apiBaseUri,
         string owner,
         string repo,
         string sha,
         string token,
         CancellationToken cancellationToken)
     {
-        if (!await CommitExistsWithFallbackAsync(owner, repo, sha, token, cancellationToken))
+        if (!await CommitExistsAsync(apiBaseUri, owner, repo, sha, token, cancellationToken))
         {
             return new ActionRefResolution(
                 CommitExists: false,
@@ -94,9 +142,9 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
                 Reachability: CommitReachability.Unknown);
         }
 
-        // Tags are read once per repository; each lookup waits for the shared read with its own timeout.
+        // Tags are read once per repository, and the lookups wait for the shared read.
         var tags = await tagCache
-            .GetOrAdd(string.Concat(owner, "/", repo), _ => new Lazy<Task<TagCommits>>(() => ReadTagCommitsAsync(owner, repo, token)))
+            .GetOrAdd(string.Concat(owner, "/", repo), _ => new Lazy<Task<TagCommits>>(() => ReadTagCommitsAsync(apiBaseUri, owner, repo, token)))
             .Value
             .WaitAsync(cancellationToken);
         if (tags.Commits.Contains(sha))
@@ -109,7 +157,7 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
                 Reachability: CommitReachability.Reachable);
         }
 
-        var reachability = await GetReachabilityAsync(owner, repo, sha, token, cancellationToken);
+        var reachability = await GetReachabilityAsync(apiBaseUri, owner, repo, sha, token, cancellationToken);
         return new ActionRefResolution(
             CommitExists: true,
             HasBranchReference: false,
@@ -120,14 +168,15 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
     }
 
     private async Task<ActionRefResolution> ResolveSymbolicRefAsync(
+        Uri apiBaseUri,
         string owner,
         string repo,
         string reference,
         string token,
         CancellationToken cancellationToken)
     {
-        var branchExists = await RefExistsWithFallbackAsync(owner, repo, "heads", reference, token, cancellationToken);
-        var tagExists = await RefExistsWithFallbackAsync(owner, repo, "tags", reference, token, cancellationToken);
+        var branchExists = await RefExistsAsync(apiBaseUri, owner, repo, "heads", reference, token, cancellationToken);
+        var tagExists = await RefExistsAsync(apiBaseUri, owner, repo, "tags", reference, token, cancellationToken);
         return new ActionRefResolution(
             CommitExists: false,
             HasBranchReference: branchExists,
@@ -138,22 +187,23 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
 
     /// <summary>
     /// From cheap to costly: the head of a branch, GitHub's web lookup of the branches and tags that contain the
-    /// commit (github.com only), and the history of the default branch. Only the web lookup can show that no branch or
-    /// tag contains the commit; when it cannot answer, the result stays unknown.
+    /// commit (a repository on github.com only), and the history of the default branch. Only the web lookup can show
+    /// that no branch or tag contains the commit; when it cannot answer, the result stays unknown.
     /// </summary>
     private async Task<CommitReachability> GetReachabilityAsync(
+        Uri apiBaseUri,
         string owner,
         string repo,
         string sha,
         string token,
         CancellationToken cancellationToken)
     {
-        if (await IsBranchHeadWithFallbackAsync(owner, repo, sha, token, cancellationToken))
+        if (await IsBranchHeadAsync(apiBaseUri, owner, repo, sha, token, cancellationToken))
         {
             return CommitReachability.Reachable;
         }
 
-        if (string.IsNullOrWhiteSpace(githubConfig.GhesApiUrl))
+        if (apiBaseUri == PublicApiBaseUri)
         {
             var web = await GetBranchCommitsAsync(owner, repo, sha, cancellationToken);
             if (web != CommitReachability.Unknown)
@@ -162,39 +212,33 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
             }
         }
 
-        return await IsInDefaultBranchAsync(owner, repo, sha, token, cancellationToken)
+        return await IsInDefaultBranchAsync(apiBaseUri, owner, repo, sha, token, cancellationToken)
             ? CommitReachability.Reachable
             : CommitReachability.Unknown;
     }
 
-    private async Task<bool> CommitExistsWithFallbackAsync(
+    private async Task<bool> CommitExistsAsync(
+        Uri apiBaseUri,
         string owner,
         string repo,
         string sha,
         string token,
         CancellationToken cancellationToken)
     {
-        var path = $"repos/{owner}/{repo}/commits/{sha}";
-        var response = await SendGetWithFallbackAsync(path, token, cancellationToken);
-        if (response is null)
+        using var response = await SendGetAsync(apiBaseUri, $"repos/{owner}/{repo}/commits/{sha}", token, ApiAccept, cancellationToken);
+
+        // GitHub answers 422 for a SHA that the repository does not have.
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.UnprocessableEntity)
         {
             return false;
         }
 
-        using (response)
-        {
-            // GitHub answers 422 for a SHA that the repository does not have.
-            if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.UnprocessableEntity)
-            {
-                return false;
-            }
-
-            response.EnsureSuccessStatusCode();
-            return true;
-        }
+        response.EnsureSuccessStatusCode();
+        return true;
     }
 
-    private async Task<bool> RefExistsWithFallbackAsync(
+    private async Task<bool> RefExistsAsync(
+        Uri apiBaseUri,
         string owner,
         string repo,
         string namespaceName,
@@ -204,26 +248,21 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
     {
         var encodedReference = Uri.EscapeDataString(reference);
         var path = $"repos/{owner}/{repo}/git/ref/{namespaceName}/{encodedReference}";
-        var response = await SendGetWithFallbackAsync(path, token, cancellationToken);
-        if (response is null)
+        using var response = await SendGetAsync(apiBaseUri, path, token, ApiAccept, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
         {
             return false;
         }
 
-        using (response)
-        {
-            if (response.StatusCode == HttpStatusCode.NotFound)
-            {
-                return false;
-            }
-
-            response.EnsureSuccessStatusCode();
-            return true;
-        }
+        response.EnsureSuccessStatusCode();
+        return true;
     }
 
-    /// <summary>Reads the commits of the tags, at most <see cref="MaxTagPages"/> pages. Not cancellable, because lookups share it.</summary>
-    private async Task<TagCommits> ReadTagCommitsAsync(string owner, string repo, string token)
+    /// <summary>
+    /// Reads the commits of the tags, at most <see cref="MaxTagPages"/> pages. Not cancellable, because lookups share
+    /// it; the request timeout still limits each page.
+    /// </summary>
+    private async Task<TagCommits> ReadTagCommitsAsync(Uri apiBaseUri, string owner, string repo, string token)
     {
         var commits = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var page = 1; page <= MaxTagPages; page++)
@@ -231,12 +270,7 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
             var path = page == 1
                 ? $"repos/{owner}/{repo}/tags?per_page=100"
                 : $"repos/{owner}/{repo}/tags?per_page=100&page={page}";
-            var response = await SendGetWithFallbackAsync(path, token, CancellationToken.None);
-            if (response is null)
-            {
-                return new TagCommits(commits, IsComplete: true);
-            }
-
+            var response = await SendGetAsync(apiBaseUri, path, token, ApiAccept, CancellationToken.None);
             using (response)
             {
                 if (response.StatusCode == HttpStatusCode.NotFound)
@@ -290,33 +324,25 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
         return false;
     }
 
-    private async Task<bool> IsBranchHeadWithFallbackAsync(
+    private async Task<bool> IsBranchHeadAsync(
+        Uri apiBaseUri,
         string owner,
         string repo,
         string sha,
         string token,
         CancellationToken cancellationToken)
     {
-        var path = $"repos/{owner}/{repo}/commits/{sha}/branches-where-head";
-        var response = await SendGetWithFallbackAsync(path, token, cancellationToken);
-        if (response is null)
+        using var response = await SendGetAsync(apiBaseUri, $"repos/{owner}/{repo}/commits/{sha}/branches-where-head", token, ApiAccept, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
         {
             return false;
         }
 
-        using (response)
-        {
-            if (response.StatusCode == HttpStatusCode.NotFound)
-            {
-                return false;
-            }
-
-            response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            return document.RootElement.ValueKind == JsonValueKind.Array
-                && document.RootElement.GetArrayLength() > 0;
-        }
+        response.EnsureSuccessStatusCode();
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        return document.RootElement.ValueKind == JsonValueKind.Array
+            && document.RootElement.GetArrayLength() > 0;
     }
 
     /// <summary>
@@ -351,7 +377,7 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
                 ? CommitReachability.Unreachable
                 : CommitReachability.Reachable;
         }
-        catch (Exception ex) when (ex is JsonException or HttpRequestException)
+        catch (Exception ex) when (ex is JsonException or HttpRequestException or TimeoutException)
         {
             return CommitReachability.Unknown;
         }
@@ -359,6 +385,7 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
 
     /// <summary>Whether the default branch contains the commit. Any failure answers <c>false</c>.</summary>
     private async Task<bool> IsInDefaultBranchAsync(
+        Uri apiBaseUri,
         string owner,
         string repo,
         string sha,
@@ -368,9 +395,9 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
         try
         {
             string? defaultBranch;
-            using (var repository = await SendGetWithFallbackAsync($"repos/{owner}/{repo}", token, cancellationToken))
+            using (var repository = await SendGetAsync(apiBaseUri, $"repos/{owner}/{repo}", token, ApiAccept, cancellationToken))
             {
-                if (repository is null || !repository.IsSuccessStatusCode)
+                if (!repository.IsSuccessStatusCode)
                 {
                     return false;
                 }
@@ -389,8 +416,8 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
                 return false;
             }
 
-            using var compare = await SendGetWithFallbackAsync($"repos/{owner}/{repo}/compare/{Uri.EscapeDataString(defaultBranch)}...{sha}", token, cancellationToken);
-            if (compare is null || !compare.IsSuccessStatusCode)
+            using var compare = await SendGetAsync(apiBaseUri, $"repos/{owner}/{repo}/compare/{Uri.EscapeDataString(defaultBranch)}...{sha}", token, ApiAccept, cancellationToken);
+            if (!compare.IsSuccessStatusCode)
             {
                 return false;
             }
@@ -410,31 +437,6 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
         }
     }
 
-    private async Task<HttpResponseMessage?> SendGetWithFallbackAsync(
-        string relativePath,
-        string token,
-        CancellationToken cancellationToken)
-    {
-        if (!string.IsNullOrWhiteSpace(githubConfig.GhesApiUrl))
-        {
-            var ghesBaseUri = NormalizeApiBaseUri(githubConfig.GhesApiUrl!);
-            var ghesResponse = await SendGetAsync(ghesBaseUri, relativePath, token, "application/vnd.github+json", cancellationToken);
-            if (ghesResponse.IsSuccessStatusCode)
-            {
-                return ghesResponse;
-            }
-
-            if (!githubConfig.GhesFallback || ghesResponse.StatusCode != HttpStatusCode.NotFound)
-            {
-                return ghesResponse;
-            }
-
-            ghesResponse.Dispose();
-        }
-
-        return await SendGetAsync(PublicApiBaseUri, relativePath, token, "application/vnd.github+json", cancellationToken);
-    }
-
     private async Task<HttpResponseMessage> SendGetAsync(
         Uri baseUri,
         string relativePath,
@@ -450,8 +452,21 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
 
-        var client = httpClient;
-        return await client.SendAsync(request, cancellationToken);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (requestTimeout is { } limit)
+        {
+            timeout.CancelAfter(limit);
+        }
+
+        try
+        {
+            // The default completion option reads the body before it returns, so the timeout covers the body too.
+            return await httpClient.SendAsync(request, timeout.Token);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The request to '{request.RequestUri}' timed out.", ex);
+        }
     }
 
     private string ResolveToken()

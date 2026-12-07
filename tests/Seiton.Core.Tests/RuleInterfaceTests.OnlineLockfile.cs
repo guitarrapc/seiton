@@ -2,6 +2,7 @@
 using System.Text;
 using Seiton.Core.Linting;
 using Seiton.Core.Linting.OnlineAudit;
+using Seiton.Core.Linting.PinRemediation;
 
 namespace Seiton.Core.Tests;
 
@@ -124,7 +125,69 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(diagnostics[0]).StartsWith($"impostor-commit: 'actions/checkout@{LockedCommit}' pins commit '{LockedCommit}' that exists");
     }
 
-    private static async Task<string[]> LintOnlineAsync(LockfileRepository repository, string relativePath, string yaml, Func<string, string, string, ActionRefResolution> resolve)
+    [Test]
+    public async Task OnlineRules_Lockfile_IgnoredShaStep_DoesNotDecideForLockedStepOfSameCommit()
+    {
+        // ignore-actions matches the SHA as written. The locked step runs the same commit and is still checked,
+        // whichever step comes first.
+        const string Ignored = "- uses: actions/checkout@" + LockedCommit;
+        const string Locked = "- uses: actions/checkout@v7.0.1";
+        var cases = new (string Name, string First, string Second)[]
+        {
+            ("ignored step first", Ignored, Locked),
+            ("locked step first", Locked, Ignored),
+        };
+
+        foreach (var (name, first, second) in cases)
+        {
+            using var repository = new LockfileRepository();
+            repository.WriteLockfile("ci.yml", ["actions/checkout@v7.0.1"]);
+            var yaml = $"on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n      {first}\n      {second}\n";
+
+            var diagnostics = await LintOnlineAsync(repository, ".github/workflows/ci.yml", yaml,
+                static (_, _, reference) => reference == LockedCommit ? Unreachable : default,
+                [new IgnoreActionEntry("actions/checkout", LockedCommit)]);
+
+            await Assert.That(diagnostics.Length).IsEqualTo(1).Because(name);
+            await Assert.That(diagnostics[0]).StartsWith($"impostor-commit: 'actions/checkout@v7.0.1' runs commit '{LockedCommit}' {LockedSuffix}").Because(name);
+        }
+    }
+
+    [Test]
+    public async Task OnlineRules_Lockfile_IgnoredShaInLaterLint_IsNotReported()
+    {
+        // stdin, or a ref that a fix writes, is linted before its targets are resolved. The ignored SHA as written
+        // must stay unreported although the locked step of another file resolved the same commit.
+        using var repository = new LockfileRepository();
+        repository.WriteLockfile("ci.yml", ["actions/checkout@v7.0.1"]);
+        var config = new LintConfig
+        {
+            Rules = new Dictionary<string, RuleConfig>(StringComparer.Ordinal)
+            {
+                [RuleId.ImpostorCommit.ToId()] = new() { Enabled = true },
+            },
+        };
+        var audit = new OnlineAuditEngine(null, new DelegateRefResolver(static (_, _, _) => Unreachable), new NetworkConfig(), [new IgnoreActionEntry("actions/checkout", LockedCommit)]);
+        var engine = new LintEngine();
+        var lockedYaml = StepWorkflow("actions/checkout@v7.0.1");
+        using (engine.Check(Encoding.UTF8.GetBytes(lockedYaml), repository.WriteFile(".github/workflows/ci.yml", lockedYaml), config))
+        {
+        }
+
+        await audit.ResolveAsync(engine.ActiveOnlineRules);
+        config.OnlineAudit = audit.Results;
+        var ignoredYaml = StepWorkflow("actions/checkout@" + LockedCommit);
+        using var result = engine.Check(Encoding.UTF8.GetBytes(ignoredYaml), repository.WriteFile(".github/workflows/other.yml", ignoredYaml), config);
+
+        await Assert.That(result.CopyDiagnostics().Any(static d => d.RuleId == "impostor-commit")).IsFalse();
+    }
+
+    private static async Task<string[]> LintOnlineAsync(
+        LockfileRepository repository,
+        string relativePath,
+        string yaml,
+        Func<string, string, string, ActionRefResolution> resolve,
+        IReadOnlyList<IgnoreActionEntry>? ignoreActions = null)
     {
         var config = new LintConfig
         {
@@ -142,7 +205,7 @@ public sealed partial class RuleInterfaceTests
         {
         }
 
-        var audit = new OnlineAuditEngine(null, new DelegateRefResolver(resolve), new NetworkConfig());
+        var audit = new OnlineAuditEngine(null, new DelegateRefResolver(resolve), new NetworkConfig(), ignoreActions);
         await audit.ResolveAsync(engine.ActiveOnlineRules);
         config.OnlineAudit = audit.Results;
         using var result = engine.Check(source, path, config);

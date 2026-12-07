@@ -120,13 +120,15 @@ internal static class CheckCommand
         var hasStdin = files.Contains("-");
         var stdinLintConfig = hasStdin ? CreateCheckLintConfig(lintConfig, resolvedFormat, readWorkflowLockfile: false) : null;
 
-        // Online rules need their targets resolved before the lint that reports on them.
+        // Online rules need their targets resolved before the lint that reports on them. That lint reads the content
+        // that the preparation read, so a file that changes meanwhile cannot bring in a ref that no lookup resolved.
         using var onlineAudit = OnlineAuditSession.Create(lintRunConfig, onlineRefResolver);
+        byte[]?[]? auditedSources = null;
         if (onlineAudit is not null)
         {
             try
             {
-                onlineAudit.PrepareAsync(resolvedFiles, lintRunConfig!, verboseLogger).GetAwaiter().GetResult();
+                auditedSources = onlineAudit.PrepareAsync(resolvedFiles, lintRunConfig!, verboseLogger).GetAwaiter().GetResult();
             }
             catch (OnlineAuditFailedException ex)
             {
@@ -165,7 +167,7 @@ internal static class CheckCommand
                 }
                 else
                 {
-                    utf8Yaml = File.ReadAllBytes(filePath);
+                    utf8Yaml = auditedSources?[i] ?? File.ReadAllBytes(filePath);
                 }
 
                 if (filePath != "-" && ExclusionMatcher.IsFileFullyExcluded(lintConfig?.Exclusions, filePath))
@@ -249,7 +251,7 @@ internal static class CheckCommand
                 i =>
                 {
                     var filePath = resolvedFiles[i];
-                    var utf8Yaml = File.ReadAllBytes(filePath);
+                    var utf8Yaml = auditedSources?[i] ?? File.ReadAllBytes(filePath);
 
                     if (verboseLogger.LogFileProgress)
                     {

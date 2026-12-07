@@ -73,7 +73,7 @@ public abstract class OnlineRuleBase : RuleBase, IOnlineRule
 
         var target = new ActionAuditTarget(usesText, owner, repo, reference, usesNode.Range, Config.FilePath!, lockedCommit);
         _targets.Add(target);
-        if (Config.OnlineAudit is { } results)
+        if (Config.OnlineAudit is { } results && !results.IsIgnored(target))
         {
             EvaluateTarget(target, results);
         }

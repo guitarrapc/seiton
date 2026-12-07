@@ -114,6 +114,74 @@ public sealed class OnlineAuditCliTests
     }
 
     [Test]
+    [NotInParallel("Console")]
+    public async Task Check_FileChangedDuringLookup_ReportsTheContentThatWasLookedUp()
+    {
+        foreach (var fileCount in new[] { 1, 3 })
+        {
+            using var workspace = new Workspace(EnableImpostor);
+            var files = Enumerable.Range(0, fileCount).Select(i => workspace.AddWorkflow($"w{i}.yml", ShaWorkflow)).ToArray();
+            var changed = ShaWorkflow.Replace(Sha, new string('c', 40), StringComparison.Ordinal);
+            var resolver = new CountingResolver(_ =>
+            {
+                // Another process writes a ref that the lookup does not see.
+                foreach (var file in files)
+                {
+                    File.WriteAllText(file, changed);
+                }
+
+                return Missing;
+            });
+
+            var (code, stdout, _) = RunCheck(files, workspace.ConfigPath, resolver);
+
+            await Assert.That(code).IsEqualTo(ExitCode.LintIssuesFound).Because($"{fileCount} file(s)");
+            await Assert.That(CountOccurrences(stdout, $"pins commit '{Sha}'")).IsEqualTo(fileCount).Because($"{fileCount} file(s)");
+        }
+    }
+
+    [Test]
+    [NotInParallel("Console")]
+    public async Task Check_OnlyKnownVulnerableActions_MakesNoLookup()
+    {
+        // known-vulnerable-actions has no advisory source, so a lookup could only fail the run.
+        using var workspace = new Workspace("""
+            rules:
+              known-vulnerable-actions:
+                enabled: true
+            network:
+              on-error: fail
+            """);
+        var file = workspace.AddWorkflow("w.yml", ShaWorkflow);
+        var resolver = new CountingResolver(static _ => throw new HttpRequestException("rate limit"));
+
+        var (code, _, stderr) = RunCheck([file], workspace.ConfigPath, resolver);
+
+        await Assert.That(code).IsEqualTo(ExitCode.Success);
+        await Assert.That(resolver.Calls).IsEqualTo(0);
+        await Assert.That(stderr).DoesNotContain("online audit");
+    }
+
+    [Test]
+    public async Task Fix_Stdin_IsRejectedBeforeLookup()
+    {
+        foreach (var stdinFirst in new[] { true, false })
+        {
+            using var workspace = new Workspace(EnableImpostor + "\nnetwork:\n  on-error: fail\n");
+            var file = workspace.AddWorkflow("w.yml", ShaWorkflow);
+            var resolver = new CountingResolver(static _ => throw new HttpRequestException("rate limit"));
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+
+            var code = await RunFixAsync(stdinFirst ? ["-", file] : [file, "-"], workspace.ConfigPath, resolver, stdout, stderr);
+
+            await Assert.That(code).IsEqualTo(ExitCode.InvalidOptions).Because($"stdin first: {stdinFirst}");
+            await Assert.That(stderr.ToString()).Contains("fix: stdin not supported for fix command").Because($"stdin first: {stdinFirst}");
+            await Assert.That(resolver.Calls).IsEqualTo(0).Because($"stdin first: {stdinFirst}");
+        }
+    }
+
+    [Test]
     public async Task Fix_OnlineRuleEnabled_ReportsRemainingOnlineDiagnostics()
     {
         using var workspace = new Workspace(EnableImpostor);
@@ -122,9 +190,17 @@ public sealed class OnlineAuditCliTests
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
 
-        var code = await FixCommand.RunAsync(
-            [file],
-            config: workspace.ConfigPath,
+        var code = await RunFixAsync([file], workspace.ConfigPath, resolver, stdout, stderr);
+
+        await Assert.That(code).IsEqualTo(ExitCode.LintIssuesFound);
+        await Assert.That(stdout.ToString()).Contains("impostor-commit");
+        await Assert.That(resolver.Calls).IsEqualTo(1);
+    }
+
+    private static Task<int> RunFixAsync(string[] files, string configPath, IActionRefResolver resolver, StringWriter stdout, StringWriter stderr)
+        => FixCommand.RunAsync(
+            files,
+            config: configPath,
             stdinFilename: "stdin.yml",
             ignore: [],
             minSeverity: null,
@@ -142,11 +218,6 @@ public sealed class OnlineAuditCliTests
             output: stdout,
             error: stderr,
             onlineRefResolver: resolver);
-
-        await Assert.That(code).IsEqualTo(ExitCode.LintIssuesFound);
-        await Assert.That(stdout.ToString()).Contains("impostor-commit");
-        await Assert.That(resolver.Calls).IsEqualTo(1);
-    }
 
     private static (int Code, string Stdout, string Stderr) RunCheck(string[] files, string configPath, IActionRefResolver resolver)
     {

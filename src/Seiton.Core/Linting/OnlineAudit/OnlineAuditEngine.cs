@@ -10,6 +10,7 @@ namespace Seiton.Core.Linting.OnlineAudit;
 /// Resolves the targets that <see cref="IOnlineRule"/> instances collected during a lint into
 /// <see cref="Results"/>. A lint with <see cref="LintConfig.OnlineAudit"/> set to the results then evaluates the
 /// online rules during traversal, so their diagnostics take severity overrides and suppression like any other rule.
+/// The providers apply <c>network.timeout-seconds</c> to each of their requests.
 /// </summary>
 /// <param name="ignorePinningActions">
 /// Optional <c>fix.pinning.ignore-actions</c> list (same semantics as pin remediation). Patterns use
@@ -24,17 +25,16 @@ public sealed class OnlineAuditEngine(
     private readonly IActionAdvisoryProvider? advisoryProvider = actionAdvisoryProvider;
     private readonly IActionRefResolver? refResolver = actionRefResolver;
     private readonly NetworkConfig networkConfig = networkConfig ?? new NetworkConfig();
-    private readonly CompiledIgnoreActionEntry[] compiledIgnoreActions =
-        CompileIgnoreActions(ignorePinningActions ?? Array.Empty<IgnoreActionEntry>());
 
     /// <summary>The resolved data of every target that this engine has seen.</summary>
-    public OnlineAuditResults Results { get; } = new();
+    public OnlineAuditResults Results { get; } = new(ignorePinningActions ?? Array.Empty<IgnoreActionEntry>());
 
     /// <summary>
     /// Resolves the targets that <paramref name="onlineRules"/> collected and <see cref="Results"/> does not hold yet.
-    /// With <c>network.on-error: fail</c> the first lookup error is thrown.
+    /// With <c>network.on-error: fail</c> the first lookup error is thrown: it cancels the lookups in flight, and no
+    /// other lookup starts.
     /// </summary>
-    /// <returns>The number of new lookups, including the skipped and failed ones. Zero means a new lint reports nothing new.</returns>
+    /// <returns>The number of new lookups, failed ones included. Zero means a new lint reports nothing new.</returns>
     public Task<int> ResolveAsync(IReadOnlyList<IOnlineRule> onlineRules, CancellationToken cancellationToken = default)
     {
         var targets = new List<ActionAuditTarget>();
@@ -61,33 +61,20 @@ public sealed class OnlineAuditEngine(
             return 0;
         }
 
-        var maxConcurrency = Math.Max(1, networkConfig.MaxConcurrency);
-        using var semaphore = new SemaphoreSlim(maxConcurrency, maxConcurrency);
-        var tasks = new Task[lookups.Count];
-        for (var i = 0; i < lookups.Count; i++)
+        // A lookup that throws cancels the token of the others, and the loop throws the first exception.
+        var options = new ParallelOptions
         {
-            var lookup = lookups[i];
-            tasks[i] = Task.Run(async () =>
-            {
-                await semaphore.WaitAsync(cancellationToken);
-                try
-                {
-                    Results.Add(lookup.Key, await ResolveLookupAsync(lookup, cancellationToken));
-                }
-                finally
-                {
-                    semaphore.Release();
-                }
-            }, cancellationToken);
-        }
-
-        await Task.WhenAll(tasks);
+            MaxDegreeOfParallelism = Math.Max(1, networkConfig.MaxConcurrency),
+            CancellationToken = cancellationToken,
+        };
+        await Parallel.ForEachAsync(lookups, options, async (lookup, token) => Results.Add(lookup.Key, await ResolveLookupAsync(lookup, token)));
         return lookups.Count;
     }
 
     /// <summary>
     /// One lookup per reference: the ref as written, and the locked commit of a step that the lockfile covers.
-    /// Targets that <c>ignore-actions</c> matches are recorded as skipped and not looked up.
+    /// <c>ignore-actions</c> matches the ref as written: such a target is recorded as ignored and adds no lookup, and
+    /// another target that needs the same reference still looks it up.
     /// </summary>
     private List<Lookup> CollectNewLookups(IReadOnlyList<ActionAuditTarget> targets)
     {
@@ -96,52 +83,48 @@ public sealed class OnlineAuditEngine(
         for (var i = 0; i < targets.Count; i++)
         {
             var target = targets[i];
-            var key = OnlineAuditResults.Key(target.Owner, target.Repo, target.Reference);
-            if (seen.Add(key) && !Results.Contains(key))
+            if (Results.IsIgnored(target))
             {
-                if (ShouldIgnore(target))
-                {
-                    Results.AddSkipped(key);
-                    continue;
-                }
-
-                lookups.Add(new Lookup(key, target.Owner, target.Repo, target.Reference, WithAdvisory: true));
+                Results.CountIgnored(target);
+                continue;
             }
 
+            AddLookup(lookups, seen, target.Owner, target.Repo, target.Reference);
+
             // The same ref can be locked to another commit in another workflow's lockfile.
-            if (target.LockedCommit is { } commit && !Results.IsSkipped(key))
+            if (target.LockedCommit is { } commit)
             {
-                var commitKey = OnlineAuditResults.Key(target.Owner, target.Repo, commit);
-                if (seen.Add(commitKey) && !Results.Contains(commitKey))
-                {
-                    lookups.Add(new Lookup(commitKey, target.Owner, target.Repo, commit, WithAdvisory: false));
-                }
+                AddLookup(lookups, seen, target.Owner, target.Repo, commit);
             }
         }
 
         return lookups;
     }
 
+    private void AddLookup(List<Lookup> lookups, HashSet<string> seen, string owner, string repo, string reference)
+    {
+        var key = OnlineAuditResults.Key(owner, repo, reference);
+        if (seen.Add(key) && !Results.Contains(key))
+        {
+            lookups.Add(new Lookup(key, owner, repo, reference));
+        }
+    }
+
     private async Task<OnlineAuditEntry> ResolveLookupAsync(Lookup lookup, CancellationToken cancellationToken)
     {
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        if (networkConfig.TimeoutSeconds > 0)
-        {
-            cts.CancelAfter(TimeSpan.FromSeconds(networkConfig.TimeoutSeconds));
-        }
-
         try
         {
+            // A locked commit gets an advisory lookup too, so that the result of a key does not depend on which target came first.
             ActionAdvisory? advisory = null;
-            if (lookup.WithAdvisory && advisoryProvider is not null)
+            if (advisoryProvider is not null)
             {
-                advisory = await advisoryProvider.GetAdvisoryAsync(lookup.Owner, lookup.Repo, lookup.Reference, cts.Token);
+                advisory = await advisoryProvider.GetAdvisoryAsync(lookup.Owner, lookup.Repo, lookup.Reference, cancellationToken);
             }
 
             ActionRefResolution? resolution = null;
             if (refResolver is not null)
             {
-                resolution = await refResolver.ResolveAsync(lookup.Owner, lookup.Repo, lookup.Reference, cts.Token);
+                resolution = await refResolver.ResolveAsync(lookup.Owner, lookup.Repo, lookup.Reference, cancellationToken);
             }
 
             return new OnlineAuditEntry(OnlineAuditState.Resolved, advisory, resolution);
@@ -152,40 +135,7 @@ public sealed class OnlineAuditEngine(
         }
     }
 
-    private bool ShouldIgnore(ActionAuditTarget target)
-    {
-        var name = target.Owner + "/" + target.Repo;
-        for (var i = 0; i < compiledIgnoreActions.Length; i++)
-        {
-            var entry = compiledIgnoreActions[i];
-            if (ActionRefHelpers.WildcardMatch(name, entry.NamePattern) && ActionRefHelpers.WildcardMatch(target.Reference, entry.RefPattern))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static CompiledIgnoreActionEntry[] CompileIgnoreActions(IReadOnlyList<IgnoreActionEntry> entries)
-    {
-        if (entries.Count == 0)
-        {
-            return [];
-        }
-
-        var compiled = new CompiledIgnoreActionEntry[entries.Count];
-        for (var i = 0; i < entries.Count; i++)
-        {
-            var entry = entries[i];
-            compiled[i] = new CompiledIgnoreActionEntry(entry.NamePattern, entry.RefPattern);
-        }
-
-        return compiled;
-    }
-
-    private readonly record struct Lookup(string Key, string Owner, string Repo, string Reference, bool WithAdvisory);
-    private readonly record struct CompiledIgnoreActionEntry(string NamePattern, string RefPattern);
+    private readonly record struct Lookup(string Key, string Owner, string Repo, string Reference);
 }
 
 /// <summary>
@@ -195,11 +145,24 @@ public sealed class OnlineAuditEngine(
 public sealed class OnlineAuditResults
 {
     private readonly ConcurrentDictionary<string, OnlineAuditEntry> _entries = new(StringComparer.Ordinal);
-    private int _skippedCount;
+    private readonly CompiledIgnoreActionEntry[] _ignoreActions;
+
+    // Only counts. A ref as written that is ignored can be the locked commit of a step that is not, so the
+    // lookup entries do not record it.
+    private readonly ConcurrentDictionary<string, byte> _ignored = new(StringComparer.Ordinal);
     private int _failedCount;
 
-    /// <summary>The number of references that <c>fix.pinning.ignore-actions</c> excluded from the lookup.</summary>
-    public int SkippedCount => Volatile.Read(ref _skippedCount);
+    internal OnlineAuditResults(IReadOnlyList<IgnoreActionEntry> ignoreActions)
+    {
+        _ignoreActions = new CompiledIgnoreActionEntry[ignoreActions.Count];
+        for (var i = 0; i < ignoreActions.Count; i++)
+        {
+            _ignoreActions[i] = new CompiledIgnoreActionEntry(ignoreActions[i].NamePattern, ignoreActions[i].RefPattern);
+        }
+    }
+
+    /// <summary>The number of references as written that <c>fix.pinning.ignore-actions</c> excluded from the online rules.</summary>
+    public int SkippedCount => _ignored.Count;
 
     /// <summary>The number of references that could not be looked up with <c>network.on-error: skip</c>.</summary>
     public int FailedCount => Volatile.Read(ref _failedCount);
@@ -221,11 +184,33 @@ public sealed class OnlineAuditResults
     public ActionAdvisory? GetAdvisory(string owner, string repo, string reference)
         => _entries.TryGetValue(Key(owner, repo, reference), out var entry) ? entry.Advisory : null;
 
+    /// <summary>
+    /// Whether <c>fix.pinning.ignore-actions</c> matches the ref as written of <paramref name="target"/>. The online
+    /// rules do not report on it. It matches the patterns, so the answer does not depend on which targets were resolved.
+    /// </summary>
+    internal bool IsIgnored(in ActionAuditTarget target)
+    {
+        if (_ignoreActions.Length == 0)
+        {
+            return false;
+        }
+
+        var name = target.Owner + "/" + target.Repo;
+        for (var i = 0; i < _ignoreActions.Length; i++)
+        {
+            var entry = _ignoreActions[i];
+            if (ActionRefHelpers.WildcardMatch(name, entry.NamePattern) && ActionRefHelpers.WildcardMatch(target.Reference, entry.RefPattern))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     internal static string Key(string owner, string repo, string reference) => string.Concat(owner, "/", repo, "@", reference);
 
     internal bool Contains(string key) => _entries.ContainsKey(key);
-
-    internal bool IsSkipped(string key) => _entries.TryGetValue(key, out var entry) && entry.State == OnlineAuditState.Skipped;
 
     internal void Add(string key, OnlineAuditEntry entry)
     {
@@ -235,19 +220,14 @@ public sealed class OnlineAuditResults
         }
     }
 
-    internal void AddSkipped(string key)
-    {
-        if (_entries.TryAdd(key, new OnlineAuditEntry(OnlineAuditState.Skipped, null, null)))
-        {
-            Interlocked.Increment(ref _skippedCount);
-        }
-    }
+    internal void CountIgnored(in ActionAuditTarget target) => _ignored.TryAdd(Key(target.Owner, target.Repo, target.Reference), 0);
+
+    private readonly record struct CompiledIgnoreActionEntry(string NamePattern, string RefPattern);
 }
 
 internal enum OnlineAuditState : byte
 {
     Resolved,
-    Skipped,
     Failed,
 }
 
