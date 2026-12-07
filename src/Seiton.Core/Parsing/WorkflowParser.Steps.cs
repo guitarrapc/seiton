@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Buffers;
+using System.Text;
 using Seiton.Core.Generated;
 using Seiton.Core.Parsing.Ast;
 
@@ -74,35 +75,177 @@ public static partial class WorkflowParser
         AddError(ref diagnostics, msg, keyMark, fix);
     }
 
-    // Documented maximum of a step timeout-minutes.
     private const int MaxStepTimeoutMinutes = 360;
-
-    // GitHub's maximum expression length. A run value with ${{ }} becomes one expression, and a longer
-    // one makes the workflow file invalid: "Exceeded max expression length 21000" (verified 2026-12-07).
-    // The runner builds the same expression for a composite step and rejects it when the step is
-    // evaluated (actions/runner ExpressionParser; not run on GitHub).
     private const int MaxExpressionLength = 21_000;
+    private const int FormatExpressionOverhead = 10;
 
-    /// <summary>
-    /// Reports a run value that contains <c>${{</c> and is longer than <see cref="MaxExpressionLength"/>
-    /// characters. <paramref name="value"/> is the YAML value; GitHub counts UTF-16 characters.
-    /// </summary>
-    private static void ReportRunExpressionLength(ref PooledBuffer<Diagnostic> diagnostics, SectionText stepPrefix, ReadOnlySpan<byte> value, TextPosition mark)
+    private static void ReportRunExpressionLength<TReader>(ref TReader reader, ref PooledBuffer<Diagnostic> diagnostics, SectionText stepPrefix, ReadOnlySpan<byte> source, TextPosition mark)
+        where TReader : IYamlStreamReader, allows ref struct
     {
-        // A UTF-8 value has at least as many bytes as UTF-16 characters, so most values stop here.
-        if (value.Length <= MaxExpressionLength || value.IndexOf("${{"u8) < 0)
+        var value = reader.GetScalarUtf8();
+        // Even doubling every byte and adding the format wrapper cannot take a short value over the limit.
+        if (value.Length <= (MaxExpressionLength - FormatExpressionOverhead) / 2)
         {
             return;
         }
 
-        var length = Encoding.UTF8.GetCharCount(value);
-        if (length <= MaxExpressionLength)
+        var open = value.IndexOf("${{"u8);
+        if (open < 0)
         {
             return;
         }
 
-        AddError(ref diagnostics, $"{stepPrefix} run is {length} characters long and contains ${{{{ }}}}. GitHub reads the value as one expression, and an expression must be {MaxExpressionLength} characters or shorter", mark);
+        var length = value.IndexOf("\r\n"u8) >= 0
+            ? GetRunExpressionLengthWithNormalizedLineBreaks(ref reader, source, value, open)
+            : GetRunExpressionLength(value, open);
+        if (length > MaxExpressionLength)
+        {
+            AddError(ref diagnostics, $"{stepPrefix} run expression is {length} UTF-16 code units long. GitHub allows at most {MaxExpressionLength}", mark);
+        }
     }
+
+    private static long GetRunExpressionLengthWithNormalizedLineBreaks<TReader>(ref TReader reader, ReadOnlySpan<byte> source, ReadOnlySpan<byte> value, int open)
+        where TReader : IYamlStreamReader, allows ref struct
+    {
+        ReadOnlySpan<byte> quotedSource = default;
+        var slice = reader.GetScalarSlice();
+        var scalarSource = slice.AsSpan(source);
+        // A bare CR can join a separate LF after the tokenizer removes indentation.
+        while (scalarSource.IndexOf((byte)'\r') is >= 0 and var cr)
+        {
+            if (cr + 1 == scalarSource.Length || scalarSource[cr + 1] != (byte)'\n')
+            {
+                return GetRunExpressionLength(value, open);
+            }
+
+            scalarSource = scalarSource[(cr + 2)..];
+        }
+
+        if (reader.IsScalarQuoted())
+        {
+            var quote = slice.Offset - 1;
+            if (quote < 0 || source[quote] is not ((byte)'\'' or (byte)'"'))
+            {
+                return GetRunExpressionLength(value, open);
+            }
+
+            if (source[quote] == (byte)'"')
+            {
+                quotedSource = source[quote..Math.Min(slice.Offset + slice.Length + 1, source.Length)];
+                if (quotedSource.IndexOf("\r\n"u8) < 0)
+                {
+                    return GetRunExpressionLength(value, open);
+                }
+            }
+        }
+
+        var rented = ArrayPool<byte>.Shared.Rent(value.Length);
+        try
+        {
+            var buffer = rented.AsSpan(0, value.Length);
+            if (!quotedSource.IsEmpty)
+            {
+                // Track physical breaks so that a quoted escape still counts both of its decoded bytes.
+                buffer.Clear();
+                if (!QuotedScalarText.TryMarkPhysicalCrLf(quotedSource, value, buffer))
+                {
+                    return GetRunExpressionLength(value, open);
+                }
+            }
+
+            var normalized = buffer[..NormalizeRunLineBreaks(value, buffer, normalizeAll: quotedSource.IsEmpty)];
+            return GetRunExpressionLength(normalized, normalized.IndexOf("${{"u8));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private static int NormalizeRunLineBreaks(ReadOnlySpan<byte> value, Span<byte> destination, bool normalizeAll)
+    {
+        var offset = 0;
+        var written = 0;
+        while (value[offset..].IndexOf("\r\n"u8) is >= 0 and var next)
+        {
+            var cr = offset + next;
+            var end = cr + (normalizeAll || destination[cr] != 0 ? 0 : 1);
+            value[offset..end].CopyTo(destination[written..]);
+            written += end - offset;
+            destination[written++] = (byte)'\n';
+            offset = cr + 2;
+        }
+
+        value[offset..].CopyTo(destination[written..]);
+        return written + value.Length - offset;
+    }
+
+    private static long GetRunExpressionLength(ReadOnlySpan<byte> value, int open)
+    {
+        // Count the generated format expression without building a second copy of the script.
+        long length = FormatExpressionOverhead;
+        var argumentIndex = 0;
+        var offset = 0;
+        do
+        {
+            var body = value[(open + 3)..];
+            var close = ExpressionScanHelpers.FindClosingDelimiter(body);
+            if (close < 0)
+            {
+                return 0;
+            }
+
+            var bodyLength = Encoding.UTF8.GetCharCount(TrimExpressionWhitespace(body[..close]));
+            if (bodyLength == 0)
+            {
+                return 0;
+            }
+
+            var next = open + 3 + close + 2;
+            if (open == 0 && next == value.Length)
+            {
+                return bodyLength;
+            }
+
+            length += GetFormatLiteralLength(value[offset..open]);
+            // Each argument adds "{n}" to the format string and ", " before its body.
+            length += 5L + bodyLength;
+            for (var index = argumentIndex; index >= 10; index /= 10)
+            {
+                length++;
+            }
+
+            argumentIndex++;
+            offset = next;
+            open = value[offset..].IndexOf("${{"u8);
+            if (open >= 0)
+            {
+                open += offset;
+            }
+        } while (open >= 0);
+
+        return length + GetFormatLiteralLength(value[offset..]);
+    }
+
+    private static ReadOnlySpan<byte> TrimExpressionWhitespace(ReadOnlySpan<byte> value)
+    {
+        while (Rune.DecodeFromUtf8(value, out var first, out var firstLength) == OperationStatus.Done
+            && Rune.IsWhiteSpace(first))
+        {
+            value = value[firstLength..];
+        }
+
+        while (Rune.DecodeLastFromUtf8(value, out var last, out var lastLength) == OperationStatus.Done
+            && Rune.IsWhiteSpace(last))
+        {
+            value = value[..^lastLength];
+        }
+
+        return value;
+    }
+
+    private static long GetFormatLiteralLength(ReadOnlySpan<byte> value)
+        => (long)Encoding.UTF8.GetCharCount(value) + value.Count((byte)'\'') + value.Count((byte)'{') + value.Count((byte)'}');
 
     private static void ReportContextDisallowedKey(
         ref PooledBuffer<Diagnostic> diagnostics,
@@ -359,7 +502,7 @@ public static partial class WorkflowParser
                         {
                             if (reader.CurrentKind == YamlEventKind.Scalar)
                             {
-                                ReportRunExpressionLength(ref diagnostics, stepPrefix, reader.GetScalarUtf8(), keyMark);
+                                ReportRunExpressionLength(ref reader, ref diagnostics, stepPrefix, source, keyMark);
                             }
 
                             runNode = ParseStringAndValidateExpression(

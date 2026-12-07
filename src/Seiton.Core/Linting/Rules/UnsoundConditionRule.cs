@@ -42,7 +42,9 @@ public sealed class UnsoundConditionRule() : RuleBase(RuleId.UnsoundCondition)
         var yaml = Config.Utf8Yaml;
         var indicator = FindBlockIndicator(yaml, diagRange, ifKeyRange);
 
-        var canStrip = HasSingleExpression(TrailingLineBreaks.Trim(raw));
+        var stripped = TrailingLineBreaks.Trim(raw, diagRange.StartColumn - 1);
+        var close = ExpressionScanHelpers.FindClosingDelimiter(stripped[3..]);
+        var canStrip = close >= 0 && close + 5 == stripped.Length;
         var message = canStrip
             ? "if: condition uses block scalar with fenced expression; trailing newline makes it always truthy; use strip chomping (|- or >-)"
             : "if: condition uses block scalar with fenced expression; trailing newline makes it always truthy; remove text outside the expression and use strip chomping (|- or >-)";
@@ -65,25 +67,6 @@ public sealed class UnsoundConditionRule() : RuleBase(RuleId.UnsoundCondition)
         {
             AddStepWarning(step, message, diagRange);
         }
-    }
-
-    private static bool HasSingleExpression(ReadOnlySpan<byte> value)
-    {
-        // Strip chomping cannot remove text after the first unquoted closing delimiter.
-        var inString = false;
-        for (var i = 3; i + 1 < value.Length; i++)
-        {
-            if (value[i] == (byte)'\'')
-            {
-                inString = !inString;
-            }
-            else if (!inString && value[i] == (byte)'}' && value[i + 1] == (byte)'}')
-            {
-                return i + 2 == value.Length;
-            }
-        }
-
-        return false;
     }
 
     private static TextRange? FindBlockIndicator(ReadOnlySpan<byte> yaml, TextRange contentRange, TextRange? ifKeyRange)

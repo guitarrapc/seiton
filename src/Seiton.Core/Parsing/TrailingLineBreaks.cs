@@ -11,7 +11,7 @@ internal static class TrailingLineBreaks
     /// nothing else go with them: in a block scalar they are the indentation of an empty line. Blanks
     /// after the last text stay, because they are part of the value that GitHub reads.
     /// </summary>
-    internal static ReadOnlySpan<byte> Trim(ReadOnlySpan<byte> value)
+    internal static ReadOnlySpan<byte> Trim(ReadOnlySpan<byte> value, int maxBlankLineIndent = int.MaxValue)
     {
         var end = value.Length;
         while (end > 0)
@@ -35,6 +35,13 @@ internal static class TrailingLineBreaks
             }
 
             if (start == 0 || value[start - 1] is not ((byte)'\n' or (byte)'\r'))
+            {
+                break;
+            }
+
+            // YAML strip chomping keeps spaces beyond the block indentation and literal tabs.
+            if (maxBlankLineIndent != int.MaxValue
+                && (end - start > maxBlankLineIndent || value[start..end].Contains((byte)'\t')))
             {
                 break;
             }

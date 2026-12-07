@@ -728,7 +728,7 @@ jobs:
 
 **When fixing:**
 
-- `seiton --fix` can rewrite labels only when `rules.runner-no-latest.fix-mapping` is configured.
+- `seiton --fix` can rewrite labels when `rules.runner-no-latest.fix-mapping` is configured. Labels in YAML anchors or aliases receive a warning without a replacement.
 - After pinning, verify tool/runtime compatibility on the new fixed image.
 - For custom/self-hosted labels, ensure the replacement label exists in the runner fleet.
 

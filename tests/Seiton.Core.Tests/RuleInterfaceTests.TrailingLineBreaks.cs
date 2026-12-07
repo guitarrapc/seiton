@@ -184,9 +184,11 @@ public sealed partial class RuleInterfaceTests
     }
 
     [Test]
-    public async Task TrailingLineBreaks_RunsOn_SelfHostedUnderUntrustedTrigger_Reported()
+    [Arguments("|", "self-hosted")]
+    [Arguments("plain", "\"self-hosted\\r\\n\"")]
+    public async Task TrailingLineBreaks_RunsOn_SelfHostedUnderUntrustedTrigger_Reported(string style, string label)
     {
-        var messages = LintTrailingLineBreaks(new SelfHostedRunnerRule(), "self-hosted-runner-trigger", TrailingLineBreaksRunsOn("|", "self-hosted", on: "pull_request"), "wf.yml");
+        var messages = LintTrailingLineBreaks(new SelfHostedRunnerRule(), "self-hosted-runner-trigger", TrailingLineBreaksRunsOn(style, label, on: "pull_request"), "wf.yml");
 
         await Assert.That(messages).Count().IsEqualTo(1);
         await Assert.That(messages[0]).Contains("uses self-hosted runner under untrusted triggers");

@@ -366,7 +366,7 @@ Consequences:
 - `unsound-condition` applies to action metadata only.
 - Only line breaks are removed, together with the indentation of the empty lines between them. A space or tab after the last text stays, because GitHub keeps it: `if: "${{ x }} "` and the label `"ubuntu-24.04 "` are still reported.
 - `runner-label`, `runner-no-latest`, and `self-hosted-runner-trigger` remove the line breaks of each static label, in the scalar form and in each sequence item. GitHub was run with the scalar form only. Labels that come from a matrix are not changed.
-- The `runner-no-latest` fix replaces only the label, so the line break after it stays.
+- The `runner-no-latest` fix preserves trailing line breaks in the source. The rule warns without editing labels defined in anchors or read through aliases.
 - This is an intentional divergence from actionlint, which reports a workflow `if: |` with a fenced expression as always true.
 
 ## 5. Lint Configuration Contract

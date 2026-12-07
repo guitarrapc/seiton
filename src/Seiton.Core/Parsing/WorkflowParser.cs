@@ -159,6 +159,7 @@ public static partial class WorkflowParser
                     }
                     else
                     {
+                        parseReader.RegisterAnchoredScalars(localArena);
                         var unusedBuf = threadstaticUnusedAnchorBuf ??= new (string, TextPosition)[32];
                         var unusedCount = parseReader.GetUnusedAnchors(unusedBuf);
                         if (unusedCount > unusedBuf.Length)

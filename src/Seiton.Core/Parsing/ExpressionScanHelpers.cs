@@ -66,6 +66,25 @@ internal static class ExpressionScanHelpers
         return true;
     }
 
+    internal static int FindClosingDelimiter(ReadOnlySpan<byte> bodyAndTail)
+    {
+        // Two consecutive apostrophes toggle the quote state twice inside a string literal.
+        var inString = false;
+        for (var i = 0; i + 1 < bodyAndTail.Length; i++)
+        {
+            if (bodyAndTail[i] == (byte)'\'')
+            {
+                inString = !inString;
+            }
+            else if (!inString && bodyAndTail[i] == (byte)'}' && bodyAndTail[i + 1] == (byte)'}')
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
     internal static bool TryFindExpression(
         ReadOnlySpan<byte> value,
         int searchStart,

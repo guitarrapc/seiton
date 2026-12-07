@@ -45,7 +45,7 @@ public sealed class SelfHostedRunnerRule() : RuleBase(RuleId.SelfHostedRunner)
                 continue;
             }
 
-            if (!RunnerLabels.IsSelfHostedLabel(TrailingLineBreaks.Trim(label.Value)))
+            if (!RunnerLabels.IsSelfHostedLabel(TrailingLineBreaks.Trim(label.UnescapedValue)))
             {
                 continue;
             }

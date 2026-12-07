@@ -1,14 +1,8 @@
-﻿using System.Text;
+using System.Text;
 using Seiton.Core.Parsing;
 
 namespace Seiton.Core.Tests;
 
-// Limits that GitHub documents and that a run on GitHub confirmed (2026-12-07):
-// - a workflow file larger than 500 KB does not start runs,
-// - a `run` value with ${{ }} becomes one expression, and an expression longer than 21000 characters
-//   makes the workflow file invalid ("Exceeded max expression length 21000"),
-// - a step `timeout-minutes` must be an integer of at most 360 (GitHub accepts other values and
-//   truncates a fraction).
 public sealed partial class ParserTests
 {
     private const string LimitsRunExpressionLine = "echo ${{ github.sha }}";
@@ -49,7 +43,7 @@ public sealed partial class ParserTests
 
     private static Diagnostic[] LimitsDiagnostics(string yaml, string fileName, string messagePart)
     {
-        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), fileName, out _);
+        using var result = WorkflowParser.Parse(Encoding.UTF8.GetBytes(yaml), fileName);
         return result.Diagnostics.Where(x => x.Message.Contains(messagePart, StringComparison.Ordinal)).ToArray();
     }
 
@@ -104,14 +98,14 @@ public sealed partial class ParserTests
     [Test]
     public async Task Parse_RunWithExpression_Above21000Characters_ReportsError()
     {
-        var value = LimitsRunValue(21_001, LimitsRunExpressionLine);
-        await Assert.That(value.Length).IsEqualTo(21_001);
+        var value = LimitsRunValue(20_993, LimitsRunExpressionLine);
+        await Assert.That(value.Length).IsEqualTo(20_993);
 
-        var diagnostics = LimitsDiagnostics(LimitsWorkflowRun(value), "wf.yml", "characters long");
+        var diagnostics = LimitsDiagnostics(LimitsWorkflowRun(value), "wf.yml", "run expression is");
 
         await Assert.That(diagnostics).Count().IsEqualTo(1);
         await Assert.That(diagnostics[0].Severity).IsEqualTo(DiagnosticSeverity.Error);
-        await Assert.That(diagnostics[0].Message).Contains("jobs.'build'.steps[1] run is 21001 characters long and contains ${{ }}");
+        await Assert.That(diagnostics[0].Message).Contains("jobs.'build'.steps[1] run expression is 21001 UTF-16 code units long");
         await Assert.That(diagnostics[0].Message).Contains("21000");
 
         // GitHub reports the block indicator, "(Line: 6, Col: 14)" for this layout. Seiton reports the
@@ -123,9 +117,9 @@ public sealed partial class ParserTests
     [Test]
     public async Task Parse_RunWithExpression_Exactly21000Characters_NotReported()
     {
-        var value = LimitsRunValue(21_000, LimitsRunExpressionLine);
+        var value = LimitsRunValue(20_992, LimitsRunExpressionLine);
 
-        await Assert.That(LimitsDiagnostics(LimitsWorkflowRun(value), "wf.yml", "characters long")).IsEmpty();
+        await Assert.That(LimitsDiagnostics(LimitsWorkflowRun(value), "wf.yml", "run expression is")).IsEmpty();
     }
 
     // On GitHub a 22,466-byte script without an expression ran.
@@ -134,7 +128,37 @@ public sealed partial class ParserTests
     {
         var value = LimitsRunValue(22_466, "echo sha");
 
-        await Assert.That(LimitsDiagnostics(LimitsWorkflowRun(value), "wf.yml", "characters long")).IsEmpty();
+        await Assert.That(LimitsDiagnostics(LimitsWorkflowRun(value), "wf.yml", "run expression is")).IsEmpty();
+    }
+
+    [Test]
+    public async Task Parse_CompositeRun_EscapedLiteralPushesExpressionOverLimit_ReportsError()
+    {
+        var value = LimitsRunValue(16_000, LimitsRunExpressionLine, '{');
+
+        await Assert.That(LimitsDiagnostics(LimitsCompositeRun(value), "action.yml", "21000")).Count().IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Parse_CompositeRun_PaddedExpressionBody_NotReported()
+    {
+        var value = "${{" + new string(' ', 21_000) + "github.sha }}";
+        var yaml = LimitsCompositeRun(value).Replace("run: |", "run: |-", StringComparison.Ordinal);
+
+        await Assert.That(LimitsDiagnostics(yaml, "action.yml", "21000")).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(10_412, false)]
+    [Arguments(10_413, true)]
+    public async Task Parse_RunExpression_SupplementaryCharactersAndTwoDigitArgumentIndex_UsesExactLimit(int symbols, bool overLimit)
+    {
+        // The format wrapper takes 10 units. Eleven github.sha arguments take 166 units with their placeholders.
+        var value = string.Concat(Enumerable.Repeat("${{ github.sha }}", 11))
+            + string.Concat(Enumerable.Repeat("😀", symbols));
+        var yaml = LimitsWorkflowRun(value).Replace("run: |", "run: |-", StringComparison.Ordinal);
+
+        await Assert.That(LimitsDiagnostics(yaml, "wf.yml", "run expression is")).Count().IsEqualTo(overLimit ? 1 : 0);
     }
 
     // The indentation of a block scalar is not a part of the value.
@@ -145,7 +169,7 @@ public sealed partial class ParserTests
         var yaml = LimitsWorkflowRun(value, new string(' ', 30));
         await Assert.That(Encoding.UTF8.GetByteCount(yaml)).IsGreaterThan(21_000);
 
-        await Assert.That(LimitsDiagnostics(yaml, "wf.yml", "characters long")).IsEmpty();
+        await Assert.That(LimitsDiagnostics(yaml, "wf.yml", "run expression is")).IsEmpty();
     }
 
     // The limit counts characters, not UTF-8 bytes: 'あ' is three bytes and one character.
@@ -155,53 +179,75 @@ public sealed partial class ParserTests
         var value = LimitsRunValue(20_000, LimitsRunExpressionLine, 'あ');
         await Assert.That(Encoding.UTF8.GetByteCount(value)).IsGreaterThan(21_000);
 
-        await Assert.That(LimitsDiagnostics(LimitsWorkflowRun(value), "wf.yml", "characters long")).IsEmpty();
+        await Assert.That(LimitsDiagnostics(LimitsWorkflowRun(value), "wf.yml", "run expression is")).IsEmpty();
     }
 
     [Test]
     public async Task Parse_RunWithExpression_MultiByteAbove21000Characters_ReportsError()
     {
-        var value = LimitsRunValue(21_001, LimitsRunExpressionLine, 'あ');
+        var value = LimitsRunValue(20_993, LimitsRunExpressionLine, 'あ');
 
-        var diagnostics = LimitsDiagnostics(LimitsWorkflowRun(value), "wf.yml", "characters long");
+        var diagnostics = LimitsDiagnostics(LimitsWorkflowRun(value), "wf.yml", "run expression is");
 
         await Assert.That(diagnostics).Count().IsEqualTo(1);
-        await Assert.That(diagnostics[0].Message).Contains("run is 21001 characters long");
+        await Assert.That(diagnostics[0].Message).Contains("run expression is 21001 UTF-16 code units long");
     }
 
     [Test]
     public async Task Parse_RunWithExpression_ParallelChildAbove21000Characters_ReportsError()
     {
-        var value = LimitsRunValue(21_001, LimitsRunExpressionLine);
+        var value = LimitsRunValue(20_993, LimitsRunExpressionLine);
         var yaml = "on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n      - parallel:\n          - run: |\n"
             + LimitsIndent(value, "              ");
 
-        await Assert.That(LimitsDiagnostics(yaml, "wf.yml", "characters long")).Count().IsEqualTo(1);
+        await Assert.That(LimitsDiagnostics(yaml, "wf.yml", "run expression is")).Count().IsEqualTo(1);
     }
 
-    // The runner builds the same format() expression from a composite step's run, and its expression
-    // parser rejects an expression longer than 21000 characters when the step is evaluated
-    // (actions/runner source; no composite action was run on GitHub).
     [Test]
     public async Task Parse_CompositeRunWithExpression_Above21000Characters_ReportsError()
     {
-        var value = LimitsRunValue(21_001, LimitsRunExpressionLine);
+        var value = LimitsRunValue(20_993, LimitsRunExpressionLine);
 
-        var diagnostics = LimitsDiagnostics(LimitsCompositeRun(value), "action.yml", "characters long");
+        var diagnostics = LimitsDiagnostics(LimitsCompositeRun(value), "action.yml", "run expression is");
 
         await Assert.That(diagnostics).Count().IsEqualTo(1);
         await Assert.That(diagnostics[0].Severity).IsEqualTo(DiagnosticSeverity.Error);
-        await Assert.That(diagnostics[0].Message).Contains("run is 21001 characters long and contains ${{ }}");
+        await Assert.That(diagnostics[0].Message).Contains("run expression is 21001 UTF-16 code units long");
         await Assert.That(diagnostics[0].Location.StartLine).IsEqualTo(7);
         await Assert.That(diagnostics[0].Location.StartColumn).IsEqualTo(7);
     }
 
     [Test]
-    public async Task Parse_CompositeRunWithExpression_Exactly21000Characters_NotReported()
+    [Arguments("\n")]
+    [Arguments("\r\n")]
+    public async Task Parse_CompositeRunWithExpression_Exactly21000Characters_NotReported(string lineBreak)
     {
-        var value = LimitsRunValue(21_000, LimitsRunExpressionLine);
+        var value = LimitsRunValue(20_992, LimitsRunExpressionLine);
+        var yaml = LimitsCompositeRun(value).Replace("\n", lineBreak, StringComparison.Ordinal);
 
-        await Assert.That(LimitsDiagnostics(LimitsCompositeRun(value), "action.yml", "characters long")).IsEmpty();
+        await Assert.That(LimitsDiagnostics(yaml, "action.yml", "run expression is")).IsEmpty();
+    }
+
+    [Test]
+    public async Task Parse_CompositeRun_SeparatePhysicalCrAndLf_AreTwoLineBreaks()
+    {
+        var value = "${{ github.sha }}" + new string('x', 20_973);
+        var yaml = $"name: a\ndescription: a\nruns:\n  using: composite\n  steps:\n    - shell: bash\n      run: |+\n        {value}\n\r \n";
+
+        await Assert.That(LimitsDiagnostics(yaml, "action.yml", "run expression is 21001")).Count().IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("\n\n          ", false)]
+    [Arguments("\r\n\r\n          ", false)]
+    [Arguments("\\n", false)]
+    [Arguments("\\r\\n", true)]
+    public async Task Parse_QuotedRun_ExpressionLengthDistinguishesPhysicalAndEscapedLineBreaks(string lineBreak, bool overLimit)
+    {
+        var padding = new string('x', 20_992 - LimitsRunExpressionLine.Length - 1);
+        var yaml = $"on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: \"{LimitsRunExpressionLine}{lineBreak}{padding}\"\n";
+
+        await Assert.That(LimitsDiagnostics(yaml, "wf.yml", "run expression is")).Count().IsEqualTo(overLimit ? 1 : 0);
     }
 
     [Test]
@@ -213,7 +259,7 @@ public sealed partial class ParserTests
     {
         var yaml = $"on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n      - timeout-minutes: {timeout}\n        run: echo ok\n";
 
-        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "wf.yml", out _);
+        using var result = WorkflowParser.Parse(Encoding.UTF8.GetBytes(yaml), "wf.yml");
 
         await Assert.That(result.Diagnostics.Length).IsEqualTo(1);
         var diagnostic = result.Diagnostics[0];
@@ -232,7 +278,7 @@ public sealed partial class ParserTests
     {
         var yaml = $"on:\n  workflow_dispatch:\n    inputs:\n      timeout:\n        type: number\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n      - timeout-minutes: {timeout}\n        run: echo ok\n";
 
-        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "wf.yml", out _);
+        using var result = WorkflowParser.Parse(Encoding.UTF8.GetBytes(yaml), "wf.yml");
 
         await Assert.That(result.Diagnostics).IsEmpty();
     }
@@ -242,7 +288,7 @@ public sealed partial class ParserTests
     {
         var yaml = "on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n      - parallel:\n          - timeout-minutes: 400\n            run: echo ok\n";
 
-        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "wf.yml", out _);
+        using var result = WorkflowParser.Parse(Encoding.UTF8.GetBytes(yaml), "wf.yml");
 
         await Assert.That(result.Diagnostics.Count(x => x.Message.Contains("timeout-minutes must be 360 or less", StringComparison.Ordinal))).IsEqualTo(1);
     }
@@ -253,7 +299,7 @@ public sealed partial class ParserTests
     {
         var yaml = "on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n      - timeout-minutes: -0.5\n        run: echo ok\n";
 
-        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "wf.yml", out _);
+        using var result = WorkflowParser.Parse(Encoding.UTF8.GetBytes(yaml), "wf.yml");
 
         await Assert.That(result.Diagnostics.Length).IsEqualTo(1);
         await Assert.That(result.Diagnostics[0].Message).Contains("timeout-minutes must be greater than 0");
@@ -266,7 +312,7 @@ public sealed partial class ParserTests
     {
         var yaml = "on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 1440\n    steps:\n      - run: echo ok\n";
 
-        var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "wf.yml", out _);
+        using var result = WorkflowParser.Parse(Encoding.UTF8.GetBytes(yaml), "wf.yml");
 
         await Assert.That(result.Diagnostics).IsEmpty();
     }

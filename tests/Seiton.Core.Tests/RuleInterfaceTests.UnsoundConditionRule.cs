@@ -80,6 +80,7 @@ public sealed partial class RuleInterfaceTests
 
     [Test]
     [Arguments(TrailingLineBreaksExpr + " ")]
+    [Arguments(TrailingLineBreaksExpr + "\n          ")]
     [Arguments(TrailingLineBreaksExpr + " and " + TrailingLineBreaksExpr)]
     public async Task UnsoundConditionRule_TextOutsideExpression_ReportsWithoutFix(string value)
     {
