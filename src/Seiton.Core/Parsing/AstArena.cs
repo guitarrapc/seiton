@@ -237,6 +237,7 @@ internal sealed class AstArena : IDisposable
     // square of the length. The rules map the expressions of a value in order, and can then go back to an index between
     // the last two.
     private int _sourceIndexString = -1;
+    private HashSet<int>? _anchoredScalarOffsets;
     private int _sourceIndexStart;
     private int _sourceIndexDecoded;
     private int _previousSourceIndexStart;
@@ -375,6 +376,7 @@ internal sealed class AstArena : IDisposable
         if (ReferenceEquals(cached, this)) return;
 
         _generation++;
+        _anchoredScalarOffsets = null;
 
         // Return pooled diagnostics buffer if registered
         if (_diagnosticsBuffer is not null)
@@ -835,6 +837,10 @@ internal sealed class AstArena : IDisposable
         if (!id.HasValue) return false;
         return _strings[id.Index].Quoted;
     }
+
+    internal bool IsAnchoredScalar(int offset) => _anchoredScalarOffsets?.Contains(offset) ?? false;
+
+    internal void RegisterAnchoredScalar(int offset) => (_anchoredScalarOffsets ??= []).Add(offset);
 
     /// <summary>Returns the source location of a string node.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

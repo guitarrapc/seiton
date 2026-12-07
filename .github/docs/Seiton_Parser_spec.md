@@ -244,7 +244,7 @@ WorkflowCallEventOutput: `Name`, `Description?`, `Value` (required)
 | Exec | StepExec | ✓ | Execution content (see below) |
 | Env | Env? | - | `env:` |
 | ContinueOnError | BoolNode? | - | `continue-on-error:` |
-| TimeoutMinutes | FloatNode? | - | `timeout-minutes:` (> 0) |
+| TimeoutMinutes | FloatNode? | - | `timeout-minutes:` (> 0; warning for a fraction or above 360, §3.12) |
 
 **Execution primary (mutually exclusive per step object):** `run` | `uses` | `wait` | `wait-all` | `cancel` | `parallel`. Per-form allowed keys and unexpected-key descriptions are generated from the **`step-schema` dataset** (`StepSchema.g.cs`).
 
@@ -382,6 +382,8 @@ Not kept: a node made from a key (a job ID, an input name), and an event name wr
 - **scalar / sequence**: label specification
 - **mapping**: `labels` + `group`
 - **expression**: labels specified via `${{ }}`
+
+A static label that becomes empty after trailing line breaks are removed is a syntax error.
 
 ### 2.13 Strategy / Matrix
 
@@ -559,6 +561,8 @@ ParseWorkflow(utf8Yaml) -> ParseResult
   4. Required key validation: error if "on" or "jobs" missing
   5. return ParseResult(workflow, diagnostics, hasFatalError)
 ```
+
+**File size.** A workflow file of more than 512,000 bytes gets an error at line 1, column 1. GitHub documents "A workflow file larger than 500 KB will not start runs." It does not give the byte count, so Seiton uses the larger reading (500 × 1024). Action metadata is not checked, because the limit is documented for files in `.github/workflows`.
 
 ### 3.3 Mapping Traversal Pattern
 
@@ -767,13 +771,13 @@ Per-form allowed keys and unexpected-key descriptions are generated from the **`
 
 **`StepParseContext` (GitHub runtime constraints):** `ParseStep` / `ParseSteps` take a context that reflects where the step appears. Raw JSON Schema allows recursive `parallel` items; GitHub’s runtime validator is stricter (verified 2026-06-26).
 
-| Context | Allowed primary | `background` modifier | `if:` modifier |
-|---------|----------------|---------------------|----------------|
-| `WorkflowJobStep` (`jobs.*.steps`) | all six primaries | `run` / `uses` only | `run` / `uses` only; **not** on `parallel` / `wait` / `wait-all` / `cancel` (D21, verified 2026-06-27) |
-| `ParallelChild` (`parallel` array items) | `run` / `uses` only | not allowed (implicit background) | allowed on child `run` / `uses` |
-| `CompositeActionStep` (`runs.steps`) | `run` / `uses` only | not allowed | allowed on child `run` / `uses` |
+| Context | Allowed primary | `background` modifier | `if:` modifier | `timeout-minutes` |
+|---------|----------------|---------------------|----------------|-------------------|
+| `WorkflowJobStep` (`jobs.*.steps`) | all six primaries | `run` / `uses` only | `run` / `uses` only; **not** on `parallel` / `wait` / `wait-all` / `cancel` (D21, verified 2026-06-27) | allowed |
+| `ParallelChild` (`parallel` array items) | `run` / `uses` only | not allowed (implicit background) | allowed on child `run` / `uses` | allowed |
+| `CompositeActionStep` (`runs.steps`) | `run` / `uses` only | not allowed | allowed on child `run` / `uses` | not allowed. GitHub's runner fails to load the action with `Unexpected value 'timeout-minutes'` (verified 2026-12-07) |
 
-Disallowed keys emit: `has unexpected key "…" for step in parallel group` or `… for step in composite action` with the restricted key list. Control-step `if:` emits: `has unexpected key "if" for …. "if" is not supported on parallel, wait, wait-all, or cancel steps`.
+Disallowed keys emit: `has unexpected key "…" for step in parallel group` or `… for step in composite action`, with the key list of that context. The composite list omits `timeout-minutes`. Control-step `if:` emits: `has unexpected key "if" for …. "if" is not supported on parallel, wait, wait-all, or cancel steps`.
 
 ```
 ParseStep(node, context):
@@ -793,6 +797,8 @@ Step-level known keys use duplicate detection identical to job-level known keys:
 - Bare `wait-all:` with no trailing file newline hung VYaml before 1.4.0; fixed upstream. Seiton requires VYaml ≥ 1.4.0.
 - Restricted-context diagnostics materialize the mapping key name before advancing the YAML reader past the key scalar (the reader reuses scalar buffers; reporting after `Read()` can corrupt hyphenated keys such as `wait-all`).
 - Control-step `if:` (D21): GitHub rejects `if` on `parallel` / `wait` / `wait-all` / `cancel` primaries even though raw JSON Schema lists `if` in those forms. Seiton reports at end-of-step (or immediately when `if` follows a resolved control primary) and does not retain `Step.If` on the AST.
+- `run` expression length. An expression over 21,000 UTF-16 code units produces an error at the `run` key. A single expression is measured after trimming whitespace inside the delimiters. A script that combines expressions with literal text is measured as the generated `format()` expression, including escaping in its literal text. Physical CRLF in YAML normally counts as one line break. If the scalar source contains a bare CR, Seiton keeps the line break lengths returned by the YAML reader, which can make a mixed-ending script count longer near the limit. Explicit quoted escapes count as their decoded characters. A script with no expression skips this check. The same check applies to composite steps. GitHub rejected a workflow with an overlong expression in an interpolated script. For a composite step, the runner at v2.338.2 reads the action manifest with its legacy reader. That reader builds the same `format()` expression and does not check its length. The expression parser rejects the expression when the step is evaluated, so the action loads and that step fails. The newer reader checks the length while it loads, but it runs only when the runner compares the two readers, and the runner then still uses the legacy result. No composite action was run on GitHub. [GitHub run evidence](plans/plan_follow_github_actions_spec_2026_12.md#6-verification) [Legacy template reader](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTObjectTemplating/ObjectTemplating/TemplateReader.cs#L595-L619) [Reader selection](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ActionManifestManagerWrapper.cs#L375-L386) [Length check at evaluation](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/ExpressionParser.cs#L443-L445)
+- Step `timeout-minutes` (verified 2026-12-07): the docs say "`timeout-minutes` must be a positive integer" and "Maximum: 360". GitHub runs other values without an error: `1.5` timed out after 1 minute, and `400` ran. Seiton warns for a literal with a fraction and for a literal above 360. An expression and a value of 0 or less (an error) get no warning. Job `timeout-minutes` is not checked: the docs give no maximum for it, and the job limit depends on the runner.
 
 #### 3.12.1 ExecAction Parse
 
@@ -1609,7 +1615,7 @@ paths, paths-ignore, workflows, inputs, secrets, outputs
 | workflow_call output | `value` is required |
 | Defaults | `run` is required |
 | max-parallel | > 0 |
-| timeout-minutes | > 0 |
+| timeout-minutes | > 0. A step value also gets a warning for a fraction and for a value above 360 (§3.12) |
 | schedule | `cron` is required |
 
 ---

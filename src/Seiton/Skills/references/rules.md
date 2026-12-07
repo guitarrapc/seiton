@@ -84,7 +84,7 @@ rules:
 | outdated-action-runner | error | no | both | on |
 | if-expr-wrapper | warning | yes | both | on |
 | concurrency-limits | warning | no | workflow | opt-in |
-| unsound-condition | warning | yes | both | on |
+| unsound-condition | warning | yes | action | on |
 | unpinned-tools | warning | no | both | on |
 | unsound-contains | mixed | no | workflow | on |
 | bot-conditions | mixed | no | workflow | on |

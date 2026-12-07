@@ -808,6 +808,7 @@ public static partial class WorkflowParser
                 AddError(ref diagnostics, $"{SectionName(source, jobId, ".runs-on", ref section)} requires labels", mappingStartMark);
             }
 
+            ValidateRunsOnLabels(labels, arena, ref diagnostics);
             return arena.AddRunner(new RunnerData
             {
                 Labels = labels,
@@ -846,11 +847,27 @@ public static partial class WorkflowParser
         {
             AddError(ref diagnostics, RunsOnSectionEmptyMessage, fbSeqMark);
         }
+        ValidateRunsOnLabels(labelsFallback, arena, ref diagnostics);
         return arena.AddRunner(new RunnerData
         {
             Labels = labelsFallback,
             Range = labelsFallback.Count > 0 ? arena.GetStringRange(arena.GetStringIdAt(labelsFallback, 0)) : default,
         });
+    }
+
+    private static void ValidateRunsOnLabels(StringIdRange labels, AstArena arena, ref PooledBuffer<Diagnostic> diagnostics)
+    {
+        for (var i = 0; i < labels.Count; i++)
+        {
+            var label = arena.GetStringIdAt(labels, i);
+            var value = arena.GetStringUnescapedValue(label);
+            // The scalar parser already handles an empty value before trimming.
+            if (!value.IsEmpty && TrailingLineBreaks.Trim(value).IsEmpty)
+            {
+                var range = arena.GetStringRange(label);
+                AddError(ref diagnostics, RunsOnEmptyLabelMessage, new TextPosition(range.Start, range.StartLine, range.StartColumn));
+            }
+        }
     }
 
     private static EnvironmentId ParseEnvironmentNode<TReader>(ref TReader reader, AstArena arena, ref PooledBuffer<Diagnostic> diagnostics, ReadOnlySpan<byte> source, Utf8Slice jobId, TextPosition environmentKeyMark)

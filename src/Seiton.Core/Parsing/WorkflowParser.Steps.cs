@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Buffers;
+using System.Text;
 using Seiton.Core.Generated;
 using Seiton.Core.Parsing.Ast;
 
@@ -21,10 +22,11 @@ public static partial class WorkflowParser
         SectionText stepPrefix,
         StepSchema.MappingKey firstPrimaryKey,
         TextPosition firstPrimaryMark,
-        StepSchema.FormId incomingForm)
+        StepSchema.FormId incomingForm,
+        StepParseContext context)
     {
         var firstKeyName = Encoding.UTF8.GetString(StepSchema.MappingKeyTable.Utf8Key((int)firstPrimaryKey));
-        var expectedKeys = StepSchema.GetExpectedKeys(incomingForm);
+        var expectedKeys = StepParseContextRules.GetExpectedKeys(context, incomingForm);
         var desc = StepSchema.GetUnexpectedKeyDescription(incomingForm);
         AddError(
             ref diagnostics,
@@ -37,14 +39,15 @@ public static partial class WorkflowParser
         SectionText stepPrefix,
         string keyName,
         TextPosition keyMark,
-        StepSchema.FormId form)
+        StepSchema.FormId form,
+        StepParseContext context)
     {
         if (keyMark == default)
         {
             return;
         }
 
-        var expectedKeys = StepSchema.GetExpectedKeys(form);
+        var expectedKeys = StepParseContextRules.GetExpectedKeys(context, form);
         var desc = StepSchema.GetUnexpectedKeyDescription(form);
         AddError(
             ref diagnostics,
@@ -72,6 +75,178 @@ public static partial class WorkflowParser
         AddError(ref diagnostics, msg, keyMark, fix);
     }
 
+    private const int MaxStepTimeoutMinutes = 360;
+    private const int MaxExpressionLength = 21_000;
+    private const int FormatExpressionOverhead = 10;
+
+    private static void ReportRunExpressionLength<TReader>(ref TReader reader, ref PooledBuffer<Diagnostic> diagnostics, SectionText stepPrefix, ReadOnlySpan<byte> source, TextPosition mark)
+        where TReader : IYamlStreamReader, allows ref struct
+    {
+        var value = reader.GetScalarUtf8();
+        // Even doubling every byte and adding the format wrapper cannot take a short value over the limit.
+        if (value.Length <= (MaxExpressionLength - FormatExpressionOverhead) / 2)
+        {
+            return;
+        }
+
+        var open = value.IndexOf("${{"u8);
+        if (open < 0)
+        {
+            return;
+        }
+
+        var length = value.IndexOf("\r\n"u8) >= 0
+            ? GetRunExpressionLengthWithNormalizedLineBreaks(ref reader, source, value, open)
+            : GetRunExpressionLength(value, open);
+        if (length > MaxExpressionLength)
+        {
+            AddError(ref diagnostics, $"{stepPrefix} run expression is {length} UTF-16 code units long. GitHub allows at most {MaxExpressionLength}", mark);
+        }
+    }
+
+    private static long GetRunExpressionLengthWithNormalizedLineBreaks<TReader>(ref TReader reader, ReadOnlySpan<byte> source, ReadOnlySpan<byte> value, int open)
+        where TReader : IYamlStreamReader, allows ref struct
+    {
+        ReadOnlySpan<byte> quotedSource = default;
+        var slice = reader.GetScalarSlice();
+        var scalarSource = slice.AsSpan(source);
+        // A bare CR can join a separate LF after the tokenizer removes indentation.
+        while (scalarSource.IndexOf((byte)'\r') is >= 0 and var cr)
+        {
+            if (cr + 1 == scalarSource.Length || scalarSource[cr + 1] != (byte)'\n')
+            {
+                return GetRunExpressionLength(value, open);
+            }
+
+            scalarSource = scalarSource[(cr + 2)..];
+        }
+
+        if (reader.IsScalarQuoted())
+        {
+            var quote = slice.Offset - 1;
+            if (quote < 0 || source[quote] is not ((byte)'\'' or (byte)'"'))
+            {
+                return GetRunExpressionLength(value, open);
+            }
+
+            if (source[quote] == (byte)'"')
+            {
+                quotedSource = source[quote..Math.Min(slice.Offset + slice.Length + 1, source.Length)];
+                if (quotedSource.IndexOf("\r\n"u8) < 0)
+                {
+                    return GetRunExpressionLength(value, open);
+                }
+            }
+        }
+
+        var rented = ArrayPool<byte>.Shared.Rent(value.Length);
+        try
+        {
+            var buffer = rented.AsSpan(0, value.Length);
+            if (!quotedSource.IsEmpty)
+            {
+                // Track physical breaks so that a quoted escape still counts both of its decoded bytes.
+                buffer.Clear();
+                if (!QuotedScalarText.TryMarkPhysicalCrLf(quotedSource, value, buffer))
+                {
+                    return GetRunExpressionLength(value, open);
+                }
+            }
+
+            var normalized = buffer[..NormalizeRunLineBreaks(value, buffer, normalizeAll: quotedSource.IsEmpty)];
+            return GetRunExpressionLength(normalized, normalized.IndexOf("${{"u8));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private static int NormalizeRunLineBreaks(ReadOnlySpan<byte> value, Span<byte> destination, bool normalizeAll)
+    {
+        var offset = 0;
+        var written = 0;
+        while (value[offset..].IndexOf("\r\n"u8) is >= 0 and var next)
+        {
+            var cr = offset + next;
+            var end = cr + (normalizeAll || destination[cr] != 0 ? 0 : 1);
+            value[offset..end].CopyTo(destination[written..]);
+            written += end - offset;
+            destination[written++] = (byte)'\n';
+            offset = cr + 2;
+        }
+
+        value[offset..].CopyTo(destination[written..]);
+        return written + value.Length - offset;
+    }
+
+    private static long GetRunExpressionLength(ReadOnlySpan<byte> value, int open)
+    {
+        // Count the generated format expression without building a second copy of the script.
+        long length = FormatExpressionOverhead;
+        var argumentIndex = 0;
+        var offset = 0;
+        do
+        {
+            var body = value[(open + 3)..];
+            var close = ExpressionScanHelpers.FindClosingDelimiter(body);
+            if (close < 0)
+            {
+                return 0;
+            }
+
+            var bodyLength = Encoding.UTF8.GetCharCount(TrimExpressionWhitespace(body[..close]));
+            if (bodyLength == 0)
+            {
+                return 0;
+            }
+
+            var next = open + 3 + close + 2;
+            if (open == 0 && next == value.Length)
+            {
+                return bodyLength;
+            }
+
+            length += GetFormatLiteralLength(value[offset..open]);
+            // Each argument adds "{n}" to the format string and ", " before its body.
+            length += 5L + bodyLength;
+            for (var index = argumentIndex; index >= 10; index /= 10)
+            {
+                length++;
+            }
+
+            argumentIndex++;
+            offset = next;
+            open = value[offset..].IndexOf("${{"u8);
+            if (open >= 0)
+            {
+                open += offset;
+            }
+        } while (open >= 0);
+
+        return length + GetFormatLiteralLength(value[offset..]);
+    }
+
+    private static ReadOnlySpan<byte> TrimExpressionWhitespace(ReadOnlySpan<byte> value)
+    {
+        while (Rune.DecodeFromUtf8(value, out var first, out var firstLength) == OperationStatus.Done
+            && Rune.IsWhiteSpace(first))
+        {
+            value = value[firstLength..];
+        }
+
+        while (Rune.DecodeLastFromUtf8(value, out var last, out var lastLength) == OperationStatus.Done
+            && Rune.IsWhiteSpace(last))
+        {
+            value = value[..^lastLength];
+        }
+
+        return value;
+    }
+
+    private static long GetFormatLiteralLength(ReadOnlySpan<byte> value)
+        => (long)Encoding.UTF8.GetCharCount(value) + value.Count((byte)'\'') + value.Count((byte)'{') + value.Count((byte)'}');
+
     private static void ReportContextDisallowedKey(
         ref PooledBuffer<Diagnostic> diagnostics,
         SectionText stepPrefix,
@@ -87,7 +262,7 @@ public static partial class WorkflowParser
         var scope = StepParseContextRules.GetScopeDescription(context);
         AddError(
             ref diagnostics,
-            $"{stepPrefix} has unexpected key \"{keyName}\" for {scope}. expected one of {StepParseContextRules.RestrictedExpectedKeys}",
+            $"{stepPrefix} has unexpected key \"{keyName}\" for {scope}. expected one of {StepParseContextRules.GetExpectedKeys(context)}",
             keyMark);
     }
 
@@ -301,7 +476,7 @@ public static partial class WorkflowParser
 
                     if (stepForm is StepSchema.FormId existingForm && existingForm != newForm)
                     {
-                        ReportPrimaryConflict(ref diagnostics, stepPrefix, firstPrimaryKey, firstPrimaryMark, newForm);
+                        ReportPrimaryConflict(ref diagnostics, stepPrefix, firstPrimaryKey, firstPrimaryMark, newForm, context);
                     }
 
                     firstPrimaryKey = stepKey;
@@ -325,6 +500,11 @@ public static partial class WorkflowParser
                     case StepSchema.MappingKey.Run:
                         if (!reader.End)
                         {
+                            if (reader.CurrentKind == YamlEventKind.Scalar)
+                            {
+                                ReportRunExpressionLength(ref reader, ref diagnostics, stepPrefix, source, keyMark);
+                            }
+
                             runNode = ParseStringAndValidateExpression(
                                 ref reader, arena, ref diagnostics,
                                 ExpressionValidationContext.StepRun,
@@ -511,13 +691,41 @@ public static partial class WorkflowParser
                         break;
 
                     case StepSchema.MappingKey.TimeoutMinutes:
+                        if (!StepParseContextRules.IsTimeoutMinutesAllowed(context))
+                        {
+                            ReportContextDisallowedKey(ref diagnostics, stepPrefix, "timeout-minutes", keyMark, context);
+                            if (!reader.End && reader.CurrentKind != YamlEventKind.MappingEnd)
+                            {
+                                reader.SkipCurrentNode();
+                            }
+
+                            break;
+                        }
+
                         if (!reader.End)
                         {
                             timeoutMinutesNode = ParseFloatOrExpression(ref reader, arena, ref diagnostics, ExpressionValidationContext.StepTimeoutMinutes, out var tmErr, out var tmMark);
                             if (tmErr) AddError(ref diagnostics, $"{stepPrefix} timeout-minutes must be number or expression", tmMark);
-                            if (timeoutMinutesNode.HasValue && !arena.GetFloatExpression(timeoutMinutesNode).HasValue && arena.GetFloatValue(timeoutMinutesNode) <= 0)
+                            if (timeoutMinutesNode.HasValue && !arena.GetFloatExpression(timeoutMinutesNode).HasValue)
                             {
-                                AddError(ref diagnostics, $"{stepPrefix} timeout-minutes must be greater than 0", keyMark);
+                                var minutes = arena.GetFloatValue(timeoutMinutesNode);
+                                if (minutes <= 0)
+                                {
+                                    AddError(ref diagnostics, $"{stepPrefix} timeout-minutes must be greater than 0", keyMark);
+                                }
+                                else
+                                {
+                                    // GitHub runs these values without an error (verified 2026-12-07): 1.5 timed out after 1 minute.
+                                    if (minutes != Math.Floor(minutes))
+                                    {
+                                        AddWarning(ref diagnostics, $"{stepPrefix} timeout-minutes must be an integer. GitHub drops the fraction", keyMark);
+                                    }
+
+                                    if (minutes > MaxStepTimeoutMinutes)
+                                    {
+                                        AddWarning(ref diagnostics, $"{stepPrefix} timeout-minutes must be {MaxStepTimeoutMinutes} or less", keyMark);
+                                    }
+                                }
                             }
                         }
 
@@ -651,17 +859,17 @@ public static partial class WorkflowParser
             switch (resolvedForm)
             {
                 case StepSchema.FormId.Run:
-                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "with", withKeyMark, resolvedForm);
+                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "with", withKeyMark, resolvedForm, context);
                     break;
                 case StepSchema.FormId.Uses:
-                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "shell", shellKeyMark, resolvedForm);
-                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "working-directory", wdKeyMark, resolvedForm);
+                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "shell", shellKeyMark, resolvedForm, context);
+                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "working-directory", wdKeyMark, resolvedForm, context);
                     break;
                 default:
-                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "shell", shellKeyMark, resolvedForm);
-                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "working-directory", wdKeyMark, resolvedForm);
-                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "with", withKeyMark, resolvedForm);
-                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "background", backgroundKeyMark, resolvedForm);
+                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "shell", shellKeyMark, resolvedForm, context);
+                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "working-directory", wdKeyMark, resolvedForm, context);
+                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "with", withKeyMark, resolvedForm, context);
+                    ReportDisallowedStepKey(ref diagnostics, stepPrefix, "background", backgroundKeyMark, resolvedForm, context);
                     break;
             }
 

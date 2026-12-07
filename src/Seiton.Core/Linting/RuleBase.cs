@@ -276,7 +276,11 @@ public abstract class RuleBase : IRule
             return [];
         }
 
-        var utf8 = slice.AsSpan(Config.Utf8Yaml);
+        return DecodeChars(slice.AsSpan(Config.Utf8Yaml), buffer);
+    }
+
+    private protected static ReadOnlySpan<char> DecodeChars(ReadOnlySpan<byte> utf8, Span<char> buffer)
+    {
         // UTF-8 decodes to at most one char per byte, so byte length fitting means chars fit.
         if (utf8.Length <= buffer.Length)
         {

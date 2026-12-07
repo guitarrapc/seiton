@@ -41,6 +41,13 @@ internal static class QuotedScalarText
         _ = Walk(source, quote, value, decodedIndex: -1, stopAtIndex: false, ref i, ref j, out _, out _, value);
     }
 
+    internal static bool TryMarkPhysicalCrLf(ReadOnlySpan<byte> source, ReadOnlySpan<byte> decoded, Span<byte> marks)
+    {
+        var i = 1;
+        var j = 0;
+        return Walk(source, 0, decoded, decodedIndex: -1, stopAtIndex: false, ref i, ref j, out _, out _, blanks: default, marks);
+    }
+
     /// <summary>
     /// The offset in <paramref name="source"/> of the byte at <paramref name="decodedIndex"/>, for a scalar that
     /// <see cref="TryMatch(ReadOnlySpan{byte}, int, ReadOnlySpan{byte}, out int)"/> matched. The walk starts at
@@ -52,7 +59,7 @@ internal static class QuotedScalarText
         Walk(source, quote, decoded, decodedIndex, stopAtIndex: true, ref sourceStart, ref decodedStart, out _, out sourceOffset, blanks: default);
 
     // blanks: empty, or the decoded bytes, where the walk writes each blank that a NUL byte stands for.
-    private static bool Walk(ReadOnlySpan<byte> source, int quote, ReadOnlySpan<byte> decoded, int decodedIndex, bool stopAtIndex, ref int start, ref int decodedStart, out int closingQuote, out int sourceOffset, Span<byte> blanks)
+    private static bool Walk(ReadOnlySpan<byte> source, int quote, ReadOnlySpan<byte> decoded, int decodedIndex, bool stopAtIndex, ref int start, ref int decodedStart, out int closingQuote, out int sourceOffset, Span<byte> blanks, Span<byte> marks = default)
     {
         closingQuote = 0;
         sourceOffset = -1;
@@ -145,6 +152,11 @@ internal static class QuotedScalarText
                             sourceOffset = i;
                         }
 
+                        if (!marks.IsEmpty && emptyLineBreak == 2)
+                        {
+                            marks[j] = 1;
+                        }
+
                         j += emptyLineBreak;
                         emptyLines++;
                         i += ScalarSourceText.LineBreakLength(source, i);
@@ -161,6 +173,11 @@ internal static class QuotedScalarText
                         if (decodedIndex >= j && decodedIndex < j + keptBreak)
                         {
                             sourceOffset = escapedBreak;
+                        }
+
+                        if (!marks.IsEmpty && keptBreak == 2)
+                        {
+                            marks[j] = 1;
                         }
 
                         j += keptBreak;
@@ -237,6 +254,17 @@ internal static class QuotedScalarText
                 if (decodedIndex >= j && decodedIndex < j + foldedLength)
                 {
                     sourceOffset = source[i..runEnd].IndexOfAny((byte)'\n', (byte)'\r') + i;
+                }
+
+                if (!marks.IsEmpty && lineBreaks > 1)
+                {
+                    var folded = decoded.Slice(j, foldedLength);
+                    var offset = 0;
+                    while (folded[offset..].IndexOf("\r\n"u8) is >= 0 and var cr)
+                    {
+                        marks[j + offset + cr] = 1;
+                        offset += cr + 2;
+                    }
                 }
 
                 j += foldedLength;

@@ -1,4 +1,5 @@
 ﻿using Seiton.Core.Generated;
+using Seiton.Core.Parsing;
 using Seiton.Core.Parsing.Ast;
 
 using static Seiton.Core.Parsing.SpanHelpers;
@@ -44,7 +45,7 @@ public sealed class SelfHostedRunnerRule() : RuleBase(RuleId.SelfHostedRunner)
                 continue;
             }
 
-            if (!RunnerLabels.IsSelfHostedLabel(label.Value))
+            if (!RunnerLabels.IsSelfHostedLabel(TrailingLineBreaks.Trim(label.UnescapedValue)))
             {
                 continue;
             }

@@ -64,7 +64,7 @@ workflow-call-input-default              yes       local    error      no    bot
 outdated-action-runner                   yes       local    mixed      no    both       default
 if-expr-wrapper                          yes       local    warning    yes   both       default
 concurrency-limits                       no        local    warning    no    workflow   opt-in (not configured)
-unsound-condition                        yes       local    warning    yes   both       default
+unsound-condition                        yes       local    warning    yes   action     default
 unpinned-tools                           yes       local    warning    no    both       default
 unsound-contains                         yes       local    mixed      no    workflow   default
 bot-conditions                           yes       local    mixed      no    workflow   default
@@ -728,7 +728,7 @@ jobs:
 
 **When fixing:**
 
-- `seiton --fix` can rewrite labels only when `rules.runner-no-latest.fix-mapping` is configured.
+- `seiton --fix` can rewrite labels when `rules.runner-no-latest.fix-mapping` is configured. Labels in YAML anchors or aliases receive a warning without a replacement.
 - After pinning, verify tool/runtime compatibility on the new fixed image.
 - For custom/self-hosted labels, ensure the replacement label exists in the runner fleet.
 
@@ -1083,40 +1083,40 @@ jobs:
 |---|---|---|
 | ✓ | — | △ |
 
-Warns when `if:` uses a YAML block scalar (`|` or `>`) together with a fenced expression `${{ ... }}`. The trailing newline preserved by block-scalar clip chomping makes the final value a non-empty string, so the condition becomes truthy unexpectedly.
+Warns when the `if:` of a composite step in action metadata uses a YAML block scalar (`|` or `>`) together with a fenced expression `${{ ... }}`. A trailing newline preserved by clip or keep chomping makes the final value a non-empty string, so the condition becomes truthy unexpectedly.
 
-**Why:** This pattern can make a condition effectively always truthy and unintentionally run guarded jobs/steps.
+The rule checks `action.yml` and `action.yaml`. GitHub removes trailing line breaks from workflow conditions.
+
+**Why:** This pattern can make a condition effectively always truthy and unintentionally run guarded steps.
 
 **Example trigger:**
 
 ```yaml
-jobs:
-  build:
-    runs-on: ubuntu-24.04
-    if: |
-      ${{ github.event_name == 'push' }}
-    steps:
-      - run: echo ng
+runs:
+  using: composite
+  steps:
+    - if: |
+        ${{ github.event_name == 'push' }}
+      shell: bash
+      run: echo ng
 ```
 
 **Remediation:** Use strip chomping so the trailing newline is removed:
 
 ```yaml
-jobs:
-  build:
-    runs-on: ubuntu-24.04
-    if: |-
-      ${{ github.event_name == 'push' }}
-    steps:
-      - run: echo ok
+runs:
+  using: composite
+  steps:
+    - if: |-
+        ${{ github.event_name == 'push' }}
+      shell: bash
+      run: echo ok
 ```
 
 **When fixing:**
 
-- Auto-fix rewrites `|` to `|-` and `>` to `>-` only when the scalar indicator location is deterministic.
+- Auto-fix changes clip or keep chomping to strip chomping when Seiton can locate the indicator and confirm that the edit leaves a single fenced expression. It preserves any explicit indentation indicator.
 - Validate behavior on representative events after chomping changes.
-
-Auto-fix rewrites `|` to `|-` and `>` to `>-` when Seiton can locate the block-scalar indicator in source.
 
 ---
 

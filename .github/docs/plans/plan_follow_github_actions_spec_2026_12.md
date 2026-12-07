@@ -6,7 +6,7 @@ Close the gaps between Seiton and the current GitHub Actions behavior that the d
 
 ## Status
 
-F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are merged in #240. F11 and F14 are on `main` (`a2ffc116`). The other findings are not started. The run on GitHub that F12, F13, and F15 needed is done (§6, "GitHub run"), and D11 is decided, so all three can start.
+F1 (offline rules) is merged in #233. F8 is on `main` (`ea400f48`). F5 and F7 are merged in #238. F3, F6, and F9 are on `main` (`2be67653`). F2 is merged in #239. F4 and F10 are merged in #240. F11 and F14 are on `main` (`76a70119`). F12 (`2f07dc38`) and F15 are implemented on `refuse`. F13 is implemented on `refuse` (`043a3f76` and `bbc37149`). The other findings are not started.
 
 | Item | Value |
 |---|---|
@@ -40,11 +40,11 @@ Findings keep the numbers F1 to F14 that were reported in the audit. F8 was repo
 | F7 | Medium | — | The weekly workflow never fetches upstream | Drift is not detected | Source, run history | Done (#238) |
 | F9 | Medium | `ubuntu-latest` is 26.04, `macos-latest` is 26 | `fix-mapping` examples use 24.04 and 15 | Copying the example downgrades the image | Source | Done (`2be67653`) |
 | F10 | Medium | A called workflow may not request more cache access than its caller allows | Not checked | Missed finding | Reproduced | Done (#240) |
-| F11 | Medium | `pull_request_target` is blocked by default in public repositories from 2026-12-02 | `dangerous-triggers` documentation does not say so | Outdated guidance | Documentation | Done (`a2ffc116`) |
-| F15 | Medium | The server trims trailing newlines in `if:` and `runs-on:` | A block scalar with a trailing newline is reported in both fields | False-positive warnings | Reproduced, upstream pull request, run on GitHub | Not started. Ready: the run on GitHub confirmed the trim, and D11 is decided |
-| F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced, run on GitHub | Not started. Ready: the run on GitHub confirmed the error (§3.12) |
-| F13 | Low | Documented limits: 500 KB per workflow file, 21,000 characters per `run`, step `timeout-minutes` integer up to 360 | Not checked | Missed finding | Reproduced, run on GitHub | Not started. Ready (§3.13) |
-| F14 | Low | Archived actions, removed events, deprecated inputs | Short lists and old examples | Missed findings, outdated examples | Partly reproduced | Done (`a2ffc116`) |
+| F11 | Medium | `pull_request_target` is blocked by default in public repositories from 2026-12-02 | `dangerous-triggers` documentation does not say so | Outdated guidance | Documentation | Done (`76a70119`) |
+| F15 | Medium | The server trims trailing newlines in `if:` and `runs-on:` | A block scalar with a trailing newline is reported in both fields | False-positive warnings | Reproduced, upstream pull request, run on GitHub | Implemented (2026-12-07), not merged (§3.15) |
+| F12 | Low | Composite steps do not support `timeout-minutes` | Accepted | Missed finding | Reproduced, run on GitHub | Done (`2f07dc38`) |
+| F13 | Low | Documented limits: 500 KB per workflow file, 21,000 characters per `run`, step `timeout-minutes` integer up to 360 | Not checked | Missed finding | Reproduced, run on GitHub | Implemented on `refuse` (§3.13) |
+| F14 | Low | Archived actions, removed events, deprecated inputs | Short lists and old examples | Missed findings, outdated examples | Partly reproduced | Done (`76a70119`) |
 
 ## 3. Work items
 
@@ -326,13 +326,30 @@ Other examples keep `ubuntu-24.04`, which is supported and is the convention in 
 
 **Verified on GitHub** (2026-12-07, §6). The runner fails the step that uses the action when it loads `action.yml`: `(Line: 7, Col: 7): Unexpected value 'timeout-minutes'`, then `Failed to load .../action.yml`. The composite step never starts. D10 holds, so the change above can start. The runner reports it at run time, so the error appears only in a job that uses the action.
 
+**Implemented** (2026-12-07, `StepParseContext.cs`, `WorkflowParser.Steps.cs`). What differs from the plan above:
+
+- The key set was one list shared by composite steps and `parallel` children. It is now two lists. `parallel` children keep `timeout-minutes`, because they are background steps of a workflow job, and nothing says that those reject the key.
+- A composite step with `timeout-minutes` gets `has unexpected key "timeout-minutes" for step in composite action`. The expected keys in both context and form diagnostics exclude `timeout-minutes`. The parser skips the timeout value, and the step has no timeout in the AST.
+- At `2f07dc38`, tests covered two rejected cases (a `run` step with a number and a `uses` step with an expression) and one accepted case (a parallel child). An existing test checked that the parallel child key list still offers `timeout-minutes`. `Seiton.Core.Tests` reported 3116 passed and 1 skipped, `Seiton.Tests` 462 passed, and `Seiton.Update.Tests` 286 passed.
+- `Seiton_Parser_spec.md` §3.12 and `Seiton_Parser_csharp_spec.md` describe the context rule.
+
 ### 3.13 F13: Documented limits
 
 | Limit | Source | Plan |
 |---|---|---|
 | Workflow file 500 KB | Actions limits | Report above 512,000 bytes. A 526,634-byte file gives 0 issues today. The exact byte value is not documented, so use the larger reading. |
-| `run` 21,000 characters | Workflow syntax | Report an error only for a `run` value that contains `${{`, when it is longer than 21,000 characters. On GitHub (§6) a 22,466-byte script without an expression ran. The same script with one `${{ github.sha }}` made the whole workflow file invalid: `(Line: 11, Col: 14): Exceeded max expression length 21000`, and no job started. So the limit is GitHub's expression length: a value with `${{` becomes one expression. The exact boundary is the length of the expression that GitHub builds from the value, which was not measured. Only `run` was tested. Other keys whose values can contain an expression are not in this item. |
+| `run` 21,000 characters | Workflow syntax | Report an error when a `run` expression exceeds 21,000 UTF-16 code units. On GitHub (§6) a 22,466-byte script without an expression ran. The same script with one `${{ github.sha }}` made the whole workflow file invalid: `(Line: 11, Col: 14): Exceeded max expression length 21000`, and no job started. So the limit is GitHub's expression length: a value with `${{` becomes one expression. The exact boundary is the length of the expression that GitHub builds from the value, which was not measured. Only `run` was tested. Other keys whose values can contain an expression are not in this item. |
 | Step `timeout-minutes` integer, at most 360 | Workflow syntax | Warn for a fraction and for a value above 360. The docs say "Fractional values are not supported. `timeout-minutes` must be a positive integer." and "Maximum: 360". On GitHub (§6) both ran without an error or an annotation. `1.5` was truncated: the step stopped with "has timed out after 1 minutes" 72 seconds after it started, which is 60 seconds plus the time to stop the process. For `400` the cap at run time was not measured. |
+
+**Implemented** (2026-12-07, `WorkflowParser.cs`, `WorkflowParser.Steps.cs`, `Seiton_Parser_spec.md` §3.2 and §3.12). All three are parser diagnostics (`syntax-check`). Behavior and verification:
+
+- File size: an error at line 1, column 1, for workflow files only. The limits page says the limit is for files in `.github/workflows` ("A workflow file larger than 500 KB will not start runs."), so `action.yml` is not checked.
+- `run`: an error at the key when the parsed expression exceeds 21,000 UTF-16 code units. A single expression is measured after trimming its body. An interpolated script is measured as the generated `format()` expression, including escaped quotes and braces. The YAML reader gives no position for the block indicator.
+- Composite steps use the same check. By default the runner at v2.338.2 [reads the action manifest with its legacy reader](https://github.com/actions/runner/blob/v2.338.2/src/Runner.Worker/ActionManifestManagerWrapper.cs#L375-L386), which [builds the `format()` expression](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTObjectTemplating/ObjectTemplating/TemplateReader.cs#L595-L619) without checking its length. The [expression parser rejects it](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/DTExpressions2/Expressions2/ExpressionParser.cs#L443-L445) when the step is evaluated, so the action loads and that step fails. The [newer reader](https://github.com/actions/runner/blob/v2.338.2/src/Sdk/WorkflowParser/ObjectTemplating/TemplateReader.cs#L597-L627) checks the length while it loads, but it runs only when the runner compares the two readers, and the runner then still uses the legacy result. The GitHub run in §6 used a workflow step.
+- Step `timeout-minutes`: a warning for a literal with a fraction and for a literal above 360, at the key. An expression gets no warning. A value of 0 or less keeps its error and gets no warning. `parallel` children are checked too. Job `timeout-minutes` is not checked: the docs give no maximum for it, and the job limit is 6 hours on GitHub-hosted runners and 5 days on self-hosted runners.
+- actionlint accepts `timeout-minutes: 3.5` (its `invalid_float_at_timeout_minutes` fixture marks it "ok 1"). Seiton now warns there, which is an intentional divergence, and that snapshot gained one line. Regenerating the snapshots also refreshed `mapping_summary.csv` for the `if-cond` message changed in `1bc06583`.
+- Tests in `ParserTests.DocumentedLimits.cs` cover workflow file size, generated expression length, and step timeouts. The expression cases include both sides of the exact limit, composite steps, and physical CRLF versus quoted escapes. `Parse_TimeoutMinutesQuotedString_MultiStep_ReportsError` counts errors only because its unquoted `3.5` gets a warning.
+- At `043a3f76`: `Seiton.Core.Tests` 3179 passed and 1 skipped, `Seiton.Tests` 462, `Seiton.Update.Tests` 286, `Seiton.Playground.Tests` 192 passed and 1 skipped. With the composite follow-up: `Seiton.Core.Tests` 3180 passed and 1 skipped, `Seiton.Tests` 462.
 
 ### 3.14 F14: Short lists and old examples
 
@@ -378,6 +395,19 @@ Other examples keep `ubuntu-24.04`, which is supported and is the convention in 
 These stay reported: text before `${{`, text after `}}` that is not a newline, and two `${{ }}` blocks. The Changelog post says GitHub annotates such conditions at run time. Action metadata keeps today's behavior. The sources describe how the server handles workflow files, the runner evaluates composite steps, and no source says that the runner trims. The run on GitHub confirmed that the runner does not trim.
 
 **Tests.** Cases for `|`, `>`, `|+`, `|-`, and a plain scalar, each in a job `if:`, a step `if:`, `runs-on`, and the `if:` of a composite step in `action.yml`. Not reported after the change: trailing newlines only, in workflow files. Still reported: leading text, trailing text that is not a newline, two `${{ }}` blocks, and every `action.yml` case that is reported today. `unsound-condition` produces no fix where it no longer reports.
+
+**Implemented** (2026-12-07, `TrailingLineBreaks.cs`, `Seiton_Linter_spec.md` §4.4 and §4.5.6, `docs/rules.md`). What differs from the plan above:
+
+- `unsound-condition` applies to action metadata only. In a workflow file, the only extra characters that it reported are trailing line breaks, which GitHub removes. `seiton rules` shows its scope as `action`.
+- `if-cond` removes trailing line breaks before checking a workflow condition. A workflow `if: |` with `${{ false }}` is reported as always false.
+- The indentation of the empty lines of `|+` is removed with the line breaks. A space or tab after the last text stays, because GitHub keeps it.
+- Labels: `runner-label`, `runner-no-latest`, and `self-hosted-runner-trigger` remove the line breaks of each static label, in the scalar form and in each sequence item. GitHub was run with the scalar form only. Labels from a matrix are not changed: the upstream pull request warns on `matrix` values and does not trim them. `shell-name` matches labels by prefix, so it needed no change.
+- The `runner-no-latest` fix replaces only the label, so the line break before the next key stays.
+- At `8203fed4`, 16 cases in `RuleInterfaceTests.TrailingLineBreaks.cs` and one fix test in `RunnerNoLatestFixMappingTests` failed before the change. The step `disable-next-line` test needed a key after `if:` because the original scalar ended the file without a line break and its expression produced no diagnostic.
+- At `8203fed4`, the `if_cond_always_true` snapshot stopped reporting line 19, an intentional divergence from actionlint. The `if_cond_edge_cases_trailing_leading_chars` snapshot began reporting line 8 as a constant expression.
+- Not changed, found on the way: `if-cond` moves the location to the block indicator only when the value ends with a line break. A block scalar without one (`|-`, or a scalar at the end of the file) is reported at the content line. A header comment can also leave the diagnostic on the content line. In either case, a `disable-next-line` comment above `if:` does not suppress it. This was the same before the change.
+- Found in the review of `5a33fe0b`, not fixed: a trailing line of spaces that is indented deeper than the block scalar is removed in workflow files, although YAML keeps it as text. `if-cond` and the label rules miss it. The review fixed only the `unsound-condition` fix in action metadata. The input is rare, so it is recorded as Still open in `Seiton_Linter_spec.md` §4.5.6.
+- At `8203fed4`, `Seiton.Core.Tests` reported 3144 passed and 1 skipped, `Seiton.Tests` 462 passed, `Seiton.Update.Tests` 286 passed, and `Seiton.Playground.Tests` 192 passed and 1 skipped.
 
 ## 4. Order
 
@@ -517,6 +547,45 @@ With F4 (nine events) and F10: `Seiton.Core.Tests` 3106 passed and 1 skipped, `S
 
 Allocated bytes are equal in all 24 runs, which is the criterion. In the four cases that have a stable branch run and a stable base run, the branch is 0.3% to 5.0% faster. The two Medium cases have no stable branch run in either pair (standard deviation 9% to 25%), so their means are not determined. `Medium, fix on` was also unstable in step 5. The added work: `archived-uses` checks the length of 15 entries instead of 4 for each action step, and `deprecated-permissions` does one more span comparison for each declared scope. The benchmark workflows name no archived repository and no retired scope, so no diagnostic is added. After this measurement, D12 cut the list to 9 entries. The step was not measured again: fewer entries make the loop shorter and do not change allocation.
 
+**Step 7 (F12) against `5cf4cd0f`** (2026-12-07). `CoreParsingBenchmark`, default job. The table reports two base/branch pairs with the base worktree on drive C, followed by base, branch, and base with the base worktree on drive D.
+
+| `WorkflowParser.Parse` case | Allocated (base and branch) | Base runs (μs) | Branch runs (μs) |
+|---|---:|---|---|
+| Small | 248 B | 44.13 †, 41.62 †, 45.26, 32.07 † | 27.79, 27.77, 45.84 |
+| Medium | 848 B | 317.25 †, 348.42 †, 322.77 †, 336.50 † | 220.20, 226.39, 357.41 |
+| Large | 2,608 B | 1,564.12 †, 1,625.14 †, 1,382.68 †, 1,569.19 † | 990.68, 1,018.48, 1,538.58 † |
+
+† The standard deviation of that run is more than 5% of the mean.
+
+Allocated bytes were equal across the reported cases. Timing was inconclusive. The unchanged Large `ExpressionExtractor` case ranged from 211 to 380 μs. In the same-drive runs, the branch mean was within the two base means for Large and above both base means for Small and Medium. The benchmark workflows set `timeout-minutes` on jobs, so they never reach the changed step parser branch.
+
+**Step 9 (F15) against `2f07dc38`** (2026-12-07). `CoreLintBenchmark`, default job, one pair: base first, in a worktree next to the repository on drive D, then branch.
+
+| `LintEngine.Check` case | Allocated (base and branch) | Base (μs) | Branch (μs) |
+|---|---:|---:|---:|
+| Small, fix off | 4.19 KB | 78.41 † | 78.07 |
+| Small, fix on | 5.57 KB | 89.45 † | 66.06 † |
+| Medium, fix off | 11.26 KB | 613.40 † | 530.81 † |
+| Medium, fix on | 23.49 KB | 617.09 † | 465.03 † |
+| Large, fix off | 34.46 KB | 2,715.55 † | 2,171.64 † |
+| Large, fix on | 83.99 KB | 2,860.27 | 2,712.75 † |
+
+† The standard deviation of that run is more than 5% of the mean.
+
+Allocated bytes are equal in all six cases, which is the criterion. The branch mean is at or below the base mean in every case. No case has a stable run on both sides, so the size of the difference is not determined. The affected rules scan the trailing bytes of workflow conditions and static runner labels. A label can be scanned more than once. `unsound-condition` no longer runs on workflow files.
+
+**Step 7 (F13) against `1bc06583`** (2026-12-07). `CoreParsingBenchmark`, default job, base, branch, base. Both worktrees were next to the repository on drive D. The branch worktree held only the F13 changes to `WorkflowParser.cs` and `WorkflowParser.Steps.cs`, because the main checkout had other uncommitted work.
+
+| `WorkflowParser.Parse` case | Allocated (base and branch) | Base runs (μs) | Branch run (μs) |
+|---|---:|---|---:|
+| Small | 248 B | 47.88, 45.25 † | 46.23 † |
+| Medium | 848 B | 338.05 †, 321.35 † | 348.05 † |
+| Large | 2,608 B | 1,560.63 †, 1,583.02 † | 1,252.78 † |
+
+† The standard deviation of that run is more than 5% of the mean.
+
+Allocated bytes are equal in all nine runs, which is the criterion. The branch mean is inside the base range for Small, 3.0% and 8.3% above the two base runs for Medium (whose second base run has a 20% standard deviation), and below both for Large. The change adds, for each `run` key, one length comparison of the YAML value; for each literal step `timeout-minutes`, two comparisons; and for each workflow file, one length comparison.
+
 **GitHub run** (2026-12-07). One push ran every check that needed GitHub. The branch `verify/github-behavior-2026-12` (`64b6bb7a`) had no shared history and held only seven workflows and two composite actions, so the repository's own workflows did not run. Each check that could make a whole workflow file invalid was in a file of its own. Runner 2.338.2, image `ubuntu-24.04` 20261129.29.1. The branch was deleted after this record. The runs stay in the repository's Actions history.
 
 | Check | Input | Result | Run |
@@ -531,7 +600,7 @@ Allocated bytes are equal in all 24 runs, which is the criterion. In the four ca
 | F13, step `timeout-minutes: 1.5` | `sleep 100` | Timed out "after 1 minutes", 72 seconds after the start | 47706678889 |
 | F13, step `timeout-minutes: 400` | `echo` | Ran, with no error or annotation | 47706678992 |
 
-The current Seiton (`f2af6e2c`) reports on these files what §3.15 describes for the D11 inputs. It reports nothing for the D10 and F13 inputs.
+The current Seiton (`76a70119`) reports on these files what §3.15 describes for the D11 inputs. It reports nothing for the D10 and F13 inputs.
 
 **Per step.** Follow `.claude/skills/test-first-development/SKILL.md`: failing test, implementation, full `dotnet test`, `verify --dataset all` when data changed.
 
@@ -549,9 +618,9 @@ The current Seiton (`f2af6e2c`) reports on these files what §3.15 describes for
 | F4 | `Seiton_Linter_spec.md` §4.4, §5.8.4; `Seiton_Configuration_spec.md`; `docs/rules.md`; `docs/configuration.md` |
 | F5, F7 | `Seiton_Update_spec.md` §3.1.3, §4.0, §4.3.1, §6, §9.2 |
 | F10 | `Seiton_Linter_spec.md` §4.4; `docs/rules.md` |
-| F12, F13 | `Seiton_Parser_spec.md` §3.12 |
+| F12, F13 | `Seiton_Parser_spec.md` §3.12 (F13 also §3.2) |
 | F6, F8, F9, F11, F14 | The files named in §3 |
-| F15 | `Seiton_Linter_spec.md` §4.4; `docs/rules.md` (`if-cond`, `unsound-condition`, `runner-label`) |
+| F15 | `Seiton_Linter_spec.md` §4.4, §4.5.6; `docs/rules.md` (`if-cond`, `unsound-condition`, `runner-label`, rule table) |
 
 Update `Seiton_Linter_go_spec.md` and `Seiton_Parser_go_spec.md` where the shared contract changes.
 

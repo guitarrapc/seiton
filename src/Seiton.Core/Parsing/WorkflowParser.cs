@@ -16,6 +16,10 @@ public static partial class WorkflowParser
     [ThreadStatic] private static (string Name, TextPosition Position)[]? threadstaticUnusedAnchorBuf;
     [ThreadStatic] private static (string Name, TextPosition Position, TextPosition AnchorPosition)[]? threadstaticRecursiveAliasBuf;
 
+    // "A workflow file larger than 500 KB will not start runs." The docs do not give the byte count,
+    // so the larger reading (500 × 1024) is used.
+    private const int MaxWorkflowFileBytes = 512_000;
+
     private enum ParseMode
     {
         Workflow,
@@ -155,6 +159,7 @@ public static partial class WorkflowParser
                     }
                     else
                     {
+                        parseReader.RegisterAnchoredScalars(localArena);
                         var unusedBuf = threadstaticUnusedAnchorBuf ??= new (string, TextPosition)[32];
                         var unusedCount = parseReader.GetUnusedAnchors(unusedBuf);
                         if (unusedCount > unusedBuf.Length)
@@ -189,6 +194,11 @@ public static partial class WorkflowParser
                 if (hasHintMismatch)
                 {
                     AddError(ref diagnostics, "path hint suggests action-metadata but root structure indicates workflow", new TextPosition(0, 1, 1));
+                }
+
+                if (parseMode == ParseMode.Workflow && utf8Yaml.Length > MaxWorkflowFileBytes)
+                {
+                    AddError(ref diagnostics, $"workflow file is {utf8Yaml.Length} bytes. GitHub does not start runs for a workflow file larger than 500 KB ({MaxWorkflowFileBytes} bytes)", new TextPosition(0, 1, 1));
                 }
 
                 if (!string.IsNullOrEmpty(filePath) && diagnostics.Count > 0)

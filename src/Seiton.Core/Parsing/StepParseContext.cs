@@ -19,12 +19,37 @@ internal static class StepParseContextRules
     internal const string RestrictedMissingPrimaryMessage =
         "must run script with \"run\" section or run action with \"uses\" section";
 
-    internal const string RestrictedExpectedKeys =
+    internal const string ParallelChildExpectedKeys =
         "\"continue-on-error\", \"env\", \"id\", \"if\", \"name\", \"run\", \"shell\", \"timeout-minutes\", \"uses\", \"with\", \"working-directory\"";
+
+    internal const string CompositeActionExpectedKeys =
+        "\"continue-on-error\", \"env\", \"id\", \"if\", \"name\", \"run\", \"shell\", \"uses\", \"with\", \"working-directory\"";
+
+    private const string CompositeRunExpectedKeys =
+        "\"continue-on-error\", \"env\", \"id\", \"if\", \"name\", \"run\", \"shell\", \"working-directory\"";
+
+    private const string CompositeUsesExpectedKeys =
+        "\"continue-on-error\", \"env\", \"id\", \"if\", \"name\", \"uses\", \"with\"";
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static bool IsRestricted(StepParseContext context)
         => context is not StepParseContext.WorkflowJobStep;
+
+    /// <summary>The runner rejects <c>timeout-minutes</c> when it loads a composite action.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsTimeoutMinutesAllowed(StepParseContext context)
+        => context is not StepParseContext.CompositeActionStep;
+
+    internal static string GetExpectedKeys(StepParseContext context)
+        => context is StepParseContext.CompositeActionStep ? CompositeActionExpectedKeys : ParallelChildExpectedKeys;
+
+    internal static string GetExpectedKeys(StepParseContext context, StepSchema.FormId form)
+        => (context, form) switch
+        {
+            (StepParseContext.CompositeActionStep, StepSchema.FormId.Run) => CompositeRunExpectedKeys,
+            (StepParseContext.CompositeActionStep, StepSchema.FormId.Uses) => CompositeUsesExpectedKeys,
+            _ => StepSchema.GetExpectedKeys(form),
+        };
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static string GetMissingPrimaryMessage(StepParseContext context)

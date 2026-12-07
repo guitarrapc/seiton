@@ -82,6 +82,8 @@ public readonly struct StringRef : IEquatable<StringRef>
     /// <summary>Whether the scalar was quoted in YAML.</summary>
     public bool Quoted => _arena is not null && ArenaChecked!.GetStringQuoted(_id);
 
+    internal bool IsAnchored => _arena is not null && ArenaChecked!.IsAnchoredScalar(Slice.Offset);
+
     /// <summary>The embedded <c>${{ }}</c> expression scalar, if any.</summary>
     public StringRef Expression => _arena is null ? default : new(ArenaChecked, ArenaChecked!.GetStringExpression(_id));
 

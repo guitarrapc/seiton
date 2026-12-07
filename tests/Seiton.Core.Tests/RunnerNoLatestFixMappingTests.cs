@@ -456,6 +456,100 @@ public sealed class RunnerNoLatestFixMappingTests
 
     }
 
+    // GitHub trims the trailing line break of a runs-on block scalar (verified 2026-12-07). The fix
+    // replaces the label and keeps the line break that ends the block, or the next key would join the line.
+    [Test]
+    public async Task Fix_WithMapping_BlockScalarLabel_ReplacesLabelOnly()
+    {
+        var yaml = "on: push\njobs:\n  build:\n    runs-on: |\n      ubuntu-latest\n    steps:\n      - run: echo ng\n";
+
+        var config = BuildConfigWithFixMapping(new Dictionary<string, string>
+        {
+            ["ubuntu-latest"] = "ubuntu-24.04"
+        }, fixEnabled: true);
+
+        using var result = new LintEngine([new RunnerNoLatestRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml", config);
+        var diagnostics = result.Diagnostics.Where(d => d.RuleId == "runner-no-latest").ToArray();
+
+        await Assert.That(diagnostics.Length).IsEqualTo(1);
+        var edit = diagnostics[0].Fix!.Value.Edits[0];
+        await Assert.That(yaml.Substring(edit.Offset, edit.Length)).IsEqualTo("ubuntu-latest");
+        await Assert.That(edit.NewText).IsEqualTo("ubuntu-24.04");
+    }
+
+    [Test]
+    [Arguments("ubuntu-latest")]
+    [Arguments("ubuntu-\\x6catest")]
+    public async Task Fix_WithMapping_QuotedLabel_PreservesEscapedLineBreak(string label)
+    {
+        var yaml = $"on: push\njobs:\n  build:\n    runs-on: \"{label}\\n\"\n    steps:\n      - run: echo ok\n";
+        var source = Encoding.UTF8.GetBytes(yaml);
+        var config = BuildConfigWithFixMapping(new Dictionary<string, string>
+        {
+            ["ubuntu-latest"] = "ubuntu-24.04"
+        }, fixEnabled: true);
+        var engine = new LintEngine([new RunnerNoLatestRule(), new RunnerLabelRule()]);
+        using var result = engine.Check(source, "test.yml", config);
+
+        await Assert.That(result.Diagnostics.Any(diagnostic => diagnostic.RuleId == "runner-label")).IsFalse();
+        var diagnostic = result.Diagnostics.Single(diagnostic => diagnostic.RuleId == "runner-no-latest");
+        await Assert.That(diagnostic.Fix.HasValue).IsTrue();
+        var fixedSource = FixEngine.Apply(source, diagnostic.Fix!.Value.Edits);
+        await Assert.That(Encoding.UTF8.GetString(fixedSource)).Contains("runs-on: \"ubuntu-24.04\\n\"\n");
+    }
+
+    [Test]
+    [Arguments("*label")]
+    [Arguments("[*label]")]
+    [Arguments("{ labels: [*label] }")]
+    public async Task Fix_WithMapping_AliasLabel_LeavesSharedAnchorUntouched(string runsOn)
+    {
+        var yaml = $"on: push\nenv:\n  DISPLAY_NAME: &label |\n    ubuntu-latest\njobs:\n  build:\n    runs-on: {runsOn}\n    steps:\n      - run: echo ok\n";
+        var config = BuildConfigWithFixMapping(new Dictionary<string, string>
+        {
+            ["ubuntu-latest"] = "ubuntu-24.04"
+        }, fixEnabled: true);
+        using var result = LintWithConfig(yaml, config);
+
+        var diagnostic = result.Diagnostics.Single(diagnostic => diagnostic.RuleId == "runner-no-latest");
+        await Assert.That(diagnostic.Fix.HasValue).IsFalse();
+    }
+
+    [Test]
+    [Arguments("&label |\n      ubuntu-latest", "*label")]
+    [Arguments("&label [ubuntu-latest]", "fix-is-shared")]
+    public async Task Fix_WithMapping_AnchoredLabel_LeavesAnchorUntouched(string runsOn, string displayName)
+    {
+        var yaml = $"on: push\njobs:\n  build:\n    runs-on: {runsOn}\n    env:\n      DISPLAY_NAME: {displayName}\n    steps:\n      - run: echo ok\n";
+        var config = BuildConfigWithFixMapping(new Dictionary<string, string>
+        {
+            ["ubuntu-latest"] = "ubuntu-24.04"
+        }, fixEnabled: true);
+        using var result = LintWithConfig(yaml, config);
+
+        var diagnostic = result.Diagnostics.Single(diagnostic => diagnostic.RuleId == "runner-no-latest");
+        await Assert.That(diagnostic.Fix.HasValue).IsFalse();
+    }
+
+    [Test]
+    public async Task Fix_DirectRuleVisit_UsesLabelSourceFromParseResult()
+    {
+        var yaml = "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n";
+        var config = BuildConfigWithFixMapping(new Dictionary<string, string>
+        {
+            ["ubuntu-latest"] = "ubuntu-24.04"
+        }, fixEnabled: true);
+        config.Utf8Yaml = Encoding.UTF8.GetBytes(yaml);
+        using var parsed = WorkflowParser.Parse(config.Utf8Yaml, "test.yml");
+
+        var rule = new RunnerNoLatestRule();
+        rule.SetConfig(config);
+        rule.VisitJobPre(parsed.Workflow.Jobs.GetAt(0).Value);
+
+        var diagnostic = rule.GetDiagnostics().Single();
+        await Assert.That(diagnostic.Fix.HasValue).IsTrue();
+    }
+
     [Test]
     public async Task Fix_WithoutMapping_NoFixGenerated()
     {

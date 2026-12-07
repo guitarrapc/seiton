@@ -67,7 +67,7 @@ public sealed class RunnerNoLatestRule() : RuleBase(RuleId.RunnerNoLatest)
                 continue;
             }
 
-            var labelUtf8 = label.Value;
+            var labelUtf8 = TrailingLineBreaks.Trim(label.UnescapedValue);
 
             ReportLatestLabel(job, label, labelUtf8);
         }
@@ -92,12 +92,14 @@ public sealed class RunnerNoLatestRule() : RuleBase(RuleId.RunnerNoLatest)
         var location = label.Range;
 
         DiagnosticFix? fix = null;
-        if (Config.Fix.Enabled && hasMappingValue)
+        // Editing a shared anchor can also change fields outside runs-on.
+        if (Config.Fix.Enabled && hasMappingValue && !label.IsAnchored)
         {
-            var slice = label.Slice;
+            // Preserve the original line break, including its escape inside a quoted label.
+            var sourceLength = label.SourceIndexOf(labelUtf8.Length);
             fix = new DiagnosticFix(
                 $"pin runner label to '{pinned}'",
-                [new TextEdit(slice.Offset, slice.Length, pinned)]);
+                [new TextEdit(label.Slice.Offset, sourceLength, pinned)]);
         }
 
         // Decode the job id and label into stack buffers so the diagnostic costs a single
@@ -105,7 +107,7 @@ public sealed class RunnerNoLatestRule() : RuleBase(RuleId.RunnerNoLatest)
         Span<char> jobIdBuffer = stackalloc char[128];
         var jobId = DecodeChars(job.Id.Slice, jobIdBuffer);
         Span<char> labelBuffer = stackalloc char[128];
-        var labelText = DecodeChars(label.Slice, labelBuffer);
+        var labelText = DecodeChars(labelUtf8, labelBuffer);
 
         if (fix.HasValue)
         {
@@ -240,7 +242,7 @@ public sealed class RunnerNoLatestRule() : RuleBase(RuleId.RunnerNoLatest)
                 continue;
             }
 
-            var labelUtf8 = label.Value;
+            var labelUtf8 = TrailingLineBreaks.Trim(label.UnescapedValue);
             if (RunnerLabels.IsSelfHostedLabel(labelUtf8))
             {
                 return true;

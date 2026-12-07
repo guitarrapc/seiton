@@ -180,7 +180,7 @@ Column definitions:
 | `job-permissions-required` | ✓ | — | Warn when a job omits explicit `permissions`. Auto-fix infers minimum scopes from known popular actions. Deliberately applies to reusable-workflow call jobs too: the caller-side `permissions` caps the callee's token, so callers declare scopes matched to the callee (strict `{}` default when unknown). |
 | `needs-graph` | ✓ | — | Error on invalid `needs` graph: unknown targets and circular dependencies. Reports full cycle path (see §4.5). |
 | `shell-name` | ✓ | — | Error when shell names are outside the supported set for workflow/job defaults and `run` steps. Warn when the shell is not available on the OS of the `runs-on` label (`ubuntu-*` is Linux, `windows-*` is Windows, `macos-*` and `xcode-*` are macOS). |
-| `runner-label` | ✓ | — | Warn on unknown runner labels and on hosted labels that GitHub has deprecated; error on conflicting OS families (including matrix-expanded labels). Recognizes bare self-hosted preset labels. `xcode-*` labels belong to the macOS family. The deprecation warning names the replacement labels and the announcement URL. It compares labels only and does not read the clock, so the same file gives the same result on any day. |
+| `runner-label` | ✓ | — | Warn on unknown runner labels and on hosted labels that GitHub has deprecated; error on conflicting OS families (including matrix-expanded labels). Recognizes bare self-hosted preset labels. `xcode-*` labels belong to the macOS family. The deprecation warning names the replacement labels and the announcement URL. It compares labels only and does not read the clock, so the same file gives the same result on any day. Trailing line breaks of a label are removed before the check (§4.5.6). |
 | `runner-no-latest` | ✓ | — | Warn when moving `-latest` runner labels are used; prefer version-pinned labels. Built-in hosted labels are always detected, and `rules.runner-no-latest.fix-mapping` may add custom labels and attach replacement fixes. |
 | `id-naming` | ✓ | — | Error when `job.id` or `step.id` contains invalid identifier characters. |
 | `glob-pattern` | ✓ | — | Error on invalid event filter configuration: glob syntax errors, ref-name forbidden chars, path segment issues, unsupported options, and incompatible filter combinations. |
@@ -219,7 +219,7 @@ Column definitions:
 | `matrix` | ✓ | — | Warn on malformed or suspicious matrix strategy configuration. |
 | `env-var` | ✓ | — | Warn on risky or ambiguous environment variable naming/usage patterns. |
 | `deprecated-commands` | ✓ | — | Warn on deprecated workflow commands (prefer environment-file mechanisms). |
-| `if-cond` | ✓ | — | Warn on malformed, constant, or unsound `if` conditions. |
+| `if-cond` | ✓ | — | Warn on malformed, constant, or unsound `if` conditions. In a workflow file, trailing line breaks are removed before the check (§4.5.6). |
 | `fake-ternary` | ✓ | — | Warn when fake ternary idioms (`cond && a || b`) are used in expressions. |
 | `archived-uses` | ✓ | — | Warn when `uses:` references archived repositories. |
 | `insecure-commands` | ✓ | — | Warn on unsafe command construction patterns in `run` scripts. |
@@ -228,7 +228,7 @@ Column definitions:
 | `ref-version-mismatch` | ✓ | — | Warn when symbolic ref/version intent mismatches resolved commit lineage. |
 | `use-trusted-publishing` | ✓ | — | Warn when publishing flows do not use trusted publishing/OIDC-based provenance. |
 | `if-expr-wrapper` | ✓ | — | Warn when `if:` is missing `${{ }}` wrapper; auto-fix for single-line scalars. |
-| `unsound-condition` | ✓ | — | Warn when `if:` block scalars with fenced expressions have truthy-making newline chomping; auto-fix to `|-`/`>-`. |
+| `unsound-condition` | ✓ | — | Warn when the `if:` of a composite step in action metadata is a block scalar with a fenced expression and keeps its trailing newline (clip or keep chomping); auto-fix to `|-`/`>-`. Action metadata only (§4.5.6). |
 | `unpinned-tools` | ✓ | — | Warn when known tool-setup actions use an unpinned tool version. Data-driven via `unpinned_tools.json`. |
 | `concurrency-limits` | ✗ | — | Warn when workflows/jobs lack `concurrency` with `cancel-in-progress`. Skips reusable-only workflows. |
 
@@ -350,6 +350,26 @@ A workflow path with a character outside ASCII letters, digits, `.`, `_`, `-`, a
 - Not reported: a plain scalar on several lines, because its line break is a space, which a valid reference does not have. An escape that the YAML parser rejects, such as `\/`, makes the file fail to parse.
 
 **Pinning and lockfiles.** When the source slice differs from the decoded value, `unpinned-uses` requires the reference to be rewritten before it offers network pinning or lockfile remediation. A source slice with escapes can name a different ref from the YAML value, so it cannot establish lockfile coverage.
+
+#### 4.5.6 Trailing Line Breaks of `if:` and `runs-on:`
+
+**Design decision**: in a workflow file, rules remove the trailing line breaks of an `if:` value and of a static `runs-on:` label before they check it. In action metadata, the `if:` of a composite step is checked with its line breaks.
+
+GitHub behaves this way (verified on GitHub 2026-12-07):
+
+- Workflow file: GitHub removes the trailing line breaks of `if:` and `runs-on:`. A job or step with `if: |` and `${{ false }}` on the next line is skipped. `runs-on: |` with `ubuntu-24.04` on the next line starts the job.
+- Action metadata: the runner keeps the trailing line break of a composite step `if:`. `if: |` with `${{ false }}` makes the condition the string `"${{ false }}\n"`, which is not empty, so the step runs.
+
+Consequences:
+
+- `if-cond` checks a workflow `if: |` value as if it were written `if: |-`. A constant falsy expression is reported as always false. The diagnostic points to the block indicator when the value ends in LF and the source scan finds the indicator. Otherwise it points to the scalar content.
+- `unsound-condition` applies to action metadata only.
+- Only line breaks are removed, together with the indentation of the empty lines between them. A space or tab after the last text stays, because GitHub keeps it: `if: "${{ x }} "` and the label `"ubuntu-24.04 "` are still reported.
+- `runner-label`, `runner-no-latest`, and `self-hosted-runner-trigger` remove the line breaks of each static label, in the scalar form and in each sequence item. GitHub was run with the scalar form only. Labels that come from a matrix are not changed.
+- The `runner-no-latest` fix preserves trailing line breaks in the source. The rule warns without editing labels defined in anchors or read through aliases.
+- This is an intentional divergence from actionlint, which reports a workflow `if: |` with a fenced expression as always true.
+
+**Still open**: in a workflow file, a trailing line that holds only spaces is removed with the line breaks, even when it is indented deeper than the block scalar. YAML keeps such a line as text, so GitHub reads `${{ x }}\n   ` or the label `ubuntu-24.04\n   `. `if-cond` and the label rules report nothing for it. `unsound-condition` in action metadata already treats such a line as text and offers no fix. The input is rare, so it is not fixed. Nothing was run on GitHub for this case.
 
 ## 5. Lint Configuration Contract
 
@@ -1332,7 +1352,7 @@ The following table classifies each default rule by fix feasibility.
 | `workflow-call-input-default` | ✗ Not auto-fixable | Default value corrections require understanding of caller contracts and intended type semantics. |
 | `use-trusted-publishing` | ✗ Not auto-fixable | Trusted publishing migration depends on registry ecosystem and release architecture. |
 | `if-expr-wrapper` | ✓ Auto-fixable (safe cases) | Wraps single-line `if:` expressions in `${{ }}`, including quoted scalars. Fix is suppressed for block scalars (structural newline) and values already containing `${{` markers (would nest). |
-| `unsound-condition` | ✓ Auto-fixable (safe cases) | Rewrites block-scalar indicators from clip chomping (`|` / `>`) to strip chomping (`|-` / `>-`) when the indicator can be located in source. |
+| `unsound-condition` | ✓ Auto-fixable (safe cases) | Changes clip or keep chomping to strip chomping when Seiton can locate the block indicator and confirm that the edit leaves a single fenced expression. Preserves any explicit indentation indicator. |
 | `unpinned-tools` | ✗ Not auto-fixable | Required version value depends on the intended tool release and repository compatibility policy. |
 | `concurrency-limits` | ✗ Not auto-fixable | Concurrency group naming and cancel-in-progress policy depend on workflow semantics and user intent. |
 

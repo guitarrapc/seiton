@@ -675,6 +675,22 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
     // Anchor / alias resolution helpers
 
+    internal void RegisterAnchoredScalars(AstArena arena)
+    {
+        if (_recordedEvents is null)
+        {
+            return;
+        }
+
+        foreach (var item in _recordedEvents)
+        {
+            if (item.Kind == YamlEventKind.Scalar && item.Slice.Length > 0)
+            {
+                arena.RegisterAnchoredScalar(item.Slice.Offset);
+            }
+        }
+    }
+
     /// <summary>
     /// Snapshots the current VYaml parser event for anchor recording.
     /// Captures the <see cref="Utf8Slice"/> by peeking (save/restore cursor) so that

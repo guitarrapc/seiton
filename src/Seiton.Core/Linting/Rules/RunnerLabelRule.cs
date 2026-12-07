@@ -67,7 +67,7 @@ public sealed class RunnerLabelRule() : RuleBase(RuleId.RunnerLabel)
                 continue;
             }
 
-            var labelUtf8 = label.Value;
+            var labelUtf8 = TrailingLineBreaks.Trim(label.UnescapedValue);
             if (labelUtf8.IsEmpty)
             {
                 // Empty labels are already reported by the parser as syntax-check.
@@ -85,7 +85,7 @@ public sealed class RunnerLabelRule() : RuleBase(RuleId.RunnerLabel)
                 continue;
             }
 
-            var labelText = label.Decode();
+            var labelText = DecodeLabel(label);
             AddJobWarning(job, BuildUnknownLabelMessage(labelText), label.Range);
         }
     }
@@ -108,7 +108,7 @@ public sealed class RunnerLabelRule() : RuleBase(RuleId.RunnerLabel)
                 continue;
             }
 
-            var labelUtf8 = label.Value;
+            var labelUtf8 = TrailingLineBreaks.Trim(label.UnescapedValue);
             var family = GetOsFamily(labelUtf8);
             if (family == 0)
             {
@@ -118,8 +118,8 @@ public sealed class RunnerLabelRule() : RuleBase(RuleId.RunnerLabel)
             if (seenOsFamilies != 0 && (seenOsFamilies & family) == 0)
             {
                 // Different OS family from what we already saw
-                var labelText = label.Decode();
-                var firstText = firstOsLabel.Decode();
+                var labelText = DecodeLabel(label);
+                var firstText = DecodeLabel(firstOsLabel);
                 var firstRange = firstOsLabel.Range;
                 AddJobError(job, $"label \"{labelText}\" conflicts with label \"{firstText}\" defined at line:{firstRange.StartLine},col:{firstRange.StartColumn}. note: to run your job on each workers, use matrix", label.Range);
                 // Continue checking remaining labels — don't return early
@@ -148,7 +148,7 @@ public sealed class RunnerLabelRule() : RuleBase(RuleId.RunnerLabel)
             return;
         }
 
-        var firstOsLabelText = firstOsLabel.Decode();
+        var firstOsLabelText = DecodeLabel(firstOsLabel);
 
         for (var i = 0; i < labels.Count; i++)
         {
@@ -288,7 +288,7 @@ public sealed class RunnerLabelRule() : RuleBase(RuleId.RunnerLabel)
         for (var i = 0; i < labels.Count; i++)
         {
             var label = labels[i];
-            var labelUtf8 = label.Value;
+            var labelUtf8 = TrailingLineBreaks.Trim(label.UnescapedValue);
             if (RunnerLabels.IsSelfHostedLabel(labelUtf8))
             {
                 return true;
@@ -320,7 +320,7 @@ public sealed class RunnerLabelRule() : RuleBase(RuleId.RunnerLabel)
             return;
         }
 
-        AddJobWarning(job, $"label \"{label.Decode()}\" is deprecated. use {replacementList} instead. see {referenceUrl}", label.Range);
+        AddJobWarning(job, $"label \"{DecodeLabel(label)}\" is deprecated. use {replacementList} instead. see {referenceUrl}", label.Range);
     }
 
     private string BuildUnknownLabelMessage(string labelText)
@@ -334,6 +334,10 @@ public sealed class RunnerLabelRule() : RuleBase(RuleId.RunnerLabel)
         msg += ". if it is a custom label for self-hosted runner, set list of labels in config file";
         return msg;
     }
+
+    /// <summary>Decodes a static runner label without its trailing line breaks.</summary>
+    private static string DecodeLabel(StringRef label)
+        => System.Text.Encoding.UTF8.GetString(TrailingLineBreaks.Trim(label.UnescapedValue));
 
     /// <summary>
     /// When <c>runs-on</c> is a single <c>${{ matrix.AXIS }}</c> expression,
