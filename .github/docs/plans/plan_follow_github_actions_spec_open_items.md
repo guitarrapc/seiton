@@ -1,0 +1,181 @@
+# Plan: Follow the GitHub Actions spec (open items after 2026-12)
+
+## Goal
+
+Finish the work that the two earlier "follow the GitHub Actions spec" plans left open. Those plans were removed on 2026-12-08, after their work was merged:
+
+- `plan_follow_github_actions_spec_2026_11.md`: data refresh from 2026-08-07 to 2026-11-28, and `cache-mode` support. Merged in #217, with follow-ups in #218 and #219. [Last version](https://github.com/guitarrapc/seiton/blob/91bebc083935ae50df4bba6b88993fcc0b2b0c96/.github/docs/plans/plan_follow_github_actions_spec_2026_11.md)
+- `plan_follow_github_actions_spec_2026_12.md`: gap audit of 2026-12-01, findings F1 to F15. Merged through #244. [Last version](https://github.com/guitarrapc/seiton/blob/91bebc083935ae50df4bba6b88993fcc0b2b0c96/.github/docs/plans/plan_follow_github_actions_spec_2026_12.md)
+
+The behavior contracts, decisions, and lessons of that work are in the specs under `.github/docs/specs/`. The last versions above keep the measurements, the benchmark tables, and the record of the run on GitHub of 2026-12-07.
+
+## Status
+
+Checked on 2026-12-08 against `3b2204b3` (`main`). No item is started.
+
+| ID | Priority | Item | Origin | Owner decision needed |
+|---|---|---|---|---|
+| O1 | Medium | Advisory source for `known-vulnerable-actions` | 2026-12 F16 | No |
+| O2 | Medium | Pin remediation does not follow the network contracts of the online rules | 2026-12 F1 review | No |
+| O3 | Medium | `disable-next-line` does not suppress `if-cond` on some block scalars | 2026-12 F15 | No |
+| O4 | — | `cache-poisoning-trigger` and an effective `cache-mode` of `read` or `none` | 2026-11 §3.6 (D4) | **Yes** (relaxes a rule) |
+| O5 | — | `on.image_version.types` | 2026-12 F5 | **Yes** (relaxes `syntax-check`) |
+| O6 | Low | Remove the hand-written `workflow-dispatch-input-field` section | 2026-11 §3.7 | No |
+| O7 | Low | Trailing line of spaces indented deeper than the block scalar | 2026-12 F15 review | No |
+| O8 | Low | Stale examples in user-facing documents | 2026-12 F9, F14 | No |
+| O9 | Low | Known limits of `outdated-action-runner` | 2026-12 F2 | No |
+| O10 | Low | Weekly update workflow: the commit and pull request steps have not run | 2026-12 F7 | No |
+| O11 | — | This repository's workflow still uses `app-id` | 2026-12 F14 | Owner task (needs a new secret) |
+
+Other open limits are recorded only in the specs and are not repeated here: escaped scalars in `Seiton_Parser_spec.md` §2.6 ("Still open"). Confirm the scope with the owner before work on them starts.
+
+## 1. Work items
+
+### 1.1 O1: Advisory source for `known-vulnerable-actions`
+
+**Seiton today.** `known-vulnerable-actions` is an online rule, but Seiton has no advisory source. `OnlineAuditEngine` accepts an advisory provider, and the CLI passes none, so the rule never reports. No class in `src/` implements the provider (checked 2026-12-08). `docs/rules.md` says that the rule is not active yet. When the rule is the only enabled online rule, Seiton sends no request (fixed in the review of #242).
+
+**Candidate source.** The GitHub Advisory Database has an `actions` ecosystem. The REST endpoint `GET /advisories?ecosystem=actions&affects=<owner>/<repo>@<version>` lists the reviewed advisories for one action version. Not checked yet: how this endpoint matches versions, its rate limit without a token, and whether GitHub Enterprise Server has it.
+
+**Questions before the design:**
+
+- Which version is queried for a SHA pin or a locked commit? The resolver already reads the tags of a repository, so the tag of the commit is a candidate.
+- Does the rule report when no tag matches the commit?
+- What are the severity and the message? Do they depend on the advisory severity?
+
+**Change.** Not designed. Activating the rule adds reports only for users who enabled it, so it is not a relaxation.
+
+**Documents.** `Seiton_Linter_spec.md` §4.4, §4.5.7; `docs/rules.md`.
+
+### 1.2 O2: Pin remediation and the network contracts
+
+**Seiton today.** `Seiton_Linter_spec.md` §5.13 records this as "Still open". Pin remediation (`fix --enable-pin-network`) differs from the online rules (§4.5.7) in two ways:
+
+- `timeout-seconds` limits one whole remediation, which can make several requests. The online rules apply it to each request.
+- `ghes-fallback` retries each request or ref resolution on github.com after a 404. A repository on GHES that lacks the ref can then be pinned to a commit of the repository with the same name on github.com. The online rules choose the host once per repository.
+
+The second one can write a commit from another repository into a workflow. Fix it first.
+
+**Change.** Make pin remediation follow the §4.5.7 contracts: a timeout per request, and one host per repository. Remove the "Still open" paragraph from §5.13.
+
+**Tests.** A GHES repository that lacks the ref is not pinned to a github.com commit. A repository that GHES does not have is resolved on github.com for every ref. The timeout applies to each request: a remediation whose requests are each shorter than the timeout succeeds even when their sum is longer.
+
+### 1.3 O3: `disable-next-line` and `if-cond` on a block scalar
+
+**Seiton today.** `if-cond` moves its location to the block indicator only when the value ends with a line break. A block scalar without one (`|-`, or a scalar at the end of the file) is reported at the content line. A header comment can also leave the diagnostic on the content line. In both cases a `# seiton: disable-next-line if-cond` comment above `if:` does not suppress it. This was found during F15 and is older than F15.
+
+Reproduced on 2026-12-08:
+
+```yaml
+    steps:
+      - run: echo hi
+        # seiton: disable-next-line if-cond
+        if: |-
+          x ${{ github.event_name == 'push' }}
+```
+
+`if-cond` is reported at the content line, not at the `if:` line, and is not suppressed. With `if: |` the same input is suppressed. `if-expr-wrapper` is reported at the same content line.
+
+**Change.** Report a block scalar condition at the same position whatever its chomping indicator and header comment, so that the documented `disable-next-line` placement (`docs/configuration.md`) works. Check `if-expr-wrapper` and the other rules that report a condition, because they use the same position.
+
+**Tests.** `|`, `|-`, `|+`, `>`, `>-`, a header comment, and a scalar at the end of the file. Each must be suppressed by a comment above `if:`. A comment above the parent node must not suppress it.
+
+### 1.4 O4: `cache-poisoning-trigger` with `cache-mode: read` or `none` (decision)
+
+**Seiton today.** In a workflow with a low-trust trigger, a write-capable cache step is reported even when the effective `cache-mode` is `read` or `none`. In that case the step cannot save, so suppressing the report would be defensible. `Seiton_Linter_spec.md` §5.8.4 records this, and a test pins the current behavior.
+
+**Decision needed.** Suppressing relaxes an existing check, so the owner decides. If the step report is suppressed, suppress it only when the effective value is a literal `read` or `none`: the job value, or the workflow value that the job inherits. An absent `cache-mode` keeps the report.
+
+### 1.5 O5: `on.image_version.types` (decision)
+
+**Upstream.** The `actions/languageservices` schema lists the activity types `created`, `ready`, and `deleted` for `image_version`. The events reference says that activity types do not apply to this event.
+
+**Seiton today** (2026-12-08): `on.image_version.types: [created]` gives `error [syntax-check] on.image_version has unexpected key "types" for "image_version" section. expected one of "names", "versions"`. The `webhooks` drift report lists this difference.
+
+**Decision needed.** Accepting `types` relaxes `syntax-check`. Recommendation: keep the error until the events reference lists the types, or until a run on GitHub shows that `types` takes effect. A workflow that GitHub accepts but whose filter it ignores is worse than an error.
+
+### 1.6 O6: Hand-written `workflow-dispatch-input-field` section
+
+`WorkflowSyntaxExpectedKeysParser` keeps a hand-written section `workflow-dispatch-input-field` (`src/Seiton.Update/Parsers/WorkflowSyntaxExpectedKeysParser.cs`). Since the 2026-11-28 refresh, the generated `ExpectedKeys.WorkflowDispatchInputKeys` has the same keys. The parser reads `WorkflowDispatchInputFieldKeys` in `WorkflowParser.On.WorkflowDispatch.cs`.
+
+**Change.** Use `WorkflowDispatchInputKeys` in the parser and remove the hand-written section and its generated constant. Messages do not change. Run `verify --dataset all`.
+
+### 1.7 O7: Trailing line of spaces in a block scalar
+
+`Seiton_Linter_spec.md` §4.5.6 records this as "Still open". In a workflow file, a trailing line that holds only spaces is removed with the trailing line breaks, even when it is indented deeper than the block scalar. YAML keeps such a line as text, so GitHub reads `${{ x }}\n   ` or the label `ubuntu-24.04\n   `. `if-cond` and the label rules report nothing. Nothing was run on GitHub for this case. The input is rare.
+
+**Change.** Remove only line breaks and lines that YAML reads as empty. Run the case on GitHub first if the result is not clear from the trim rule of `actions/languageservices#295`.
+
+### 1.8 O8: Stale examples in user-facing documents
+
+Checked on 2026-12-08:
+
+| Place | Problem |
+|---|---|
+| `docs/index.md` (example output) | The `setup-node` input list in `popular-action-inputs` has no `allow-alpha` |
+| `docs/configuration.md` | An example uses `actions/checkout@v4` (Node 20 generation) |
+| `docs/usage.md` (flow JSON and Mermaid examples) | `actions/checkout@v4` |
+| `README.md` | The link to `samples/readme/.github/seiton.yaml` points to a file that the walkthrough creates with `seiton init` and that is not committed |
+
+`README.md` keeps `actions/setup-node@v4` in the walkthrough, because the Node 20 warning is the subject there. Regenerate example output with the current CLI. Do not edit it by hand.
+
+### 1.9 O9: Known limits of `outdated-action-runner`
+
+`docs/rules.md` records two limits that existed before F2:
+
+- A SHA-pinned reference with a version comment is not evaluated. `actions/checkout@<sha> # v3.6.0` is silent.
+- `runs.using` in an `action.yml` that is linted directly is not checked. A `node16` manifest gives 0 issues.
+
+**Change.** Not designed. The first needs a decision on whether a comment may decide a diagnostic. The second adds reports, so it is not a relaxation.
+
+### 1.10 O10: Weekly update workflow
+
+The scheduled run of 2026-12-07 (run 47823599699) ran "Update generated data from upstream" and "Check popular-actions versions" and found no changes. The steps "Commit and push update branch" and "Create or update pull request via gh" were skipped. They have not run on GitHub since F7 changed them.
+
+**Change.** None. Check the first run that finds changes: the app token push, and `gh pr create --body-file` with the result of the popular-actions check.
+
+### 1.11 O11: `app-id` in this repository's workflow
+
+`.github/workflows/generated-data-update.yaml` passes `app-id` to `actions/create-github-app-token`. Since v3.4.0 its `action.yml` marks `app-id` with "Use 'client-id' instead." Changing it needs a new secret with the client ID, so it is the owner's task. `docs/rules.md` already shows `client-id` in the `github-app-token-inputs` example.
+
+## 2. Order
+
+| Step | Content | Why here |
+|---|---|---|
+| 1 | O2 | With `ghes-fallback`, can write a commit from another repository |
+| 2 | O3 | Documented suppression does not work |
+| 3 | O6, O8 | Small and independent |
+| 4 | O1 | Needs the design questions answered |
+| 5 | O4, O5 | After the owner decides |
+| 6 | O7, O9 | Rare inputs or new findings |
+
+O10 and O11 need no pull request from this plan.
+
+## 3. Not planned
+
+Carried over from the 2026-12 audit, so that the next audit does not raise them again.
+
+| Item | Reason |
+|---|---|
+| `permissions: drives` | In the `actions/languageservices` schema but hidden until general availability, and not in the docs |
+| `jobs.<job_id>.cancel-timeout-minutes`, top-level `description` | In the `actions/languageservices` schema but not documented |
+| A rule that recommends `$/` over `./` | GitHub recommends `$/`, but this is a new rule, not a gap |
+| Red Hat Enterprise Linux images | Larger-runner labels are chosen by the organization, so there is no fixed label to add |
+| ARM32 retirement (2026-12-08) | The self-hosted preset label `arm` does not indicate a hosted runner |
+| `github.event.pull_request.stack` | Accepted, because payload properties below `pull_request` are not typed |
+| A warning for block scalars that keep a trailing newline in `env`, `with`, job outputs, `matrix`, or `concurrency` | GitHub's editor warns behind a feature flag (`actions/languageservices#295`), but this is a new rule, not a gap |
+| Projects (classic) events `project`, `project_card`, `project_column` | The `actions/languageservices` schema still accepts them, and GitHub Enterprise Server was not checked. The `repository-projects` scope is already reported by `deprecated-permissions` |
+| Listing deprecated labels in the unknown-label message | They still run, so they stay in the list of available hosted labels |
+
+## 4. Verification
+
+- Follow `.claude/skills/test-first-development/SKILL.md` for each item: a failing test first, then the change, then the full `dotnet test`. Run `verify --dataset all` when generated data changes (O6).
+- Security rules (O2, O4): negative cases must not be fewer than positive cases.
+- Performance gate: allocated bytes are the criterion, with no increase on the clean path. The mean must stay within +10%. `ShortRun` varied by up to 40% between identical runs, so compare the mean only between two worktrees, back to back, with the default job.
+
+## 5. Sources
+
+- Advisories: <https://docs.github.com/en/rest/security-advisories/global-advisories>
+- Cache access: <https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching>, <https://github.blog/changelog/2026-09-10-control-github-actions-cache-access-with-cache-mode>
+- Trailing newlines: <https://github.com/actions/languageservices/pull/295>
+- Events reference: <https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows>
