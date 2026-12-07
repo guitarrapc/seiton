@@ -11,7 +11,7 @@ The behavior contracts, decisions, and lessons of that work are in the specs und
 
 ## Status
 
-Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O10 is in progress: two defects in the pull request steps were found and fixed, and a run on GitHub that takes those steps is still missing (§1.10). O12 was found during O8. The other items are not started.
+Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O10 is in progress. The pull request steps still need to be verified on GitHub (§1.10). O12 was found during O8. The other items are not started.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
@@ -24,8 +24,8 @@ Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O10
 | O7 | Low | Trailing line of spaces indented deeper than the block scalar | 2026-12 F15 review | No |
 | O8 | Low | Stale examples in user-facing documents | 2026-12 F9, F14 | No. **Done** |
 | O9 | Low | Known limits of `outdated-action-runner` | 2026-12 F2 | No |
-| O10 | Medium | Weekly update workflow: the commit and pull request steps have not run, and two defects were found in them | 2026-12 F7 | No. Defects fixed; a run on GitHub is pending |
-| O11 | Low | This repository's workflow still uses `app-id` | 2026-12 F14 | No. **Done** |
+| O10 | Medium | Verify the weekly update workflow's push and pull request steps | 2026-12 F7 | No. Defects fixed. GitHub verification is pending |
+| O11 | Low | Migrate the update workflow from `app-id` to `client-id` | 2026-12 F14 | No. **Done** |
 | O12 | Low | README walkthrough step 3 passes a config file that step 4 creates | Found during O8 | **Yes** (how to restructure the walkthrough) |
 
 Other open limits are recorded only in the specs and are not repeated here: escaped scalars in `Seiton_Parser_spec.md` §2.6 ("Still open"). Confirm the scope with the owner before work on them starts.
@@ -150,11 +150,13 @@ The scheduled run of 2026-12-07 (run 47823599699) ran "Update generated data fro
 
 The empty `gh pr list --jq '.[0].number'` result was also checked: it prints nothing when no pull request exists, so the `-z` test works.
 
-**Still to do.** Check one run with changes on GitHub. A run from `workflow_dispatch` on `main` takes the pull request path only when upstream changed. A run on a test branch whose generated file is stale takes it at once, but it opens a real pull request that must then be closed.
+Only runs from `main` can publish to the update branch. The update job runs one instance at a time and fetches the current `main` tip at checkout. This keeps overlapping runs from publishing results out of order or updating a pull request with another run's report.
+
+**Still to do.** On GitHub, run the workflow with a generated-data change and no open update pull request. Leave the new pull request open and rerun the workflow to verify that it updates the same pull request. To test with a deliberately stale file, use an isolated repository with the same workflow, an installed GitHub App and its configured secrets, and a `generated-data` label.
 
 ### 1.11 O11: `app-id` in this repository's workflow
 
-`.github/workflows/generated-data-update.yaml` passes `app-id` to `actions/create-github-app-token`. Since v3.4.0 its `action.yml` marks `app-id` with "Use 'client-id' instead." `docs/rules.md` already shows `client-id` in the `github-app-token-inputs` example.
+`.github/workflows/generated-data-update.yaml` previously passed `app-id` to `actions/create-github-app-token`. The pinned v3.3.0 marks `app-id` as deprecated in `action.yml`. `docs/rules.md` shows `client-id` in the `github-app-token-inputs` example.
 
 **Implemented** (2026-12-08). No new secret was needed, which corrects the 2026-12 audit. The pinned v3.3.0 already has `client-id`. `homebrew-formula.yaml` and `benchmark.yaml` pass the same secret `SYNCED_ACTIONS_BOT_APPID` to `client-id` since 2026-07-14, and the v1.8.0 release job checked out with that token. GitHub accepts the App ID or the client ID as the JWT issuer. The workflow now does the same. Seiton reports 0 issues for it.
 

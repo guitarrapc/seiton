@@ -67,7 +67,7 @@ seiton --fix
 seiton rules
 ```
 
-Example `--oneline` output:
+Excerpt from `--oneline` output:
 
 ```
 .github/workflows/ci.yml:4:5: error [job-timeout-minutes-required] jobs.'test' should define timeout-minutes (default is 360 minutes); if not possible, set timeout-minutes on each step instead
