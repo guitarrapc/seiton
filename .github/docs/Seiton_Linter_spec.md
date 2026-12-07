@@ -1350,7 +1350,7 @@ The following table classifies each default rule by fix feasibility.
 | `workflow-call-input-default` | ✗ Not auto-fixable | Default value corrections require understanding of caller contracts and intended type semantics. |
 | `use-trusted-publishing` | ✗ Not auto-fixable | Trusted publishing migration depends on registry ecosystem and release architecture. |
 | `if-expr-wrapper` | ✓ Auto-fixable (safe cases) | Wraps single-line `if:` expressions in `${{ }}`, including quoted scalars. Fix is suppressed for block scalars (structural newline) and values already containing `${{` markers (would nest). |
-| `unsound-condition` | ✓ Auto-fixable (safe cases) | Changes clip or keep chomping to strip chomping when the block indicator can be located in source. Preserves any explicit indentation indicator. |
+| `unsound-condition` | ✓ Auto-fixable (safe cases) | Changes clip or keep chomping to strip chomping when Seiton can locate the block indicator and confirm that the edit leaves a single fenced expression. Preserves any explicit indentation indicator. |
 | `unpinned-tools` | ✗ Not auto-fixable | Required version value depends on the intended tool release and repository compatibility policy. |
 | `concurrency-limits` | ✗ Not auto-fixable | Concurrency group naming and cancel-in-progress policy depend on workflow semantics and user intent. |
 

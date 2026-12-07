@@ -1363,7 +1363,7 @@ Same rules as Go. The `ParseMapping` helper supports case-insensitive mode via `
 | `parseFloat(node)` | `WorkflowParser.ParseFloat<TReader>(...)` | §4.4 |
 | `parseExpression(node, expecting)` | `WorkflowParser.ParseExpression<TReader>(...)` | §4.5 |
 | `mayParseExpression(node)` | `WorkflowParser.MayParseExpression<TReader>(...)` | §4.6 |
-| `parseTimeoutMinutes(node)` | Inline `ParseFloat<TReader>(...)` + `> 0` validation in job/step parse sites | §3.10 |
+| `parseTimeoutMinutes(node)` | Inline `ParseFloat<TReader>(...)` + `> 0` validation in job/step parse sites. The step site also warns for a fraction and above 360 | §3.10, §3.12 |
 
 ### A.8 Visitor / Pass
 

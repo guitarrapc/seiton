@@ -7335,8 +7335,8 @@ public sealed partial class ParserTests
                 timeout-minutes: 3.5
         """);
         var result = WorkflowParser.ParseDirect(Encoding.UTF8.GetBytes(yaml), "test.yaml", out var arena);
-        var errors = result.Diagnostics.Where(d => d.Message.Contains("timeout-minutes")).ToList();
-        // Only step[1] (quoted) should error; step[2] (unquoted) should not
+        var errors = result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error && d.Message.Contains("timeout-minutes")).ToList();
+        // Only step[1] (quoted) should error; step[2] (unquoted) should not (it gets the fraction warning)
         await Assert.That(errors.Count).IsEqualTo(1);
         await Assert.That(errors[0].Location.StartLine).IsEqualTo(7); // '3.5' on line 7
     }

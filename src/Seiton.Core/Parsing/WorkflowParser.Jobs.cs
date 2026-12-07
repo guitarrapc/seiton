@@ -860,7 +860,7 @@ public static partial class WorkflowParser
         for (var i = 0; i < labels.Count; i++)
         {
             var label = arena.GetStringIdAt(labels, i);
-            var value = arena.GetStringValue(label);
+            var value = arena.GetStringUnescapedValue(label);
             // The scalar parser already handles an empty value before trimming.
             if (!value.IsEmpty && TrailingLineBreaks.Trim(value).IsEmpty)
             {

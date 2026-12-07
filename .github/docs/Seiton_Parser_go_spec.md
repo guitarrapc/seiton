@@ -782,7 +782,7 @@ func (p *parser) parseRunsOn(n *yaml.Node) *Runner
 // parseSnapshot
 func (p *parser) parseSnapshot(pos *Pos, n *yaml.Node) *Snapshot
 
-// parseTimeoutMinutes: validates > 0
+// parseTimeoutMinutes: validates > 0. A step value also warns for a fraction and above 360 (Parser spec §3.12)
 func (p *parser) parseTimeoutMinutes(n *yaml.Node) *Float
 ```
 

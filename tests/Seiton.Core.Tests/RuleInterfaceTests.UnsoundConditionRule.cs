@@ -47,36 +47,43 @@ public sealed partial class RuleInterfaceTests
     public async Task UnsoundConditionRule_AutoFix_ReplacesLiteralIndicator()
     {
         var yaml = TrailingLineBreaksCompositeIf("|", "${{ true }}");
+        var source = Encoding.UTF8.GetBytes(yaml);
         var engine = new LintEngine([new UnsoundConditionRule()]);
-        using var result = engine.Check(Encoding.UTF8.GetBytes(yaml), "action.yml");
+        using var result = engine.Check(source, "action.yml");
         var diag = result.Diagnostics.FirstOrDefault(d => d.RuleId == "unsound-condition");
         await Assert.That(diag.RuleId).IsEqualTo("unsound-condition");
         await Assert.That(diag.Fix is not null).IsTrue();
-        await Assert.That(diag.Fix!.Value.Edits[0].NewText).IsEqualTo("|-");
+        var fixedSource = FixEngine.Apply(source, diag.Fix!.Value.Edits);
+        await Assert.That(Encoding.UTF8.GetString(fixedSource)).Contains("if: |-\n");
     }
 
     [Test]
-    [Arguments("|+", "|-")]
-    [Arguments(">2+", ">2-")]
-    [Arguments("|+2", "|-2")]
-    [Arguments("|+ # keep this |", "|- # keep this |")]
-    public async Task UnsoundConditionRule_AutoFix_ReplacesKeepChomping(string indicator, string expected)
+    [Arguments("|+", "|-", TrailingLineBreaksExpr)]
+    [Arguments(">2+", ">2-", TrailingLineBreaksExpr)]
+    [Arguments("|+2", "|-2", TrailingLineBreaksExpr)]
+    [Arguments("|+ # keep this |", "|- # keep this |", TrailingLineBreaksExpr)]
+    [Arguments("|+", "|-", "${{ 'it''s }}' != '' }}")]
+    public async Task UnsoundConditionRule_AutoFix_ReplacesKeepChomping(string indicator, string expected, string expression)
     {
-        var source = Encoding.UTF8.GetBytes(TrailingLineBreaksCompositeIf(indicator, TrailingLineBreaksExpr));
+        var source = Encoding.UTF8.GetBytes(TrailingLineBreaksCompositeIf(indicator, expression));
         var engine = new LintEngine([new UnsoundConditionRule()]);
         using var result = engine.Check(source, "action.yml");
         var diagnostic = result.Diagnostics.Single(d => d.RuleId == "unsound-condition");
+        await Assert.That(diagnostic.Fix.HasValue).IsTrue();
         var fixedSource = FixEngine.Apply(source, diagnostic.Fix!.Value.Edits);
 
         await Assert.That(Encoding.UTF8.GetString(fixedSource)).Contains($"if: {expected}\n");
         using var relint = engine.Check(fixedSource, "action.yml");
-        await Assert.That(relint.Diagnostics).IsEmpty();
+        var otherMessages = result.Diagnostics.Where(d => d.RuleId != "unsound-condition").Select(d => d.Message).ToArray();
+        await Assert.That(relint.Diagnostics.Select(d => d.Message).ToArray()).IsEquivalentTo(otherMessages);
     }
 
     [Test]
-    public async Task UnsoundConditionRule_TrailingSpaceBeforeLineBreak_ReportsWithoutFix()
+    [Arguments(TrailingLineBreaksExpr + " ")]
+    [Arguments(TrailingLineBreaksExpr + " and " + TrailingLineBreaksExpr)]
+    public async Task UnsoundConditionRule_TextOutsideExpression_ReportsWithoutFix(string value)
     {
-        var yaml = TrailingLineBreaksCompositeIf("|+", TrailingLineBreaksExpr + " ");
+        var yaml = TrailingLineBreaksCompositeIf("|+", value);
         using var result = new LintEngine([new UnsoundConditionRule()]).Check(Encoding.UTF8.GetBytes(yaml), "action.yml");
         var diagnostic = result.Diagnostics.Single(d => d.RuleId == "unsound-condition");
         await Assert.That(diagnostic.Fix.HasValue).IsFalse();

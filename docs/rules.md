@@ -1083,9 +1083,9 @@ jobs:
 |---|---|---|
 | ✓ | — | △ |
 
-Warns when the `if:` of a composite step in `action.yml` uses a YAML block scalar (`|` or `>`) together with a fenced expression `${{ ... }}`. A trailing newline preserved by clip or keep chomping makes the final value a non-empty string, so the condition becomes truthy unexpectedly.
+Warns when the `if:` of a composite step in action metadata uses a YAML block scalar (`|` or `>`) together with a fenced expression `${{ ... }}`. A trailing newline preserved by clip or keep chomping makes the final value a non-empty string, so the condition becomes truthy unexpectedly.
 
-The rule checks `action.yml` only. In a workflow file, GitHub removes the trailing line breaks of `if:`, so the same value works as written.
+The rule checks `action.yml` and `action.yaml`. GitHub removes trailing line breaks from workflow conditions.
 
 **Why:** This pattern can make a condition effectively always truthy and unintentionally run guarded steps.
 
@@ -1115,9 +1115,8 @@ runs:
 
 **When fixing:**
 
-- Auto-fix changes clip or keep chomping to strip chomping when Seiton can locate the indicator. It preserves any explicit indentation indicator.
+- Auto-fix changes clip or keep chomping to strip chomping when Seiton can locate the indicator and confirm that the edit leaves a single fenced expression. It preserves any explicit indentation indicator.
 - Validate behavior on representative events after chomping changes.
-
 
 ---
 

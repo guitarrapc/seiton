@@ -244,7 +244,7 @@ WorkflowCallEventOutput: `Name`, `Description?`, `Value` (required)
 | Exec | StepExec | ✓ | Execution content (see below) |
 | Env | Env? | - | `env:` |
 | ContinueOnError | BoolNode? | - | `continue-on-error:` |
-| TimeoutMinutes | FloatNode? | - | `timeout-minutes:` (> 0) |
+| TimeoutMinutes | FloatNode? | - | `timeout-minutes:` (> 0; warning for a fraction or above 360, §3.12) |
 
 **Execution primary (mutually exclusive per step object):** `run` | `uses` | `wait` | `wait-all` | `cancel` | `parallel`. Per-form allowed keys and unexpected-key descriptions are generated from the **`step-schema` dataset** (`StepSchema.g.cs`).
 
@@ -562,6 +562,8 @@ ParseWorkflow(utf8Yaml) -> ParseResult
   5. return ParseResult(workflow, diagnostics, hasFatalError)
 ```
 
+**File size.** A workflow file of more than 512,000 bytes gets an error at line 1, column 1. GitHub documents "A workflow file larger than 500 KB will not start runs." It does not give the byte count, so Seiton uses the larger reading (500 × 1024). Action metadata is not checked, because the limit is documented for files in `.github/workflows`.
+
 ### 3.3 Mapping Traversal Pattern
 
 Generic routine:
@@ -795,6 +797,8 @@ Step-level known keys use duplicate detection identical to job-level known keys:
 - Bare `wait-all:` with no trailing file newline hung VYaml before 1.4.0; fixed upstream. Seiton requires VYaml ≥ 1.4.0.
 - Restricted-context diagnostics materialize the mapping key name before advancing the YAML reader past the key scalar (the reader reuses scalar buffers; reporting after `Read()` can corrupt hyphenated keys such as `wait-all`).
 - Control-step `if:` (D21): GitHub rejects `if` on `parallel` / `wait` / `wait-all` / `cancel` primaries even though raw JSON Schema lists `if` in those forms. Seiton reports at end-of-step (or immediately when `if` follows a resolved control primary) and does not retain `Step.If` on the AST.
+- `run` length (verified 2026-12-07): GitHub makes a value that contains `${{` into one expression, and an expression longer than 21,000 characters makes the whole workflow file invalid: `Exceeded max expression length 21000`. A script without `${{` has no such limit. Seiton reports an error when a `run` value contains `${{` and is longer than 21,000 UTF-16 characters. The length is that of the YAML value: the indentation of a block scalar is not counted. The error is at the `run` key, on the line where GitHub reports the value; the YAML reader gives no position for a block indicator. The expression that GitHub builds from the value differs from the value by a few characters per `${{ }}`, so a value near the boundary can be misjudged. Composite steps are not checked: only a workflow file was run on GitHub.
+- Step `timeout-minutes` (verified 2026-12-07): the docs say "`timeout-minutes` must be a positive integer" and "Maximum: 360". GitHub runs other values without an error: `1.5` timed out after 1 minute, and `400` ran. Seiton warns for a literal with a fraction and for a literal above 360. An expression and a value of 0 or less (an error) get no warning. Job `timeout-minutes` is not checked: the docs give no maximum for it, and the job limit depends on the runner.
 
 #### 3.12.1 ExecAction Parse
 
@@ -1611,7 +1615,7 @@ paths, paths-ignore, workflows, inputs, secrets, outputs
 | workflow_call output | `value` is required |
 | Defaults | `run` is required |
 | max-parallel | > 0 |
-| timeout-minutes | > 0 |
+| timeout-minutes | > 0. A step value also gets a warning for a fraction and for a value above 360 (§3.12) |
 | schedule | `cron` is required |
 
 ---

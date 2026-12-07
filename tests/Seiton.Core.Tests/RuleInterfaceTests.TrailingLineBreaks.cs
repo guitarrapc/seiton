@@ -137,13 +137,14 @@ public sealed partial class RuleInterfaceTests
     [Arguments("    runs-on: |+\n")]
     [Arguments("    runs-on:\n      - self-hosted\n      - >+\n")]
     [Arguments("    runs-on:\n      labels: |+\n")]
+    [Arguments("    runs-on: \"\\n\"\n")]
     public async Task TrailingLineBreaks_RunsOn_NewlineOnlyLabel_ReportsSyntaxError(string runsOn)
     {
         var yaml = $"on: push\njobs:\n  build:\n{runsOn}\n    steps:\n      - run: echo ok\n";
         using var result = new LintEngine().Check(Encoding.UTF8.GetBytes(yaml), "wf.yml");
 
         await Assert.That(result.Diagnostics.Count(d =>
-            d.RuleId == "syntax" && d.Message.Contains("\"runs-on\" label should not be empty", StringComparison.Ordinal))).IsEqualTo(1);
+            d.RuleId is null && d.Message.Contains("\"runs-on\" label should not be empty", StringComparison.Ordinal))).IsEqualTo(1);
     }
 
     [Test]

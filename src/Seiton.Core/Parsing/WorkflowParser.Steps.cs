@@ -74,6 +74,34 @@ public static partial class WorkflowParser
         AddError(ref diagnostics, msg, keyMark, fix);
     }
 
+    // Documented maximum of a step timeout-minutes.
+    private const int MaxStepTimeoutMinutes = 360;
+
+    // GitHub's maximum expression length. A run value with ${{ }} becomes one expression, and a longer
+    // one makes the workflow file invalid: "Exceeded max expression length 21000" (verified 2026-12-07).
+    private const int MaxExpressionLength = 21_000;
+
+    /// <summary>
+    /// Reports a run value that contains <c>${{</c> and is longer than <see cref="MaxExpressionLength"/>
+    /// characters. <paramref name="value"/> is the YAML value; GitHub counts UTF-16 characters.
+    /// </summary>
+    private static void ReportRunExpressionLength(ref PooledBuffer<Diagnostic> diagnostics, SectionText stepPrefix, ReadOnlySpan<byte> value, TextPosition mark)
+    {
+        // A UTF-8 value has at least as many bytes as UTF-16 characters, so most values stop here.
+        if (value.Length <= MaxExpressionLength || value.IndexOf("${{"u8) < 0)
+        {
+            return;
+        }
+
+        var length = Encoding.UTF8.GetCharCount(value);
+        if (length <= MaxExpressionLength)
+        {
+            return;
+        }
+
+        AddError(ref diagnostics, $"{stepPrefix} run is {length} characters long and contains ${{{{ }}}}. GitHub reads the value as one expression, and an expression must be {MaxExpressionLength} characters or shorter", mark);
+    }
+
     private static void ReportContextDisallowedKey(
         ref PooledBuffer<Diagnostic> diagnostics,
         SectionText stepPrefix,
@@ -327,6 +355,12 @@ public static partial class WorkflowParser
                     case StepSchema.MappingKey.Run:
                         if (!reader.End)
                         {
+                            // GitHub ran this check on a workflow file only (2026-12-07), so composite steps are not checked.
+                            if (context is not StepParseContext.CompositeActionStep && reader.CurrentKind == YamlEventKind.Scalar)
+                            {
+                                ReportRunExpressionLength(ref diagnostics, stepPrefix, reader.GetScalarUtf8(), keyMark);
+                            }
+
                             runNode = ParseStringAndValidateExpression(
                                 ref reader, arena, ref diagnostics,
                                 ExpressionValidationContext.StepRun,
@@ -528,9 +562,26 @@ public static partial class WorkflowParser
                         {
                             timeoutMinutesNode = ParseFloatOrExpression(ref reader, arena, ref diagnostics, ExpressionValidationContext.StepTimeoutMinutes, out var tmErr, out var tmMark);
                             if (tmErr) AddError(ref diagnostics, $"{stepPrefix} timeout-minutes must be number or expression", tmMark);
-                            if (timeoutMinutesNode.HasValue && !arena.GetFloatExpression(timeoutMinutesNode).HasValue && arena.GetFloatValue(timeoutMinutesNode) <= 0)
+                            if (timeoutMinutesNode.HasValue && !arena.GetFloatExpression(timeoutMinutesNode).HasValue)
                             {
-                                AddError(ref diagnostics, $"{stepPrefix} timeout-minutes must be greater than 0", keyMark);
+                                var minutes = arena.GetFloatValue(timeoutMinutesNode);
+                                if (minutes <= 0)
+                                {
+                                    AddError(ref diagnostics, $"{stepPrefix} timeout-minutes must be greater than 0", keyMark);
+                                }
+                                else
+                                {
+                                    // GitHub runs these values without an error (verified 2026-12-07): 1.5 timed out after 1 minute.
+                                    if (minutes != Math.Floor(minutes))
+                                    {
+                                        AddWarning(ref diagnostics, $"{stepPrefix} timeout-minutes must be an integer. GitHub drops the fraction", keyMark);
+                                    }
+
+                                    if (minutes > MaxStepTimeoutMinutes)
+                                    {
+                                        AddWarning(ref diagnostics, $"{stepPrefix} timeout-minutes must be {MaxStepTimeoutMinutes} or less", keyMark);
+                                    }
+                                }
                             }
                         }
 
