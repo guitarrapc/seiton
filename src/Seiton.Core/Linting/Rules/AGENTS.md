@@ -5,9 +5,9 @@ Agent instructions for adding or modifying lint rules under `src/Seiton.Core/Lin
 ## Before You Start
 
 1. Read `.claude/skills/test-first-development/SKILL.md` — test-first is mandatory for all `src/` changes.
-2. Read `.claude/skills/performance-requirements/SKILL.md` — lint rules run per-event/job/step; allocation and caching rules apply.
+2. Read Part 1 of `.github/docs/specs/architecture_spec_performance.md` — lint rules run per-event/job/step; allocation and caching rules apply.
 3. Skim an existing rule similar to what you are building (see [Rule Archetypes](#rule-archetypes)).
-4. If the rule changes observable behavior, plan spec updates per `.claude/skills/document-spec-policy/SKILL.md`.
+4. If the rule changes observable behavior, plan spec updates per `.github/docs/docs_authoring_guidelines.md`.
 
 ## Architecture Overview
 

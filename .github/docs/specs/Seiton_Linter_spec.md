@@ -540,9 +540,15 @@ Each rule's default diagnostic severity is determined by the following criteria.
 
 | Severity | Criteria | Examples |
 |---|---|---|
-| **Error** | The workflow will **fail at runtime**, violates a hard correctness constraint, or represents an **active security vulnerability** (injection, undefined var, credential misuse). The user must fix this to have a working/safe workflow. | Invalid job structure, unknown needs target, template injection, deprecated runtime that will fail. |
-| **Warning** | A **best-practice violation** or **potential risk** that does not break execution but degrades security posture, maintainability, or reliability. The workflow runs but is suboptimal. | Unpinned action refs, missing explicit permissions, deprecated commands, dangerous triggers. |
+| **Error** | The workflow will **fail at runtime** or violates a hard correctness constraint, has **no limit on its cost**, has an **exploitable vulnerability** (injection, credential misuse), or has content that **weakens security by itself** (`write-all`, `secrets: inherit`, a plaintext password). The user must fix this to have a working/safe workflow. | Invalid job structure, unknown needs target, undefined variable, deprecated runtime that will fail, missing `timeout-minutes`, template injection, `permissions: write-all`. |
+| **Warning** | The workflow runs. The construct becomes a **risk only together with other conditions**, or it lowers reliability or maintainability. | Unpinned action refs, missing explicit permissions, dangerous triggers, deprecated commands. |
 | **Info** | **Informational notice** with no correctness or security impact. Emitted only in verbose/observability contexts. | Suppression acknowledgements, ignored-action notifications. |
+
+**Design decision**: a security rule can have either severity. It is Warning when the construct becomes a risk only together with other conditions. For example, an unpinned action is a risk when its upstream is compromised.
+
+- `job-timeout-minutes-required` is Error. Without `timeout-minutes`, the GitHub default of 360 minutes applies. A job that hangs keeps a runner for that time, and that time can be billed.
+- `concurrency-limits` is Warning, and opt-in. Whether a run can be cancelled or must wait depends on what the workflow does. Seiton cannot decide this from the document, so it cannot state that a missing `concurrency` is a problem.
+- `insecure-commands` and `overprovisioned-secrets` are Warning. A user can write these constructs on purpose, and the construct alone does not weaken security.
 
 **Mixed-severity rules**: Some rules emit diagnostics at different severities depending on the specific condition detected within a single rule. For example, `permissions` emits Error for invalid values but Warning for overly-broad valid scalars. When a user overrides severity via config, the override applies uniformly to all diagnostics from that rule.
 

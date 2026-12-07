@@ -3,8 +3,7 @@
 > This is the permanent design document for the AST: concepts, conventions, and invariants.
 > For the C# type-signature-level contract see `.github/docs/Seiton_Parser_csharp_spec.md` §2,
 > for the rule-author read API see `src/Seiton.Core/Linting/Rules/AGENTS.md`,
-> and for performance requirements see `.github/docs/architecture_spec_performance.md` and
-> `.claude/skills/performance-requirements/SKILL.md`.
+> and for performance requirements see `.github/docs/architecture_spec_performance.md`.
 
 ## 1. Concept (WHAT)
 
@@ -141,5 +140,4 @@ Discoveries made only by building it, kept here because they permanently shape d
 - `.github/docs/Seiton_Linter_csharp_spec.md` — IPass/IRule/visitor Ref signatures
 - `.github/docs/Seiton_Playground_csharp_spec.md` — playground lint runner contract (incremental parse removal record in §6.5)
 - `.github/docs/architecture_spec_performance.md` — overall performance architecture and the language-selection record
-- `.claude/skills/architecture/SKILL.md` / `.claude/skills/performance-requirements/SKILL.md` — implementation-time guides
 - `src/Seiton.Core/Linting/Rules/AGENTS.md` — rule-author Ref API conventions and typical patterns
