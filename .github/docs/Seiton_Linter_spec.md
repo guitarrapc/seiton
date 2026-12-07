@@ -201,10 +201,10 @@ Column definitions:
 | `checkout-unsafe-pr` | ✓ | — | Warn when `actions/checkout` sets `allow-unsafe-pr-checkout` to `true` or to an expression in workflow steps or action-metadata composite steps. Missing, literal `false`, and other static non-`true` values are not reported. Literal `true` values are auto-fixable to `false`. |
 | `artipacked` | ✓ | — | Detect credential leakage when checkout (without `persist-credentials: false`) is followed by upload-artifact with a dangerous path that can expose credentials. Covers root-like, parent-directory, workspace-expression, and `_temp` glob paths. Error for non-v6+ checkout; warning for v6+ parent-directory uploads reaching `$RUNNER_TEMP`. Legacy `.git` exclusions must exclude every reachable `.git/config`; v6+ suppression requires a recursive runner-temp subtree exclusion rather than a bare or shallow `_temp` exclusion. Independent of `checkout-persist-credentials`. |
 | `background-steps` | ✓ | — | Validate `wait` / `cancel` references to background step ids (existence, forward-reference order, and background eligibility). Warn when more than 10 background steps may run concurrently in a job. Workflow jobs only. Case-insensitive id matching. Peak counting uses constant `if:` folding; non-constant conditions are excluded from the concurrent count. |
-| `known-vulnerable-actions` | ✗ | `online` | Error when `uses:` resolves to known vulnerable action versions. |
-| `impostor-commit` | ✗ | `online` | Error when a SHA-pinned `uses:` points to a commit not directly targeted by any branch HEAD or tag (fork-origin impostor detection). |
-| `ref-confusion` | ✗ | `online` | Error when a symbolic ref in `uses:` is ambiguous (same name in tag and branch namespaces). |
-| `stale-action-refs` | ✗ | `online` | Warn when SHA-pinned `uses:` are stale relative to release/tag mapping policy. |
+| `known-vulnerable-actions` | ✗ | `online` | Error when `uses:` resolves to known vulnerable action versions. Not active yet: Seiton has no advisory source, so the rule reports nothing (§4.5.7). |
+| `impostor-commit` | ✗ | `online` | Error when the commit that a `uses:` runs (a SHA as written, or the locked commit of a step that `actions.lock` covers) is missing from the repository, or is in the history of no branch or tag (fork-origin impostor detection). A lookup that cannot decide reports nothing (§4.5.7). |
+| `ref-confusion` | ✗ | `online` | Error when a symbolic ref in `uses:` is ambiguous (same name in tag and branch namespaces). Checks the ref as written, also for a locked step. |
+| `stale-action-refs` | ✗ | `online` | Warn when the commit that a `uses:` runs (a SHA as written, or the locked commit) is not the commit of any current tag. Not reported when the tag list is incomplete or when `impostor-commit` reports the commit. |
 | `deny-read-all` | ✓ | — | Error when workflow/job permissions use `read-all`. |
 | `deny-inherit-secrets` | ✓ | — | Error when reusable-workflow call jobs use `secrets: inherit`. |
 | `job-timeout-minutes-required` | ✓ | — | Error when executable jobs omit `timeout-minutes`. |
@@ -337,7 +337,9 @@ Not verified: that the commit exists, that it is reachable from its ref, the rec
 
 A workflow path with a character outside ASCII letters, digits, `.`, `_`, `-`, and `/` is also replaced by `WORKFLOW_PATH` in the command, because the command is meant to be copied into a shell.
 
-**Known limits.** Any configured `network.github.ghes-api-url` is treated as GitHub Enterprise Server, so GitHub Enterprise Cloud with data residency gets no relaxation. The online rules (`online` in §4.4) still evaluate the ref as written, not the locked commit.
+**Online rules.** For a step that the lockfile covers in an onboarded workflow, `impostor-commit` and `stale-action-refs` check the locked commit, because GitHub runs it. `ref-confusion` checks the ref as written (§4.5.7).
+
+**Known limits.** Any configured `network.github.ghes-api-url` is treated as GitHub Enterprise Server, so GitHub Enterprise Cloud with data residency gets no relaxation. The online rules do not check a SHA-256 locked commit.
 
 #### 4.5.5 Escapes in `uses:`
 
@@ -370,6 +372,35 @@ Consequences:
 - This is an intentional divergence from actionlint, which reports a workflow `if: |` with a fenced expression as always true.
 
 **Still open**: in a workflow file, a trailing line that holds only spaces is removed with the line breaks, even when it is indented deeper than the block scalar. YAML keeps such a line as text, so GitHub reads `${{ x }}\n   ` or the label `ubuntu-24.04\n   `. `if-cond` and the label rules report nothing for it. `unsound-condition` in action metadata already treats such a line as text and offers no fix. The input is rare, so it is not fixed. Nothing was run on GitHub for this case.
+
+#### 4.5.7 Online Rules
+
+**Design decision**: when the config enables an online rule, `check` and `fix` read every remote `uses:` reference through the GitHub API before the lint that reports on them. The rules then report during the lint, so their diagnostics take severity overrides, inline suppression, exclusions, and sorting like any other rule. Without the resolved data, an online rule reports nothing.
+
+- One lookup per `owner/repo@ref`, shared by all files of the run. A fix can write a new ref, such as a pinned SHA. Its lookup runs before the final lint of that file.
+- `fix.pinning.ignore-actions` also excludes references from the lookup.
+- `network.on-error: skip` leaves a reference that failed unchecked and prints a warning with the count. A missing report must not look like a clean result. `fail` stops the run with a fatal error.
+
+**Which commit.** `impostor-commit` and `stale-action-refs` check the commit that GitHub runs:
+
+- A SHA as written.
+- For a step that the lockfile covers in an onboarded workflow (§4.5.4), the locked SHA-1 commit. The message names `.github/workflows/actions.lock`.
+
+`ref-confusion` checks the ref as written, also for a locked step, because the ref decides which commit the next lock records.
+
+This is an intentional divergence from zizmor 1.33, which skips `impostor-commit` and `ref-confusion` for a locked step. The lockfile is a file in the repository, and a change can lock any commit. A symbolic ref is not a commit, so a step that is not locked gets no commit check.
+
+**Reachability.** `impostor-commit` reports a commit that the repository's object storage has but that no branch or tag contains. GitHub serves such a commit when a fork pushed it. Seiton asks, cheapest first:
+
+1. Is the commit the commit of a tag, or the head of a branch?
+2. GitHub's web lookup of the branches and tags that contain the commit. This lookup is github.com only, sends no token, and is not part of the REST API.
+3. Does the default branch contain the commit? (compare API)
+
+Only step 2 can show that no branch or tag contains the commit. When no step decides, the rule does not report. A commit that is not the head of a branch, in a private or GitHub Enterprise Server repository, and not on its default branch, stays undecided.
+
+**Tags.** Seiton reads at most 1,000 tags of a repository. When the repository has more, `stale-action-refs` does not report a commit that it did not find among them.
+
+**Advisories.** `known-vulnerable-actions` has no advisory source yet. It is accepted in the config and reports nothing.
 
 ## 5. Lint Configuration Contract
 
@@ -1016,10 +1047,10 @@ Activates the four online rules that require network access:
 
 | Rule | Requires |
 |---|---|
-| `known-vulnerable-actions` | Advisory dataset lookup via GitHub API |
+| `known-vulnerable-actions` | Advisory source (none yet; the rule reports nothing) |
 | `impostor-commit` | Commit reachability check via GitHub API |
 | `ref-confusion` | Branch/tag namespace query via GitHub API |
-| `stale-action-refs` | Release/tag mapping check via GitHub API |
+| `stale-action-refs` | Tag list via GitHub API |
 
 **3a + 3b combined:** All §4.4 rules active; `unpinned-uses` and `unpinned-image` carry auto-fixes.
 
@@ -1110,7 +1141,7 @@ network:
 ```
 
 - `network.on-error`: controls behavior when network operations fail.
-  - `skip` (default): resolution failures leave the diagnostic without fix and continue processing.
+  - `skip` (default): resolution failures leave the diagnostic without fix and continue processing. Online rules do not check a reference whose lookup failed, and the run prints a warning with the count (§4.5.7).
   - `fail`: any resolution failure causes the operation to return an error immediately.
 - `network.timeout-seconds`: HTTP request timeout in seconds. Default: **`30`**. Accepted range after validation: **`0`–`300`**; larger values emit an error diagnostic and normalize to **`300`**.
 - `network.max-concurrency`: maximum concurrent network operations. When omitted, the effective default is **`min(4, logical processor count)`** (minimum **`1`**), so the implicit default never exceeds the cap. Accepted range after validation when set: **`1`**–**`logical processor count`**; larger values emit an error diagnostic and normalize to that cap.

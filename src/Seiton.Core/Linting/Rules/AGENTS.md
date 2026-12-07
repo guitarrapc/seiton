@@ -16,7 +16,8 @@ LintEngine.Check()
   → WorkflowVisitor traverses AST
   → each IRule receives Visit* callbacks
   → RuleBase collects Diagnostic instances
-  → (optional) OnlineAuditEngine resolves uses: refs and calls IOnlineRule.EvaluateTarget
+  → online rules collect uses: targets; with LintConfig.OnlineAudit set (filled by
+    OnlineAuditEngine.ResolveAsync after a first lint), they call EvaluateTarget during traversal
 ```
 
 Rules are **visitor passes** (`IPass` / `IRule`). They read the parsed AST through readonly-struct Ref facades (`WorkflowRef` / `JobRef` / `StepRef` / `EventRef` / `StringRef`, list/map refs) received in `Visit*` callbacks, emit diagnostics through `RuleBase` helpers, and must not re-parse YAML.
@@ -24,7 +25,7 @@ Rules are **visitor passes** (`IPass` / `IRule`). They read the parsed AST throu
 | Component | Role |
 |-----------|------|
 | `RuleBase` | Diagnostic helpers, `Config` access, location builders, default no-op visitor hooks |
-| `OnlineRuleBase` | Collects `uses:` targets during traversal; evaluation deferred to `OnlineAuditEngine` |
+| `OnlineRuleBase` | Collects `uses:` targets during traversal; evaluates each one when `LintConfig.OnlineAudit` holds resolved data |
 | `RuleCatalog` | Factory registration, priority, opt-in policy, default severity, auto-fix metadata, allowed config keys |
 | `RuleId` + `RuleIdExtensions` | Strongly typed ID and stable kebab-case string (`job-structure`, etc.) |
 | `WorkflowVisitor` | `VisitWorkflowPre/Post`, `VisitEvent`, `VisitJobPre/Post`, `VisitStep` |
@@ -48,7 +49,7 @@ Pick the closest existing rule and follow its shape.
 ### Local vs Online
 
 - **Local rule** (`RuleBase`): synchronous AST pass. Register in `RuleCatalog.DefaultRuleFactories`.
-- **Online rule** (`OnlineRuleBase` / `IOnlineRule`): collects `ActionAuditTarget` during traversal; `OnlineAuditEngine.AuditAsync` resolves refs and calls `EvaluateTarget`. Register in `RuleCatalog.OnlineRuleFactories`. **Always opt-in** (disabled by default).
+- **Online rule** (`OnlineRuleBase` / `IOnlineRule`): collects `ActionAuditTarget` during traversal; `OnlineAuditEngine.ResolveAsync` resolves them, and the next lint with `LintConfig.OnlineAudit` set calls `EvaluateTarget`. Register in `RuleCatalog.OnlineRuleFactories`. **Always opt-in** (disabled by default).
 
 ### Default-on vs Opt-in
 

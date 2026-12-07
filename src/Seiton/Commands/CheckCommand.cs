@@ -4,6 +4,7 @@ using Seiton.Cli;
 using Seiton.Config;
 using Seiton.Core.Linting;
 using Seiton.Core.Linting.Lockfile;
+using Seiton.Core.Linting.OnlineAudit;
 using Seiton.Core.Linting.PinRemediation;
 using Seiton.Core.Parsing;
 using Seiton.Output;
@@ -32,7 +33,8 @@ internal static class CheckCommand
         VerboseLevel verboseLevel,
         bool includeActions,
         bool skipAgenticWorkflows = false,
-        bool formatExplicitlySet = false)
+        bool formatExplicitlySet = false,
+        IActionRefResolver? onlineRefResolver = null)
     {
         var resolvedFormat = CliConfigBridge.ResolveOutputFormat(format, formatExplicitlySet);
         GitHubStepSummaryWriter.Reset();
@@ -117,6 +119,28 @@ internal static class CheckCommand
 
         var hasStdin = files.Contains("-");
         var stdinLintConfig = hasStdin ? CreateCheckLintConfig(lintConfig, resolvedFormat, readWorkflowLockfile: false) : null;
+
+        // Online rules need their targets resolved before the lint that reports on them.
+        using var onlineAudit = OnlineAuditSession.Create(lintRunConfig, onlineRefResolver);
+        if (onlineAudit is not null)
+        {
+            try
+            {
+                onlineAudit.PrepareAsync(resolvedFiles, lintRunConfig!, verboseLogger).GetAwaiter().GetResult();
+            }
+            catch (OnlineAuditFailedException ex)
+            {
+                Console.Error.WriteLine($"error: online audit failed: {ex.Message}");
+                return ExitCode.FatalError;
+            }
+
+            lintRunConfig!.OnlineAudit = onlineAudit.Results;
+            if (stdinLintConfig is not null)
+            {
+                stdinLintConfig.OnlineAudit = onlineAudit.Results;
+            }
+        }
+
         var workflowRuleSummaryLogged = false;
         var actionRuleSummaryLogged = false;
         var totalStart = verboseLogger.GetTimestamp();
@@ -156,7 +180,29 @@ internal static class CheckCommand
                 }
 
                 var fileStart = verboseLogger.GetTimestamp();
-                using var result = engine.Check(utf8Yaml, filePath, isStdin ? stdinLintConfig : lintRunConfig);
+                var fileConfig = isStdin ? stdinLintConfig : lintRunConfig;
+                var checkResult = engine.Check(utf8Yaml, filePath, fileConfig);
+
+                // The preparation does not read stdin, so its targets are resolved here.
+                if (isStdin && onlineAudit is not null)
+                {
+                    try
+                    {
+                        if (onlineAudit.ResolvePendingAsync(engine.ActiveOnlineRules).GetAwaiter().GetResult())
+                        {
+                            checkResult.Dispose();
+                            checkResult = engine.Check(utf8Yaml, filePath, fileConfig);
+                        }
+                    }
+                    catch (OnlineAuditFailedException ex)
+                    {
+                        checkResult.Dispose();
+                        Console.Error.WriteLine($"error: online audit failed: {ex.Message}");
+                        return ExitCode.FatalError;
+                    }
+                }
+
+                using var result = checkResult;
                 AddDiagnosticsWithStaticPinSkipHelp(allDiagnostics, result.Diagnostics.AsSpan(), pinningConfig, imagesConfig);
                 sourceMap?.TryAdd(filePath, utf8Yaml);
                 if (verboseLogger.IsEnabled)
@@ -288,6 +334,8 @@ internal static class CheckCommand
                 }
             }
         }
+
+        onlineAudit?.WriteWarnings(Console.Error, verboseLogger);
 
         // Apply ignore patterns
         if (ignore.Length > 0)

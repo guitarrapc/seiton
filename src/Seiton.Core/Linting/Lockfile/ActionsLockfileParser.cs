@@ -56,7 +56,7 @@ internal static class ActionsLockfileParser
         var source = new LineSource(utf8Yaml);
         var parser = OpenRootMapping(utf8Yaml);
         var workflows = new Dictionary<string, List<Pin>>(StringComparer.Ordinal);
-        var dependencies = new Dictionary<Pin, bool>(); // the value tells whether the entry can lock a step
+        var dependencies = new Dictionary<Pin, Dependency>();
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         while (parser.CurrentEventType != ParseEventType.MappingEnd)
@@ -185,7 +185,7 @@ internal static class ActionsLockfileParser
         return parser;
     }
 
-    private static ActionsLockfile Build(Dictionary<string, List<Pin>> workflows, Dictionary<Pin, bool> dependencies)
+    private static ActionsLockfile Build(Dictionary<string, List<Pin>> workflows, Dictionary<Pin, Dependency> dependencies)
     {
         var result = new Dictionary<string, ActionsLockfilePin[]>(workflows.Count, StringComparer.Ordinal);
         var all = new Dictionary<Pin, ActionsLockfilePin>();
@@ -195,7 +195,7 @@ internal static class ActionsLockfileParser
             locked.Clear();
             foreach (var pin in pins)
             {
-                if (!dependencies.TryGetValue(pin, out var canLock) || !canLock)
+                if (!dependencies.TryGetValue(pin, out var dependency) || !dependency.CanLock)
                 {
                     continue;
                 }
@@ -205,7 +205,8 @@ internal static class ActionsLockfileParser
                     lockedPin = new ActionsLockfilePin(
                         Encoding.UTF8.GetBytes(pin.Owner),
                         Encoding.UTF8.GetBytes(pin.Repo),
-                        Encoding.UTF8.GetBytes(pin.Reference));
+                        Encoding.UTF8.GetBytes(pin.Reference),
+                        dependency.Sha1Commit);
                     all.Add(pin, lockedPin);
                 }
 
@@ -242,7 +243,7 @@ internal static class ActionsLockfileParser
         Next(ref parser);
     }
 
-    private static void ReadDependencies(ref YamlParser parser, LineSource source, int line, string? version, Dictionary<Pin, bool> dependencies)
+    private static void ReadDependencies(ref YamlParser parser, LineSource source, int line, string? version, Dictionary<Pin, Dependency> dependencies)
     {
         if (!TryEnterMapping(ref parser, line, "dependencies"))
         {
@@ -255,7 +256,7 @@ internal static class ActionsLockfileParser
             var pin = ParsePin(key, keyLine);
 
             // Keys that differ only by owner or repository case name the same pin.
-            if (!dependencies.TryAdd(pin, false))
+            if (!dependencies.TryAdd(pin, default))
             {
                 throw Error(keyLine, $"duplicate key '{Display(key)}'");
             }
@@ -266,8 +267,8 @@ internal static class ActionsLockfileParser
         Next(ref parser);
     }
 
-    /// <summary>Reads and validates one entry. Returns <c>true</c> when it can lock a step.</summary>
-    private static bool ReadDependency(ref YamlParser parser, LineSource source, int keyLine, string key, Pin pin, string? version)
+    /// <summary>Reads and validates one entry.</summary>
+    private static Dependency ReadDependency(ref YamlParser parser, LineSource source, int keyLine, string key, Pin pin, string? version)
     {
         if (parser.CurrentEventType != ParseEventType.MappingStart)
         {
@@ -353,7 +354,7 @@ internal static class ActionsLockfileParser
             }
 
             // GitHub rejects this entry, but not the lockfile.
-            return isHomeHost && !IsOwnSha(pin, reference);
+            return new Dependency(isHomeHost && !IsOwnSha(pin, reference), GetSha1Digest(commit));
         }
 
         if (reference != pin.Reference)
@@ -361,8 +362,12 @@ internal static class ActionsLockfileParser
             throw Error(keyLine, $"ref '{Display(reference)}' does not match the key of dependency '{Display(key)}'");
         }
 
-        return isHomeHost;
+        return new Dependency(isHomeHost, GetSha1Digest(commit));
     }
+
+    /// <summary>The digest of a valid <c>sha1-</c> commit, or null for another algorithm.</summary>
+    private static string? GetSha1Digest(string commit)
+        => commit.StartsWith("sha1-", StringComparison.OrdinalIgnoreCase) ? commit[5..] : null;
 
     private static void ReadPins(ref YamlParser parser, int line, string owner, List<Pin>? pins)
     {
@@ -686,6 +691,10 @@ internal static class ActionsLockfileParser
         => new(line > 0 ? $"line {line}: {message}" : message);
 
     private readonly record struct Pin(string Owner, string Repo, string Reference);
+
+    /// <param name="CanLock">Whether the entry can lock a step.</param>
+    /// <param name="Sha1Commit">The locked commit when the entry records a SHA-1 commit.</param>
+    private readonly record struct Dependency(bool CanLock, string? Sha1Commit);
 
     private sealed class LockfileFormatException(string message, ActionsLockfileVersionError versionError = ActionsLockfileVersionError.None)
         : Exception(message)

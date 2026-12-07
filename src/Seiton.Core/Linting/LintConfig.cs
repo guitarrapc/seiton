@@ -28,6 +28,12 @@ public sealed class LintConfig
     /// <summary>Whether to read the repository's workflow lockfile. Disable for in-memory input with a diagnostic path.</summary>
     public bool ReadWorkflowLockfile { get; set; } = true;
 
+    /// <summary>
+    /// Data that online rules read during the lint. Without it, online rules only collect their targets.
+    /// Fill it with <see cref="OnlineAudit.OnlineAuditEngine.ResolveAsync"/> before the lint.
+    /// </summary>
+    public OnlineAudit.OnlineAuditResults? OnlineAudit { get; set; }
+
     /// <summary>Gets the path to the seiton configuration file when loaded from disk.</summary>
     public string? ConfigFilePath { get; init; }
 

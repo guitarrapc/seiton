@@ -239,8 +239,8 @@ online audit rules（4）:
 
 | 区分 | 件数 | Seiton 状況 |
 |---|---:|---|
-| 直接対応済み | 22 | `artipacked`, `bot-conditions`, `cache-poisoning-trigger`, `concurrency-limits`, `dangerous-triggers`, `github-app`, `hardcoded-container-credentials`, `impostor-commit`, `insecure-commands`, `known-vulnerable-actions`, `ref-confusion`, `secrets-inherit`, `secrets-outside-env`, `self-hosted-runner-trigger`, `stale-action-refs`, `template-injection`, `unpinned-images`, `unpinned-tools`, `unpinned-uses`, `unredacted-secrets`, `unsound-condition`, `unsound-contains` |
-| 部分対応 | 8 | `archived-uses`, `excessive-permissions`, `forbidden-uses`, `overprovisioned-secrets`, `ref-version-mismatch`, `undocumented-permissions`, `unsound-ternary`, `use-trusted-publishing` |
+| 直接対応済み | 21 | `artipacked`, `bot-conditions`, `cache-poisoning-trigger`, `concurrency-limits`, `dangerous-triggers`, `github-app`, `hardcoded-container-credentials`, `impostor-commit`, `insecure-commands`, `ref-confusion`, `secrets-inherit`, `secrets-outside-env`, `self-hosted-runner-trigger`, `stale-action-refs`, `template-injection`, `unpinned-images`, `unpinned-tools`, `unpinned-uses`, `unredacted-secrets`, `unsound-condition`, `unsound-contains` |
+| 部分対応 | 9 | `archived-uses`, `excessive-permissions`, `forbidden-uses`, `known-vulnerable-actions`, `overprovisioned-secrets`, `ref-version-mismatch`, `undocumented-permissions`, `unsound-ternary`, `use-trusted-publishing` |
 | 未対応 | 4 | `adhoc-packages`, `github-env`, `obfuscation`, `typosquat-uses` |
 | 非採用 | 3 | `anonymous-definition`, `misfeature`, `superfluous-actions` |
 | スコープ外 | 2 | `dependabot-execution`, `dependabot-cooldown` |
@@ -265,7 +265,7 @@ zizmor 監査ID別対応表（実装確認ベース）:
 | `hardcoded-container-credentials` | ✅ | `credentials`（`credentials.password` のハードコード検出） |
 | `impostor-commit` | ✅ | online 監査（`rules.impostor-commit.enabled: true` で有効化） |
 | `insecure-commands` | ✅ | `insecure-commands` |
-| `known-vulnerable-actions` | ✅ | online 監査（`rules.known-vulnerable-actions.enabled: true` で有効化） |
+| `known-vulnerable-actions` | 🟡 | ルールはあるが advisory の取得元が未実装で、有効化しても報告しない（`plan_follow_github_actions_spec_2026_12.md` F16） |
 | `misfeature` | ❌ | 一度 opt-in info rule として実装したが、現在は rule inclusion policy に基づき削除 |
 | `obfuscation` | ❌ | 専用監査なし |
 | `overprovisioned-secrets` | 🟡 | `overprovisioned-secrets`（step/reusable-call 中心の初期実装） |
