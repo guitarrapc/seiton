@@ -12,6 +12,9 @@ internal sealed class OnlineAuditSession : IDisposable
 {
     private static readonly string[] TokenEnvVars = ["SEITON_GITHUB_TOKEN", "GITHUB_TOKEN"];
 
+    // known-vulnerable-actions has no advisory source yet, so only these rules have data to read.
+    private static readonly RuleId[] RefResolutionRules = [RuleId.ImpostorCommit, RuleId.RefConfusion, RuleId.StaleActionRefs];
+
     private readonly OnlineAuditEngine _engine;
     private readonly HttpClient? _httpClient;
 
@@ -23,11 +26,11 @@ internal sealed class OnlineAuditSession : IDisposable
 
     internal OnlineAuditResults Results => _engine.Results;
 
-    /// <summary>Creates a session when <paramref name="config"/> enables an online rule; otherwise returns null.</summary>
+    /// <summary>Creates a session when <paramref name="config"/> enables an online rule that has data to read; otherwise returns null.</summary>
     /// <param name="refResolver">A resolver to use instead of the GitHub API, for tests.</param>
     internal static OnlineAuditSession? Create(LintConfig? config, IActionRefResolver? refResolver = null)
     {
-        if (config is null || !LintEngine.HasEnabledOnlineRule(config))
+        if (config is null || !Array.Exists(RefResolutionRules, id => LintEngine.IsRuleEnabled(id, config)))
         {
             return null;
         }
@@ -36,28 +39,36 @@ internal sealed class OnlineAuditSession : IDisposable
         if (refResolver is null)
         {
             httpClient = GitHubApiHttpClientFactory.CreateForGitHubApi();
-            refResolver = new ActionRefResolver(httpClient, config.Network.GitHub);
+            var requestTimeout = config.Network.TimeoutSeconds > 0 ? TimeSpan.FromSeconds(config.Network.TimeoutSeconds) : (TimeSpan?)null;
+            refResolver = new ActionRefResolver(httpClient, config.Network.GitHub, requestTimeout);
         }
 
-        // known-vulnerable-actions has no advisory source yet.
         var engine = new OnlineAuditEngine(null, refResolver, config.Network, config.Fix.Pinning.IgnoreActions);
         return new OnlineAuditSession(engine, httpClient);
     }
 
-    /// <summary>Lints each file once to collect the targets of the online rules, then resolves them together.</summary>
+    /// <summary>
+    /// Lints each file once to collect the targets of the online rules, then resolves them together. Returns the
+    /// content of each file as it was read (null for stdin): a lint of that content reports on every target, while
+    /// a later read of the file can hold a ref that no lookup resolved.
+    /// </summary>
     /// <exception cref="OnlineAuditFailedException">A lookup failed with <c>network.on-error: fail</c>.</exception>
-    internal async Task PrepareAsync(IReadOnlyList<string> files, LintConfig config, VerboseLogger verboseLogger)
+    internal async Task<byte[]?[]> PrepareAsync(IReadOnlyList<string> files, LintConfig config, VerboseLogger verboseLogger)
     {
         var engine = new LintEngine();
         var targets = new List<ActionAuditTarget>();
-        foreach (var file in files)
+        var sources = new byte[]?[files.Count];
+        for (var fileIndex = 0; fileIndex < files.Count; fileIndex++)
         {
+            var file = files[fileIndex];
             if (file == "-")
             {
                 continue;
             }
 
-            using (engine.Check(File.ReadAllBytes(file), file, config))
+            var source = File.ReadAllBytes(file);
+            sources[fileIndex] = source;
+            using (engine.Check(source, file, config))
             {
                 var rules = engine.ActiveOnlineRules;
                 for (var i = 0; i < rules.Count; i++)
@@ -73,6 +84,8 @@ internal sealed class OnlineAuditSession : IDisposable
         {
             verboseLogger.Log("online", $"resolved {lookups} action reference(s) in {verboseLogger.GetElapsedTime(start).TotalMilliseconds:F0}ms");
         }
+
+        return sources;
     }
 
     /// <summary>

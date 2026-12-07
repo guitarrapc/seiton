@@ -63,30 +63,61 @@ public sealed class ActionRefResolverTests
         await Assert.That(result.IsTaggedCommit).IsTrue();
     }
 
+    private const string GhesApiUrl = "https://ghes.example.com/api/v3";
+    private static readonly GitHubNetworkConfig GhesWithFallback = new() { GhesApiUrl = GhesApiUrl, GhesFallback = true };
+
     [Test]
-    public async Task ResolveAsync_FallsBackToGitHubCom_WhenGhesReturns404_AndFallbackEnabled()
+    public async Task ResolveAsync_GhesFallback_RepositoryNotOnGhes_ReadsGitHubCom()
     {
         var handler = new StubHttpMessageHandler();
-        handler.AddStatus("https://ghes.example.com/api/v3/repos/actions/setup-go/git/ref/heads/release", HttpStatusCode.NotFound);
+        handler.AddStatus($"{GhesApiUrl}/repos/actions/setup-go", HttpStatusCode.NotFound);
         handler.AddJson(
             "https://api.github.com/repos/actions/setup-go/git/ref/heads/release",
             """
             { "ref": "refs/heads/release" }
             """);
-        handler.AddStatus("https://ghes.example.com/api/v3/repos/actions/setup-go/git/ref/tags/release", HttpStatusCode.NotFound);
         handler.AddStatus("https://api.github.com/repos/actions/setup-go/git/ref/tags/release", HttpStatusCode.NotFound);
 
-        var resolver = CreateResolver(handler, new GitHubNetworkConfig
-        {
-            GhesApiUrl = "https://ghes.example.com/api/v3",
-            GhesFallback = true,
-        });
-
-        var result = await resolver.ResolveAsync("actions", "setup-go", "release");
+        var result = await CreateResolver(handler, GhesWithFallback).ResolveAsync("actions", "setup-go", "release");
 
         await Assert.That(result.HasBranchReference).IsTrue();
-        await Assert.That(handler.RequestedUris).Contains("https://ghes.example.com/api/v3/repos/actions/setup-go/git/ref/heads/release");
+        await Assert.That(result.HasTagReference).IsFalse();
         await Assert.That(handler.RequestedUris).Contains("https://api.github.com/repos/actions/setup-go/git/ref/heads/release");
+        await Assert.That(handler.RequestedUris.Any(static uri => uri.Contains("/git/ref/", StringComparison.Ordinal) && uri.StartsWith(GhesApiUrl, StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
+    public async Task ResolveAsync_GhesFallback_RepositoryOnGhes_ReadsNothingFromGitHubCom()
+    {
+        // The tag is on github.com only. A result that mixed the hosts would read the ref as ambiguous.
+        var handler = new StubHttpMessageHandler();
+        handler.AddJson($"{GhesApiUrl}/repos/actions/setup-go", """{ "default_branch": "main" }""");
+        handler.AddJson($"{GhesApiUrl}/repos/actions/setup-go/git/ref/heads/release", """{ "ref": "refs/heads/release" }""");
+        handler.AddStatus($"{GhesApiUrl}/repos/actions/setup-go/git/ref/tags/release", HttpStatusCode.NotFound);
+        handler.AddJson("https://api.github.com/repos/actions/setup-go/git/ref/tags/release", """{ "ref": "refs/tags/release" }""");
+        var resolver = CreateResolver(handler, GhesWithFallback);
+
+        var result = await resolver.ResolveAsync("actions", "setup-go", "release");
+        _ = await resolver.ResolveAsync("actions", "setup-go", "v1");
+
+        await Assert.That(result.HasBranchReference).IsTrue();
+        await Assert.That(result.HasTagReference).IsFalse();
+        await Assert.That(handler.RequestedUris.Any(static uri => uri.StartsWith("https://api.github.com/", StringComparison.Ordinal))).IsFalse();
+        // The host is decided once per repository.
+        await Assert.That(handler.RequestedUris.Count(static uri => uri == $"{GhesApiUrl}/repos/actions/setup-go")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ResolveAsync_GhesFallback_RepositoryOnGitHubCom_UsesWebLookup()
+    {
+        var handler = CommitHandler();
+        handler.AddStatus($"{GhesApiUrl}/repos/actions/checkout", HttpStatusCode.NotFound);
+        handler.AddJson($"{Api}/tags?per_page=100", TagsJson("ffffffffffffffffffffffffffffffffffffffff"));
+        handler.AddJson($"https://github.com/actions/checkout/branch_commits/{Commit}", """{ "branches": [], "tags": [] }""");
+
+        var result = await CreateResolver(handler, GhesWithFallback).ResolveAsync("actions", "checkout", Commit);
+
+        await Assert.That(result.Reachability).IsEqualTo(CommitReachability.Unreachable);
     }
 
     private const string Api = "https://api.github.com/repos/actions/checkout";
@@ -232,6 +263,58 @@ public sealed class ActionRefResolverTests
         await Assert.That(handler.RequestedUris.Any(static uri => uri.Contains("branch_commits", StringComparison.Ordinal))).IsFalse();
     }
 
+    [Test]
+    public async Task ResolveAsync_RequestTimeout_LimitsEachRequest()
+    {
+        var cases = new (string Name, string Reference, Action<StubHttpMessageHandler> Arrange)[]
+        {
+            ("ref request", "main", static h => h.AddDelay("https://api.github.com/repos/actions/checkout/git/ref/heads/main", Timeout.InfiniteTimeSpan)),
+            // Lookups share the tag read, and no lookup can cancel it. The timeout still ends it.
+            ("shared tag read", Commit, static h =>
+            {
+                h.AddJson($"{Api}/commits/{Commit}", $$"""{ "sha": "{{Commit}}" }""");
+                h.AddDelay($"{Api}/tags?per_page=100", Timeout.InfiniteTimeSpan);
+            }),
+        };
+
+        foreach (var (name, reference, arrange) in cases)
+        {
+            var handler = new StubHttpMessageHandler();
+            arrange(handler);
+            var resolver = CreateResolver(handler, requestTimeout: TimeSpan.FromMilliseconds(200));
+
+            await Assert.That(async () => await resolver.ResolveAsync("actions", "checkout", reference)).Throws<TimeoutException>().Because(name);
+        }
+    }
+
+    [Test]
+    public async Task ResolveAsync_RequestTimeout_DoesNotLimitTheLookup()
+    {
+        // Two requests of 600 ms each take longer than the timeout in all.
+        var handler = new StubHttpMessageHandler();
+        handler.AddJson("https://api.github.com/repos/actions/checkout/git/ref/heads/main", """{ "ref": "refs/heads/main" }""");
+        handler.AddDelay("https://api.github.com/repos/actions/checkout/git/ref/heads/main", TimeSpan.FromMilliseconds(600));
+        handler.AddDelay("https://api.github.com/repos/actions/checkout/git/ref/tags/main", TimeSpan.FromMilliseconds(600));
+
+        var result = await CreateResolver(handler, requestTimeout: TimeSpan.FromSeconds(1)).ResolveAsync("actions", "checkout", "main");
+
+        await Assert.That(result.HasBranchReference).IsTrue();
+    }
+
+    [Test]
+    public async Task ResolveAsync_WebLookupTimeout_LeavesReachabilityUnknown()
+    {
+        // The web lookup is not part of the REST API, so any failure, a timeout included, leaves the answer unknown.
+        var handler = CommitHandler();
+        handler.AddJson($"{Api}/tags?per_page=100", TagsJson("ffffffffffffffffffffffffffffffffffffffff"));
+        handler.AddDelay($"https://github.com/actions/checkout/branch_commits/{Commit}", Timeout.InfiniteTimeSpan);
+
+        var result = await CreateResolver(handler, requestTimeout: TimeSpan.FromMilliseconds(200)).ResolveAsync("actions", "checkout", Commit);
+
+        await Assert.That(result.CommitExists).IsTrue();
+        await Assert.That(result.Reachability).IsEqualTo(CommitReachability.Unknown);
+    }
+
     private static StubHttpMessageHandler CommitHandler()
     {
         var handler = new StubHttpMessageHandler();
@@ -263,14 +346,16 @@ public sealed class ActionRefResolverTests
 
     private static ActionRefResolver CreateResolver(
         StubHttpMessageHandler handler,
-        GitHubNetworkConfig? config = null)
+        GitHubNetworkConfig? config = null,
+        TimeSpan? requestTimeout = null)
     {
-        return new ActionRefResolver(new HttpClient(handler), config ?? new GitHubNetworkConfig());
+        return new ActionRefResolver(new HttpClient(handler), config ?? new GitHubNetworkConfig(), requestTimeout);
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler
     {
         private readonly Dictionary<string, HttpResponseMessage> responses = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, TimeSpan> delays = new(StringComparer.Ordinal);
 
         public List<string> RequestedUris { get; } = [];
 
@@ -295,7 +380,13 @@ public sealed class ActionRefResolverTests
             responses[uri] = new HttpResponseMessage(statusCode);
         }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        /// <summary>Delays the response of <paramref name="uri"/> until <paramref name="delay"/> passes or the request is canceled.</summary>
+        public void AddDelay(string uri, TimeSpan delay)
+        {
+            delays[uri] = delay;
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!.ToString();
             RequestedUris.Add(uri);
@@ -304,12 +395,17 @@ public sealed class ActionRefResolverTests
                 AuthorizedUris.Add(uri);
             }
 
-            if (responses.TryGetValue(uri, out var response))
+            if (delays.TryGetValue(uri, out var delay))
             {
-                return Task.FromResult(CloneResponse(response));
+                await Task.Delay(delay, cancellationToken);
             }
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            if (responses.TryGetValue(uri, out var response))
+            {
+                return CloneResponse(response);
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
 
         private static HttpResponseMessage CloneResponse(HttpResponseMessage response)

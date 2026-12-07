@@ -127,20 +127,6 @@ internal static class RuleCatalog
         return rules;
     }
 
-    /// <summary>Whether <paramref name="rules"/> enables an online rule, so that a lint needs online data first.</summary>
-    internal static bool HasEnabledOnlineRule(IReadOnlyDictionary<string, RuleConfig>? rules)
-    {
-        for (var i = 0; i < OnlineRuleFactories.Length; i++)
-        {
-            if (LintEngine.IsRuleEnabled(OnlineRuleFactories[i].Id.ToId(), rules))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     private static readonly Lazy<RuleDescriptor[]> CachedDescriptors = new(BuildAllRuleDescriptors);
 
     /// <summary>Returns descriptors for all registered rules (default + online). Result is cached.</summary>

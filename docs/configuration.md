@@ -861,11 +861,11 @@ network:
 
 | Key | Default | Description |
 |---|---|---|
-| `on-error` | `skip` | `skip` continues after network failures. Online rules do not check a reference whose lookup failed, and Seiton prints a warning with the count. `fail` stops the run with a fatal error. |
+| `on-error` | `skip` | `skip` continues after network failures. Online rules do not check a reference whose lookup failed, and Seiton prints a warning with the count. `fail` stops the run with a fatal error; for online rules, at the first failure. |
 | `timeout-seconds` | `30` | Per-request GitHub REST timeout (**`0`**–**`300`** seconds; larger values emit an error diagnostic and clamp to **`300`**). |
 | `max-concurrency` | `min(4, ProcessorCount)` | Concurrent GitHub requests. When omitted, effective default is **`min(4, N)`**, where **N** = `Environment.ProcessorCount`, minimum **`1`** (never exceeds **N**). When set explicitly: **`1`**–**N**; larger values emit an error diagnostic and clamp to **N**. |
 | `github.ghes-api-url` | `""` | GitHub Enterprise Server API base URL. Empty = github.com only. Must be an absolute **`https`** URL (non-HTTPS schemes and embedded user credentials are rejected during config validation). When set, `unpinned-uses` ignores `.github/workflows/actions.lock`, because GitHub Enterprise Server does not support lockfiles. |
-| `github.ghes-fallback` | `false` | Fall back to github.com if GHES request fails. |
+| `github.ghes-fallback` | `false` | Fall back to github.com if GHES request fails. Online rules decide once per repository: a repository that GHES answers 404 for is read from github.com. |
 
 Outbound GitHub/GitHub Enterprise HTTP clients used by network-assisted pinning and GitHub-hosted online rules **`AllowAutoRedirect` is disabled** at the socket layer and follow **same-origin redirects only**. If the API returns `3xx` to a different scheme/host/port than the preceding request URL, Seiton surfaces the redirect response and does **not** issue a second request carrying the Bearer token — this limits token replay to other origins after hostile redirects.
 

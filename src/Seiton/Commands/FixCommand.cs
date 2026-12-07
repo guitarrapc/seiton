@@ -94,6 +94,13 @@ internal static class FixCommand
             return ExitCode.Success;
         }
 
+        // Before any lookup or edit, so that an input the command cannot take fails as such.
+        if (resolvedFiles.Contains("-"))
+        {
+            errorWriter.WriteLine("fix: stdin not supported for fix command");
+            return ExitCode.InvalidOptions;
+        }
+
         // Build pin remediation engine if network pin/image resolution is enabled.
         // CLI flags override config; config is used as fallback.
         // GitHub and OCI use separate HttpClients: GitHub bearer calls only follow same-origin redirects;
@@ -173,19 +180,14 @@ internal static class FixCommand
             using var onlineAudit = OnlineAuditSession.Create(fixEnabledLintConfig, onlineRefResolver);
             if (onlineAudit is not null)
             {
-                await onlineAudit.PrepareAsync(resolvedFiles, fixEnabledLintConfig, verboseLogger);
+                // The final lint of each file resolves the refs that this preparation did not see.
+                _ = await onlineAudit.PrepareAsync(resolvedFiles, fixEnabledLintConfig, verboseLogger);
                 fixEnabledLintConfig.OnlineAudit = onlineAudit.Results;
             }
 
             for (var i = 0; i < resolvedFiles.Length; i++)
             {
                 var filePath = resolvedFiles[i];
-                if (filePath == "-")
-                {
-                    errorWriter.WriteLine("fix: stdin not supported for fix command");
-                    return ExitCode.InvalidOptions;
-                }
-
                 var utf8Yaml = File.ReadAllBytes(filePath);
                 sourceMap?.TryAdd(filePath, utf8Yaml);
 

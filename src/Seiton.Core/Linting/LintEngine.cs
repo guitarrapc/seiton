@@ -57,8 +57,8 @@ public sealed class LintEngine
     /// </summary>
     public IReadOnlyList<IOnlineRule> ActiveOnlineRules => _activeOnlineRules;
 
-    /// <summary>Whether <paramref name="config"/> enables an online rule of the default rule set, so that a lint needs online data first.</summary>
-    public static bool HasEnabledOnlineRule(LintConfig? config) => RuleCatalog.HasEnabledOnlineRule(config?.Rules);
+    /// <summary>Whether <paramref name="config"/> enables <paramref name="ruleId"/>. Without a rule entry, opt-in and online rules are disabled.</summary>
+    public static bool IsRuleEnabled(RuleId ruleId, LintConfig? config) => IsRuleEnabled(ruleId.ToId(), config?.Rules);
 
     /// <summary>Creates a new <see cref="LintEngine"/> with the default rule set from <see cref="RuleCatalog"/>.</summary>
     public LintEngine()

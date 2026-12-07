@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Collections.Concurrent;
+using System.Text;
 using Seiton.Core.Linting;
 using Seiton.Core.Linting.OnlineAudit;
 using Seiton.Core.Linting.PinRemediation;
@@ -176,6 +177,76 @@ public sealed class OnlineAuditEngineTests
         await Assert.That(async () => await LintOnlineAsync(TagStep, audit)).Throws<InvalidOperationException>();
     }
 
+    private const string ThreeSteps = """
+        jobs:
+          build:
+            runs-on: ubuntu-latest
+            steps:
+              - uses: actions/checkout@v1
+              - uses: actions/checkout@v2
+              - uses: actions/checkout@v3
+        """;
+
+    [Test]
+    public async Task ResolveAsync_OnErrorFail_StartsNoLookupAfterFirstFailure()
+    {
+        var requested = new ConcurrentQueue<string>();
+        var audit = new OnlineAuditEngine(
+            null,
+            new DelegateActionRefResolver((_, _, reference, _) =>
+            {
+                requested.Enqueue(reference);
+                throw new InvalidOperationException("boom");
+            }),
+            new NetworkConfig { OnError = NetworkErrorMode.Fail, MaxConcurrency = 1 });
+
+        await Assert.That(async () => await LintOnlineAsync(ThreeSteps, audit)).Throws<InvalidOperationException>().WithMessage("boom");
+        await Assert.That(requested).IsEquivalentTo(new[] { "v1" });
+    }
+
+    [Test]
+    public async Task ResolveAsync_OnErrorFail_CancelsLookupInFlight_AndThrowsTheFailure()
+    {
+        var requested = new ConcurrentQueue<string>();
+        var audit = new OnlineAuditEngine(
+            null,
+            new DelegateActionRefResolver(async (_, _, reference, cancellationToken) =>
+            {
+                requested.Enqueue(reference);
+                if (reference == "v1")
+                {
+                    throw new InvalidOperationException("boom");
+                }
+
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+                return default;
+            }),
+            // The timeout ends the wait of a lookup that nothing cancels.
+            new NetworkConfig { OnError = NetworkErrorMode.Fail, MaxConcurrency = 2, TimeoutSeconds = 5 });
+
+        await Assert.That(async () => await LintOnlineAsync(ThreeSteps, audit)).Throws<InvalidOperationException>().WithMessage("boom");
+        await Assert.That(requested).DoesNotContain("v3");
+    }
+
+    [Test]
+    public async Task ResolveAsync_TimeoutIsPerRequest_NotPerLookup()
+    {
+        // network.timeout-seconds limits each request. A lookup of several requests may take longer in all.
+        var audit = new OnlineAuditEngine(
+            null,
+            new DelegateActionRefResolver(async (_, _, _, cancellationToken) =>
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(1500), cancellationToken);
+                return new ActionRefResolution(CommitExists: false, HasBranchReference: true, HasTagReference: true, IsTaggedCommit: false, Reachability: CommitReachability.Unknown);
+            }),
+            new NetworkConfig { TimeoutSeconds = 1 });
+
+        var diagnostics = await LintOnlineAsync(TagStep, audit);
+
+        await Assert.That(audit.Results.FailedCount).IsEqualTo(0);
+        await Assert.That(diagnostics.Count(static d => d.RuleId == "ref-confusion")).IsEqualTo(1);
+    }
+
     [Test]
     public async Task ResolveAsync_AskedAgain_DoesNotResolveKnownTargets()
     {
@@ -319,6 +390,35 @@ public sealed class OnlineAuditEngineTests
             var diagnostics = await LintOnlineAsync(ShaStep, CreateAudit((_, _, _) => resolution));
 
             await Assert.That(diagnostics.Count(static d => d.RuleId == "stale-action-refs")).IsEqualTo(expected ? 1 : 0).Because(name);
+        }
+    }
+
+    [Test]
+    public async Task ResolveAsync_StaleActionRefs_ReportsWhatImpostorCommitWouldReport_WhenItIsDisabled()
+    {
+        var staleOnly = new LintConfig
+        {
+            Rules = new Dictionary<string, RuleConfig>(StringComparer.Ordinal)
+            {
+                [RuleId.StaleActionRefs.ToId()] = new() { Enabled = true },
+            },
+        };
+        var cases = new (string Name, ActionRefResolution Resolution, bool Expected)[]
+        {
+            ("unreachable", new(CommitExists: true, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Unreachable), true),
+            ("missing", new(CommitExists: false, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Unknown), true),
+            // No branch or tag contains the commit, so it is no tag's commit, whatever tags the lookup read.
+            ("unreachable, tag list incomplete", new(CommitExists: true, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Unreachable, IsTagListComplete: false), true),
+            ("tagged", new(CommitExists: true, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: true, Reachability: CommitReachability.Reachable), false),
+            ("reachable, tag list incomplete", new(CommitExists: true, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Reachable, IsTagListComplete: false), false),
+        };
+
+        foreach (var (name, resolution, expected) in cases)
+        {
+            var diagnostics = await LintOnlineAsync(ShaStep, CreateAudit((_, _, _) => resolution), staleOnly);
+
+            await Assert.That(diagnostics.Count(static d => d.RuleId == "stale-action-refs")).IsEqualTo(expected ? 1 : 0).Because(name);
+            await Assert.That(diagnostics.Count(static d => d.RuleId == "impostor-commit")).IsEqualTo(0).Because(name);
         }
     }
 

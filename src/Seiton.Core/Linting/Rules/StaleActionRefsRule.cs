@@ -8,18 +8,36 @@ namespace Seiton.Core.Linting.Rules;
 /// </summary>
 public sealed class StaleActionRefsRule() : OnlineRuleBase(RuleId.StaleActionRefs)
 {
+    private bool _impostorCommitEnabled;
+
     public override string Name => "Stale Action Refs";
+
+    public override void SetConfig(LintConfig config)
+    {
+        base.SetConfig(config);
+        _impostorCommitEnabled = LintEngine.IsRuleEnabled(RuleId.ImpostorCommit, config);
+    }
 
     public override void EvaluateTarget(ActionAuditTarget target, OnlineAuditResults results)
     {
-        // impostor-commit reports a commit that is missing or in no history. An incomplete tag list proves nothing.
         if (target.Commit is not { } commit
             || !results.TryGetRefResolution(target.Owner, target.Repo, commit, out var resolution)
-            || !resolution.CommitExists
-            || resolution.IsTaggedCommit
-            || !resolution.IsTagListComplete
-            || resolution.Reachability == CommitReachability.Unreachable)
+            || resolution.IsTaggedCommit)
         {
+            return;
+        }
+
+        if (!resolution.CommitExists || resolution.Reachability == CommitReachability.Unreachable)
+        {
+            // No tag contains a missing commit or one in no history. impostor-commit reports both when it is enabled.
+            if (_impostorCommitEnabled)
+            {
+                return;
+            }
+        }
+        else if (!resolution.IsTagListComplete)
+        {
+            // The commit can be the commit of a tag that the lookup did not read.
             return;
         }
 
