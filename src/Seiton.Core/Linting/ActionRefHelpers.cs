@@ -545,6 +545,7 @@ internal static class ActionRefHelpers
         }
 
         // GitHub reads ./ from the repository root, also in a composite action.
+        // A composite action is taken to run in its own repository, because the workspace of another caller is not known.
         if (normalizedLocalPath.StartsWith("./", StringComparison.Ordinal))
         {
             var githubDirectoryRoot = TryGetGithubDirectoryRoot(workflowFilePath, out var markerRoot) ? markerRoot : null;
@@ -588,9 +589,10 @@ internal static class ActionRefHelpers
             return false;
         }
 
-        // The file path can keep a .. segment or a short name, which the repository root does not have.
-        var parent = Path.GetFullPath(NormalizeRootPrefix(repositoryRoot[..^githubDirectory.Length]));
-        return FileSystemPathComparer.Equals(NormalizePath(parent), NormalizePath(Path.GetFullPath(githubDirectoryRoot)));
+        // The file path can keep a .. segment, a short name or a repeated separator, which the repository root does not have.
+        var parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(NormalizeRootPrefix(repositoryRoot[..^githubDirectory.Length])));
+        var directoryAboveGithub = Path.TrimEndingDirectorySeparator(Path.GetFullPath(githubDirectoryRoot));
+        return FileSystemPathComparer.Equals(NormalizePath(parent), NormalizePath(directoryAboveGithub));
     }
 
     internal static bool TryGetRepositoryRoot(string filePath, out string repositoryRoot)

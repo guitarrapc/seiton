@@ -255,7 +255,7 @@ This policy applies only to cycle diagnostics. Other `needs-graph` diagnostics (
 
 #### 4.5.2 Local Reference Path Resolution
 
-**Design decision**: A local `uses:` reference that begins with `./` resolves from the repository root (DP-GITHUB-TRUTH). GitHub reads a step's `./` from the workspace, which is the checked-out repository, also in a composite action. It reads a reusable workflow's `./` from the caller's repository at the caller's commit. This applies wherever the analyzed file lives: `.github/workflows/`, `.github/actions/`, or an action directory outside `.github/`.
+**Design decision**: A local `uses:` reference that begins with `./` resolves from the repository root (DP-GITHUB-TRUTH). GitHub reads a step's `./` from the workspace, which is the checked-out repository, also in a composite action. It reads a reusable workflow's `./` from the caller's repository at the caller's commit. This applies wherever the analyzed file lives: `.github/workflows/`, `.github/actions/`, or an action directory outside `.github/`. When another repository uses a composite action, GitHub reads the action's `./` from what that caller checked out in its workspace. Seiton cannot see that workspace, so it assumes that a composite action runs in its own repository.
 
 The base directory is the directory immediately above the last `/.github/` in the analyzed file path. A nested copy of a repository, for example a test fixture, keeps its own root. A file whose path has no `/.github/` uses the repository root that `$/` uses (below). A standalone file with neither uses its own directory.
 

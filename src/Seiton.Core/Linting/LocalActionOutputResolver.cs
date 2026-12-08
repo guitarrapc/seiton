@@ -105,9 +105,8 @@ internal sealed class LocalActionOutputResolver
             return null;
         }
 
-        // Guard against path traversal: resolved path must remain under the root that ./ starts from
-        // (or the base directory when there is none).
-        // Uses ../relative are valid within the repo, so check against that root when available.
+        // The resolved path must stay under the root that ./ starts from, or under the base directory when there is none.
+        // A ../ path can leave the file's directory and still stay in the repository, so the base directory alone is too narrow.
         var traversalBase = ActionRefHelpers.SelectLocalReferenceRoot(_githubDirectoryRoot, _repositoryRoot) ?? baseDirectory;
         var relativeToBase = Path.GetRelativePath(traversalBase, resolvedPath);
         var isTraversal = string.Equals(relativeToBase, "..", StringComparison.Ordinal)
@@ -199,6 +198,7 @@ internal sealed class LocalActionOutputResolver
         }
 
         // GitHub reads ./ from the repository root, also in a composite action.
+        // A composite action is taken to run in its own repository, because the workspace of another caller is not known.
         if (localPath.StartsWith("./", StringComparison.Ordinal))
         {
             return ActionRefHelpers.SelectLocalReferenceRoot(_githubDirectoryRoot, _repositoryRoot) ?? _workflowDirectory;

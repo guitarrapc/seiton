@@ -48,7 +48,7 @@ public sealed class ActionRefHelpersTests
         await Assert.That(baseDirectory).DoesNotContain("\\");
     }
 
-    // GitHub resolves every ./ path from the repository root, also in a composite action.
+    // Every ./ path resolves from the repository root, also in a composite action.
     // No root is given, so the directory above .github/ alone must give it.
     [Test]
     [Arguments("./")]
@@ -125,8 +125,8 @@ public sealed class ActionRefHelpersTests
         await Assert.That(baseDirectory).IsEqualTo(ActionRefHelpers.NormalizePath(outerRoot));
     }
 
-    // The repository root is a full path, and the file path keeps a .. segment.
-    // The directory above the last .github/ is then longer than the repository root, so a comparison of lengths picks it.
+    // The file path keeps a .. segment, and the repository root does not.
+    // The checkout's parent and the directory above the last .github/ are equal only after the .. is removed.
     [Test]
     public async Task ResolveLocalReferenceBaseDirectory_CheckoutDirectoryNamedGithubWithDotDotSegment_UsesRepositoryRoot()
     {
@@ -137,6 +137,34 @@ public sealed class ActionRefHelpersTests
         var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(actionPath, "./sub", repositoryRoot);
 
         await Assert.That(baseDirectory).IsEqualTo(repositoryRoot);
+    }
+
+    // The file path repeats the separator before .github/, so the directory above it ends in a separator.
+    // The checkout's parent has no ending separator, and the two are equal only without it.
+    [Test]
+    public async Task ResolveLocalReferenceBaseDirectory_CheckoutDirectoryNamedGithubWithRepeatedSeparator_UsesRepositoryRoot()
+    {
+        var parent = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var repositoryRoot = ActionRefHelpers.NormalizePath(Path.GetFullPath(Path.Combine(parent, ".github")));
+        var actionPath = parent + "//.github/action.yml";
+
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(actionPath, "./sub", repositoryRoot);
+
+        await Assert.That(baseDirectory).IsEqualTo(repositoryRoot);
+    }
+
+    // The checkout is named .github, and a fixture inside it has its own .github/ folder.
+    // The repository root ends in .github, but its parent is not the directory above the fixture's .github/.
+    [Test]
+    public async Task ResolveLocalReferenceBaseDirectory_NestedGithubDirectoryInCheckoutNamedGithub_UsesDirectoryAboveGithub()
+    {
+        var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), ".github");
+        var fixtureRoot = Path.Combine(repositoryRoot, "fx");
+        var workflowPath = Path.Combine(fixtureRoot, ".github", "workflows", "ci.yml");
+
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, "./sub", ActionRefHelpers.NormalizePath(repositoryRoot));
+
+        await Assert.That(baseDirectory).IsEqualTo(ActionRefHelpers.NormalizePath(fixtureRoot));
     }
 
     [Test]

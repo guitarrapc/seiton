@@ -537,6 +537,35 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(fromRoot.Any(x => x.Message.Contains("does not exist", StringComparison.Ordinal))).IsFalse();
     }
 
+    // The caller path has no .github/, so only the .git root can give ./ its base.
+    // The missing input is reported only after the called workflow is found from that root.
+    [Test]
+    public async Task ReusableWorkflowRule_CallerOutsideGithubDirectory_ResolvesFromGitRoot()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-reuse-outside-github-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var workflowsDir = Path.Combine(rootDir, ".github", "workflows");
+        var templatesDir = Path.Combine(rootDir, "templates");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(rootDir, ".git"));
+            Directory.CreateDirectory(workflowsDir);
+            Directory.CreateDirectory(templatesDir);
+            File.WriteAllText(Path.Combine(workflowsDir, "reusable.yml"), "on:\n  workflow_call:\n    inputs:\n      name:\n        required: true\n        type: string\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo ok\n");
+            var callerPath = Path.Combine(templatesDir, "ci.yml");
+            File.WriteAllText(callerPath, CacheModeCaller(null, null));
+
+            using var result = new LintEngine([new ReusableWorkflowRule()]).Check(File.ReadAllBytes(callerPath), callerPath);
+            var messages = result.Diagnostics.Where(x => x.RuleId == "reusable-workflow").Select(x => x.Message).ToArray();
+
+            await Assert.That(messages.Any(m => m.Contains("is missing required reusable workflow input 'name'", StringComparison.Ordinal))).IsTrue();
+            await Assert.That(messages.Any(m => m.Contains("does not exist", StringComparison.Ordinal))).IsFalse();
+        }
+        finally
+        {
+            TryDeleteDirectory(rootDir);
+        }
+    }
+
     private static string CacheModeCaller(string? workflowMode, string? jobMode, string uses = "./.github/workflows/reusable.yml")
     {
         var sb = new System.Text.StringBuilder("on: push\n");
