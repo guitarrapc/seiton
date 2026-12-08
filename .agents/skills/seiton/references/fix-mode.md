@@ -18,7 +18,7 @@ Each flag needs `--fix`. `--fix` does not accept stdin (`-`) or the `flow-json` 
 |---|---|
 | `--dry-run` | Print the unified diff. Change no file. |
 | `--show-diff` | Apply the fixes and print the diff. `--dry-run` and `--check` take precedence. |
-| `--check` | Change no file. Exit `1` when a fixable diagnostic exists. Use it as a CI gate. `--check` takes precedence over `--dry-run`. |
+| `--check` | Change no file. Exit `1` when a fixable diagnostic, or any warning or error, exists. `--min-severity` filters the diagnostics first. `--check` takes precedence over `--dry-run`. |
 | `--enable-pin-network` | Resolve action commit SHAs through the GitHub API. Same as `fix.pinning.enable-network: true`. |
 | `--enable-image-network` | Resolve container image digests through the registry. Same as `fix.images.enable-network: true`. |
 

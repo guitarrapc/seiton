@@ -1,6 +1,6 @@
 # Adoption Workflow
 
-Use this reference when a repository runs seiton for the first time and gets many diagnostics.
+Use this reference when a repository runs seiton for the first time and gets many diagnostics. In each command below, add the same arguments as your first run, for example `--include-actions` or `action.yml .github/workflows`.
 
 Many diagnostics on a first run do not mean that seiton is broken. seiton enables a large rule set by default (`seiton rules` lists it). Most diagnostics are real issues that no tool checked before.
 

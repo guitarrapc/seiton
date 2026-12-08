@@ -1,6 +1,6 @@
 # Inline Suppression Directives
 
-Use an inline directive for a one-off case in one file. For repeated cases, or for a whole file or job, use `exclusions` in `.github/seiton.yaml` (see `references/configuration.md`). Do not suppress a diagnostic that `--fix` can fix.
+Use an inline directive for one line, step, job, or file. When the same suppression is needed in several files, use `exclusions` in `.github/seiton.yaml` (see `references/configuration.md`). Do not suppress a diagnostic that `--fix` can fix, even when the fix needs network access that you do not have.
 
 seiton reads only `# seiton:` comments. It ignores the suppression comments of other linters. Translate their intent into seiton directives or `exclusions`.
 
@@ -24,7 +24,7 @@ Separate rule IDs with commas, spaces, or both:
 
 ## Placement of `disable-next-line`
 
-Put the comment directly above the line in the diagnostic location (`file:line:col`). That line is often a key inside a step, not the step line.
+Put the comment directly above the line in the diagnostic location (`file:line:col`). That line is often a key inside a step, not the step line. No other line can be between them, not even a comment. Give the reason in a comment above the directive. A reason comment that is already a few lines above is enough. seiton does not check this comment.
 
 ```yaml
 steps:

@@ -104,8 +104,8 @@ These rules call the GitHub API.
 - Enable each rule with `rules.<rule-id>.enabled: true`. When `impostor-commit`, `ref-confusion`, or `stale-action-refs` is enabled, `seiton` and `seiton --fix` look up each remote `uses:` ref before they lint.
 - `known-vulnerable-actions` has no advisory source yet. It reports nothing and sends no request.
 - Set `SEITON_GITHUB_TOKEN` or `GITHUB_TOKEN` (seiton uses the first one that is set). Without a token, GitHub allows 60 requests per hour, and one ref can use several.
-- If a lookup fails, `network.on-error: skip` (the default) skips that ref and prints a warning with the count. `network.on-error: fail` stops the run at the first failure.
-- `fix.pinning.ignore-actions` also removes refs from the lookup.
+- If a lookup fails, `network.on-error: skip` (the default) skips that ref and prints a warning with the count to stderr. The exit code does not change. `network.on-error: fail` stops the run at the first failure with exit `3`.
+- `fix.pinning.ignore-actions` also removes refs from the lookup. `rules.unpinned-uses.ignore-actions` does not.
 - Severity overrides, `exclusions`, and inline directives apply as for other rules.
 - For a step that `.github/workflows/actions.lock` covers, `impostor-commit` and `stale-action-refs` check the locked commit. `ref-confusion` checks the ref as written.
 

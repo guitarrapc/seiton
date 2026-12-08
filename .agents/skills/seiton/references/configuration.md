@@ -20,7 +20,7 @@ seiton --verbose                        # stderr: "verbose: config: <path> (disc
 
 ## Schema
 
-Values under `fix`, `network`, `output`, and `discovery` are the defaults, unless the comment says "example". Values under `rules` and `exclusions` are examples. List options under `rules` add to the built-in list.
+Values under `fix`, `network`, `output`, and `discovery` are the defaults, unless the comment says "example". Values under `rules` and `exclusions` are examples. List options under `rules` add to the built-in list. The exception is `forbidden-uses.deny`: your list replaces the default. In action patterns (`deny`, `allow`, `owner`, `uses`, `ref`), `*` matches any text, `/` included. `deny`, `allow`, `owner`, and `uses` match `owner/repo`, without a sub-path or `@ref`.
 
 ```yaml
 rules:
@@ -45,7 +45,7 @@ rules:
   expr-undefined-var:
     assume-events: [workflow_dispatch]
   forbidden-uses:
-    deny: ["deprecated-org/*"]                         # default: ["bad-org/*"]
+    deny: ["deprecated-org/*"]                         # default: ["bad-org/*"]. This list replaces it
     allow: ["deprecated-org/still-supported-action"]   # exceptions to deny, not an allow-list
   unpinned-uses:
     ignore-actions:
@@ -65,6 +65,7 @@ exclusions:
   - file: ".github/workflows/legacy-*.yml"   # glob, relative to the repository root
     jobs: [deploy]                           # optional: only these jobs
     rules: [unpinned-uses]                   # optional: omit, or use ["*"], for all rules
+                                             # no jobs and all rules: seiton does not lint the file
 
 discovery:
   skip-agentic-workflows: false        # true: skip files with "# gh-aw-metadata:" in the first 10 lines
@@ -77,7 +78,7 @@ fix:
     min-age-days: 14                   # minimum commit age for a SHA pin
     exclude-branches: [main, master]   # do not pin these refs
     ignore-actions:                    # do not pin these refs, and skip them in online rules
-      - uses: "slsa-framework/*"       # example
+      - uses: "slsa-framework/*"       # example. uses and ref are both required
         ref: "*"
   images:
     enable-network: false              # same as --enable-image-network
