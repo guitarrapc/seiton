@@ -655,31 +655,31 @@ Official container images are published to GHCR for `linux/amd64` and `linux/arm
 Available tags include:
 
 - `ghcr.io/guitarrapc/seiton:latest`
-- `ghcr.io/guitarrapc/seiton:1.6.1`
-- `ghcr.io/guitarrapc/seiton:v1.6.1`
+- `ghcr.io/guitarrapc/seiton:1.9.0`
+- `ghcr.io/guitarrapc/seiton:v1.9.0`
 
 To confirm the image works:
 
 ```sh
-docker run --rm ghcr.io/guitarrapc/seiton:v1.6.1 version
+docker run --rm ghcr.io/guitarrapc/seiton:v1.9.0 version
 ```
 
 Lint all workflow files (read-only mount):
 
 ```sh
-docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.6.1
+docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.9.0
 ```
 
 Lint a specific file:
 
 ```sh
-docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.6.1 .github/workflows/ci.yml
+docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.9.0 .github/workflows/ci.yml
 ```
 
 Apply fixes (omit `:ro` — writable mount is required):
 
 ```sh
-docker run --rm -v "$PWD:/repo" ghcr.io/guitarrapc/seiton:v1.6.1 --fix
+docker run --rm -v "$PWD:/repo" ghcr.io/guitarrapc/seiton:v1.9.0 --fix
 ```
 
 > `--fix --dry-run` and `--fix --check` do not write files, so `:ro` is fine for those.
@@ -695,17 +695,19 @@ The simplest native setup is [`guitarrapc/setup-seiton`](https://github.com/guit
 ### Simplest setup: setup-seiton (job summary + GHA default format)
 
 ```yaml
-- uses: actions/checkout@v6
-- uses: guitarrapc/setup-seiton@v1
+- uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+  with:
+    persist-credentials: false
+- uses: guitarrapc/setup-seiton@92f424f8dae8130d8f6299c74716356437d746ba # v1.0.2
 - run: seiton
 ```
 
 Pin a specific version:
 
 ```yaml
-- uses: guitarrapc/setup-seiton@v1
+- uses: guitarrapc/setup-seiton@92f424f8dae8130d8f6299c74716356437d746ba # v1.0.2
   with:
-    seiton-version: 1.6.1
+    seiton-version: 1.9.0
 ```
 
 ### .NET tool (dnx)
@@ -713,8 +715,10 @@ Pin a specific version:
 Use this when the .NET SDK 10.0 or later is available and you do not want to add another action. `--yes` accepts the confirmation prompt.
 
 ```yaml
-- uses: actions/checkout@v6
-- uses: actions/setup-dotnet@v5
+- uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+  with:
+    persist-credentials: false
+- uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
   with:
     dotnet-version: 10.0.x
 - run: dnx --yes seiton@1.9.0 -- --include-actions
@@ -750,16 +754,16 @@ jobs:
     permissions:
       security-events: write
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
 
-      - uses: guitarrapc/setup-seiton@v1
+      - uses: guitarrapc/setup-seiton@92f424f8dae8130d8f6299c74716356437d746ba # v1.0.2
         with:
-          seiton-version: 1.6.1
+          seiton-version: 1.9.0
 
       - name: Run seiton
         run: seiton --format sarif > seiton.sarif
@@ -793,15 +797,15 @@ jobs:
     permissions:
       security-events: write
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
 
       - name: Run seiton in Docker
-        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.6.1 --format sarif > seiton.sarif
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.9.0 --format sarif > seiton.sarif
 
       - name: Upload SARIF
         uses: github/codeql-action/upload-sarif@ce28f5bb42d3534e5d0f3a320ca0b28ee32a72d0 # v3
