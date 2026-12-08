@@ -1,245 +1,39 @@
-﻿using System.Buffers;
-
-namespace Seiton.Core.Parsing;
+﻿namespace Seiton.Core.Parsing;
 
 /// <summary>
-/// Finds a scalar in the YAML source from its decoded value (parser spec §2.6). The decoded bytes come from the YAML
-/// parser, and a place is accepted only when its text decodes to them, where a NUL byte can stand for a blank. A spelling
-/// that is not understood here is not found. The line folding is the one of the YAML parser and not of YAML 1.2.
+/// Reads the text of a scalar in the YAML source (parser spec §2.6). The YAML parser gives the range of the scalar and its
+/// decoded value. The text is compared with the value only where the range does not give the answer. The line folding is
+/// the one of the YAML parser and not of YAML 1.2.
 /// </summary>
 internal static class ScalarSourceText
 {
-    // The bytes that the YAML parser takes into the name of an anchor or alias. Its test for a digit also takes the control
-    // bytes 0x10 to 0x19.
-    private static readonly SearchValues<byte> AnchorNameBytes = SearchValues.Create(
-        "\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz"u8);
+    /// <summary>
+    /// Writes the blanks of the plain scalar from <paramref name="start"/> to <paramref name="end"/> over the NUL bytes
+    /// of <paramref name="value"/> that stand for them. Returns false and writes nothing when the text does not decode to
+    /// <paramref name="value"/>.
+    /// </summary>
+    public static bool TryRestorePlainBlanks(ReadOnlySpan<byte> source, int start, int end, Span<byte> value)
+    {
+        // A try that fails can write blanks, so they are written only after the whole text matches.
+        if (!TryMatchPlain(source, start, value, blanks: default, out var matchEnd) || matchEnd != end)
+        {
+            return false;
+        }
+
+        _ = TryMatchPlain(source, start, value, value, out _);
+        return true;
+    }
 
     /// <summary>
-    /// Reads from <paramref name="position"/>, the end of the previous scalar, to the next scalar.
-    /// <paramref name="start"/> and <paramref name="length"/> cover its text, without the quotes of a quoted scalar and
-    /// without the header of a block scalar. <paramref name="blanks"/> is empty, or a copy of <paramref name="decoded"/>.
-    /// When the scalar is plain or quoted, the blanks of its text are written into the copy over the NUL bytes that stand
-    /// for them.
+    /// Finds the text of the block scalar whose header is at <paramref name="header"/>. <paramref name="start"/> is its
+    /// first line without the indentation, and <paramref name="end"/> is behind its last line and the line breaks that the
+    /// value keeps. Returns false when the lines do not decode to <paramref name="decoded"/>.
     /// </summary>
-    public static bool TryFindNext(ReadOnlySpan<byte> source, int position, ReadOnlySpan<byte> decoded, Span<byte> blanks, out int start, out int length, out bool quoted)
+    public static bool TryMatchBlock(ReadOnlySpan<byte> source, int header, ReadOnlySpan<byte> decoded, out int start, out int end)
     {
         start = 0;
-        length = 0;
-        quoted = false;
-        if (decoded.IsEmpty)
-        {
-            return false;
-        }
-
-        var pos = position;
-        if (pos == 0 && source is [0xEF, 0xBB, 0xBF, ..])
-        {
-            pos = 3;
-        }
-        else if (pos > 0 && pos < source.Length && source[pos] == (byte)':' && source[pos - 1] is (byte)'"' or (byte)'\'')
-        {
-            // The value of a quoted key in a flow mapping can follow the colon directly.
-            pos++;
-        }
-
-        while (pos < source.Length)
-        {
-            switch (source[pos])
-            {
-                case (byte)'\t' when FollowsIndicatorsOnly(source, pos):
-                    // A tab is white space in front of a token, but the YAML parser can also start a plain scalar at a tab.
-                    // The value then starts with the tab, or with the folded line break when only blanks follow the tab.
-                    if (TryMatchPlainScalar(source, pos, decoded, blanks, out var tabPlainEnd))
-                    {
-                        start = pos;
-                        length = tabPlainEnd - pos;
-                        return true;
-                    }
-
-                    // The YAML parser starts a plain scalar at this tab or at no later tab of the white space. A try at each
-                    // later tab would read the rest of the white space again, so the search goes on behind it.
-                    var tabWhiteSpaceEnd = source[pos..].IndexOfAnyExcept(" \t\r\n"u8);
-                    pos = tabWhiteSpaceEnd < 0 ? source.Length : pos + tabWhiteSpaceEnd;
-                    continue;
-
-                case (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)',' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}':
-                    pos++;
-                    continue;
-
-                case (byte)'#':
-                    pos = FindLineEnd(source, pos);
-                    continue;
-
-                case (byte)'%' when IsLineStart(source, pos):
-                    pos = FindLineEnd(source, pos);
-                    continue;
-
-                case (byte)'-' or (byte)'.' when IsDocumentMarker(source, pos):
-                    pos += 3;
-                    continue;
-
-                case (byte)'-' or (byte)'?' or (byte)':' when IsWhiteSpaceOrEnd(source, pos + 1):
-                    pos++;
-                    continue;
-
-                case (byte)'!' when pos + 1 < source.Length && source[pos + 1] == (byte)'<':
-                    // A verbatim tag can hold a flow indicator and a number sign, but no white space. It ends at '>'.
-                    var verbatimEnd = source[pos..].IndexOfAny("> \t\r\n"u8);
-                    pos = verbatimEnd < 0 ? source.Length : pos + verbatimEnd + 1;
-                    continue;
-
-                case (byte)'!':
-                    pos = FindTokenEnd(source, pos);
-                    continue;
-
-                case (byte)'&' or (byte)'*':
-                    // The YAML parser ends the name of an anchor or alias earlier than a tag. A ':' or '?' can follow the
-                    // name of an anchor directly and start a plain scalar.
-                    var nameLength = source[(pos + 1)..].IndexOfAnyExcept(AnchorNameBytes);
-                    pos = nameLength < 0 ? source.Length : pos + 1 + nameLength;
-                    continue;
-
-                case (byte)'"' or (byte)'\'':
-                    if (QuotedScalarText.TryMatch(source, pos, decoded, out var closingQuote))
-                    {
-                        if (!blanks.IsEmpty)
-                        {
-                            QuotedScalarText.RestoreBlanks(source, pos, blanks);
-                        }
-
-                        start = pos + 1;
-                        length = closingQuote - start;
-                        quoted = true;
-                        return true;
-                    }
-
-                    // An empty double-quoted scalar can also be spelled with escaped line breaks.
-                    var emptyEnd = pos + 1 >= source.Length ? -1
-                        : source[pos + 1] == source[pos] ? pos + 2
-                        : source[pos + 1] == (byte)'\\' && QuotedScalarText.TryMatch(source, pos, default, out var emptyClosingQuote) ? emptyClosingQuote + 1
-                        : -1;
-                    if (emptyEnd >= 0 && (IsTokenEnd(source, emptyEnd) || source[emptyEnd] == (byte)'#'))
-                    {
-                        // An empty quoted scalar does not move the search position. A value can follow the colon of an
-                        // empty key directly. The YAML parser also starts a comment at a '#' directly behind the closing
-                        // quote. A '#' is not a token end, because a '#' directly behind plain text is a part of the text.
-                        pos = emptyEnd;
-                        if (pos < source.Length && source[pos] == (byte)':')
-                        {
-                            pos++;
-                        }
-
-                        continue;
-                    }
-
-                    return false;
-
-                case (byte)'|' or (byte)'>' when BlockHeaderEnd(source, pos) is >= 0 and var headerEnd:
-                    if (TryMatchBlock(source, headerEnd, decoded, out start, out var blockEnd))
-                    {
-                        length = blockEnd - start;
-                        return true;
-                    }
-
-                    // In a flow collection, the YAML parser reads the text of a header as a plain scalar. The reader
-                    // moves behind the header of a block scalar without lines, so that header is not tried for the
-                    // scalar after it.
-                    goto default;
-
-                default:
-                    if (TryMatchPlainScalar(source, pos, decoded, blanks, out var plainEnd))
-                    {
-                        start = pos;
-                        length = plainEnd - pos;
-                        return true;
-                    }
-
-                    // A null word at the start of a token is skipped, so a search that starts in front of a null still finds
-                    // the scalar behind it.
-                    var nullLength = NullWordLength(source[pos..]);
-                    if (nullLength > 0)
-                    {
-                        pos += nullLength;
-                        continue;
-                    }
-
-                    // A colon in front of a flow indicator is a value indicator in a flow collection. Outside one, it
-                    // can start a plain scalar, so it is skipped only after the try.
-                    if (source[pos] == (byte)':' && pos + 1 < source.Length && source[pos + 1] is (byte)',' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}')
-                    {
-                        pos++;
-                        continue;
-                    }
-
-                    return false;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>
-    /// Whether only spaces and indicators are in front of <paramref name="index"/> on its line. An indicator is '-', '?' or
-    /// ':' with a space or the start of the line in front of it and a space or a tab behind it. So when an indicator is
-    /// directly in front of <paramref name="index"/>, the byte at <paramref name="index"/> must be a space or a tab. In block
-    /// context a key can start at such an index, and the YAML parser can start a plain scalar at a tab there. Behind other
-    /// text, such as the colon of a key or a tag, a tab is white space in front of a token. In a flow collection a tab is
-    /// always white space, but the search cannot tell that it is in one.
-    /// </summary>
-    internal static bool FollowsIndicatorsOnly(ReadOnlySpan<byte> source, int index)
-    {
-        var pos = index;
-        while (true)
-        {
-            while (pos > 0 && source[pos - 1] == (byte)' ')
-            {
-                pos--;
-            }
-
-            if (IsLineStart(source, pos))
-            {
-                return true;
-            }
-
-            // A '-', '?' or ':' that is not an indicator is text, such as the key '-' of '-: x' or a document marker.
-            if (source[pos - 1] is not ((byte)'-' or (byte)'?' or (byte)':') || (pos == index && source[index] is not ((byte)' ' or (byte)'\t')))
-            {
-                return false;
-            }
-
-            pos--;
-            if (!IsLineStart(source, pos) && source[pos - 1] != (byte)' ')
-            {
-                return false;
-            }
-        }
-    }
-
-    /// <summary>
-    /// Whether the text at <paramref name="start"/> is a plain scalar that decodes to <paramref name="decoded"/>. When it is,
-    /// the blanks of its text are written into <paramref name="blanks"/>, unless that is empty.
-    /// </summary>
-    private static bool TryMatchPlainScalar(ReadOnlySpan<byte> source, int start, ReadOnlySpan<byte> decoded, Span<byte> blanks, out int end)
-    {
-        if (!TryMatchPlain(source, start, decoded, blanks: default, out end) || !CanBePlain(decoded))
-        {
-            return false;
-        }
-
-        // In a flow collection, a colon directly in front of a flow indicator is a value indicator. Outside one, the plain
-        // scalar goes on behind the flow indicator. So no plain scalar ends with such a colon.
-        if (end < source.Length && source[end - 1] == (byte)':' && source[end] is (byte)',' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}')
-        {
-            return false;
-        }
-
-        // A try that fails can write blanks, so they are written only for the scalar that is found.
-        if (!blanks.IsEmpty)
-        {
-            _ = TryMatchPlain(source, start, blanks, blanks, out _);
-        }
-
-        return true;
+        end = 0;
+        return BlockHeaderEnd(source, header) is >= 0 and var headerEnd && TryMatchBlockLines(source, headerEnd, decoded, out start, out end);
     }
 
     /// <summary>
@@ -288,28 +82,6 @@ internal static class ScalarSourceText
     // The smallest buffer of blanks in the YAML parser. A shorter run of NUL bytes is in the text or written by an escape.
     private const int MinNulRun = 16;
 
-    /// <summary>
-    /// Whether a plain scalar can decode to <paramref name="decoded"/>. A '#' after a blank or a line break starts a
-    /// comment, so a plain scalar ends before it. A search that starts in front of a null word can meet text that spells
-    /// such a value.
-    /// </summary>
-    private static bool CanBePlain(ReadOnlySpan<byte> decoded)
-    {
-        var offset = 0;
-        while (decoded[offset..].IndexOf((byte)'#') is >= 0 and var index)
-        {
-            var hash = offset + index;
-            if (hash > 0 && decoded[hash - 1] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-            {
-                return false;
-            }
-
-            offset = hash + 1;
-        }
-
-        return true;
-    }
-
     private static bool TryMatchPlain(ReadOnlySpan<byte> source, int start, ReadOnlySpan<byte> decoded, Span<byte> blanks, out int end)
     {
         end = start + decoded.Length;
@@ -317,20 +89,6 @@ internal static class ScalarSourceText
         if (prefix == decoded.Length)
         {
             return IsTokenEnd(source, end);
-        }
-
-        // A value on more than one line matches its first line up to the white space before the line break.
-        // Without this check, each try at a token that is not the scalar, such as a colon in front of a flow
-        // indicator, reads to the end of its line.
-        var next = start + prefix;
-        while (next < source.Length && source[next] is (byte)' ' or (byte)'\t')
-        {
-            next++;
-        }
-
-        if (next < source.Length && source[next] is not ((byte)'\r' or (byte)'\n'))
-        {
-            return false;
         }
 
         var pos = start;
@@ -404,7 +162,7 @@ internal static class ScalarSourceText
         return LineBreakLength(source, pos) > 0 ? pos : -1;
     }
 
-    private static bool TryMatchBlock(ReadOnlySpan<byte> source, int headerEnd, ReadOnlySpan<byte> decoded, out int start, out int end)
+    private static bool TryMatchBlockLines(ReadOnlySpan<byte> source, int headerEnd, ReadOnlySpan<byte> decoded, out int start, out int end)
     {
         start = 0;
         end = 0;
@@ -540,35 +298,11 @@ internal static class ScalarSourceText
         return length < 0 ? source.Length : index + length;
     }
 
-    private static int FindTokenEnd(ReadOnlySpan<byte> source, int index)
-    {
-        var length = source[index..].IndexOfAny(" \t\r\n,[]{}"u8);
-        return length < 0 ? source.Length : Math.Max(index + length, index + 1);
-    }
-
     private static bool IsTokenEnd(ReadOnlySpan<byte> source, int index) =>
         index >= source.Length
         || source[index] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)',' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}' or (byte)':';
 
-    internal static bool IsWhiteSpaceOrEnd(ReadOnlySpan<byte> source, int index) =>
-        index >= source.Length || source[index] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n';
-
     /// <summary>Whether <paramref name="index"/> is at column 0 for the reader, which also counts the place after a BOM at the start of the source.</summary>
     internal static bool IsLineStart(ReadOnlySpan<byte> source, int index) =>
         index == 0 || source[index - 1] is (byte)'\r' or (byte)'\n' || (index == 3 && source is [0xEF, 0xBB, 0xBF, ..]);
-
-    private static bool IsDocumentMarker(ReadOnlySpan<byte> source, int index) =>
-        IsLineStart(source, index)
-        && (source[index..].StartsWith("---"u8) || source[index..].StartsWith("..."u8))
-        && IsWhiteSpaceOrEnd(source, index + 3);
-
-    private static int NullWordLength(ReadOnlySpan<byte> text)
-    {
-        if (text[0] == (byte)'~')
-        {
-            return 1;
-        }
-
-        return text.StartsWith("null"u8) || text.StartsWith("Null"u8) || text.StartsWith("NULL"u8) ? 4 : 0;
-    }
 }
