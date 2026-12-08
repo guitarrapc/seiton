@@ -12,6 +12,7 @@ seiton validate-config
 seiton --min-severity error
 ```
 
+- Skip `seiton init` when the repository has a config file. When that file is `.github/seiton.yaml`, `seiton init` stops and changes nothing. Otherwise it writes `.github/seiton.yaml`, and auto-discovery reads that file in place of the existing one.
 - Warnings alone still produce exit code `1`. Keep `--min-severity error` in CI until you enforce warnings.
 - Exclude generated and demo workflows first (`exclusions`, `discovery.skip-agentic-workflows`).
 - Move the intentional suppressions of other tools into `exclusions` or `# seiton:` directives.

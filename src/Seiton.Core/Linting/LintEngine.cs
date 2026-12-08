@@ -1397,14 +1397,60 @@ public sealed class LintEngine
                 continue;
             }
 
-            if (!TryFindStepItemLineForScope(source, lineStarts, range.StartLine, out var itemLine, out var itemIndent))
+            var endLine = range.EndLine;
+            if (TryFindStepItemLineForScope(source, lineStarts, range.StartLine, out var itemLine, out var itemIndent))
+            {
+                // The range of a step covers one key or value, such as the `run:` value. It ends on the first line of a
+                // block scalar and leaves out the other keys, so the scope ends where the step item ends.
+                endLine = Math.Max(endLine, FindStepItemEndLine(source, lineStarts, itemLine, itemIndent));
+            }
+            else
             {
                 itemLine = range.StartLine;
                 itemIndent = 0;
             }
 
-            _stepScopes.Add(new StepScope(itemLine, range.EndLine, itemIndent));
+            _stepScopes.Add(new StepScope(itemLine, endLine, itemIndent));
         }
+    }
+
+    /// <summary>
+    /// The last line of the step item at <paramref name="itemLine"/>: the line in front of the next line that is not indented
+    /// more than its dash. A comment line does not end the item.
+    /// </summary>
+    private static int FindStepItemEndLine(byte[] source, int[] lineStarts, int itemLine, int itemIndent)
+    {
+        var endLine = itemLine;
+        for (var currentLine = itemLine + 1; currentLine <= lineStarts.Length; currentLine++)
+        {
+            var lineStart = lineStarts[currentLine - 1];
+            var lineEnd = currentLine < lineStarts.Length ? lineStarts[currentLine] - 1 : source.Length;
+            if (lineEnd > lineStart && source[lineEnd - 1] == (byte)'\r')
+            {
+                lineEnd--;
+            }
+
+            var line = source.AsSpan(lineStart, lineEnd - lineStart);
+            var leadingWS = CountLeadingAsciiWhitespace(line);
+            if (leadingWS == line.Length)
+            {
+                continue;
+            }
+
+            if (leadingWS <= itemIndent)
+            {
+                if (line[leadingWS] == (byte)'#')
+                {
+                    continue;
+                }
+
+                break;
+            }
+
+            endLine = currentLine;
+        }
+
+        return endLine;
     }
 
     private static bool TryFindNextYamlContentLine(ReadOnlySpan<byte> remaining, int currentLineNumber, out int lineNumber, out int indent, out ReadOnlySpan<byte> content)

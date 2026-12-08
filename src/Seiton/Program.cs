@@ -3,7 +3,7 @@ using Seiton.Commands;
 using Seiton.Cli;
 using Seiton.Output;
 
-var frameworkArgs = CliVerboseParser.FilterArgsForFramework(args);
+var frameworkArgs = CliIgnoreArgs.MergeRepeated(CliVerboseParser.FilterArgsForFramework(args));
 CliVerboseParser.SetRawArgs(args);
 if (CliOptionSuggester.TryWriteSuggestionsForUnknownOptions(args, Console.Error))
 {

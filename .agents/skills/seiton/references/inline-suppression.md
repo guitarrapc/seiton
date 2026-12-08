@@ -39,8 +39,8 @@ steps:
     if: ${{ true }}
 ```
 
-- `matrix`: put the comment above the axis key (for example `os:`).
-- Block scalar `if:` (`|` or `>`): put the comment above the `if:` key.
+- `matrix`: an empty axis is reported at the axis key (for example `os:`). A duplicate value and an `exclude` value are reported at the value.
+- Block scalar `if:` (`|` or `>`): `if-cond` and `unsound-condition` are reported at the `if:` key. Other diagnostics are on a line of the block, where a comment is a part of the value. Use `disable-step` or `disable-job` for them.
 - A diagnostic inside a multi-line `run:`: use `disable-step`.
 
 ## `--ignore`
