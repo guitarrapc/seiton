@@ -21,6 +21,8 @@ permissions:
 jobs:
   lint:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -28,9 +30,9 @@ jobs:
           persist-credentials: false
 
       # Preferred: setup-seiton installs the native binary and keeps CI lightweight.
-      - uses: guitarrapc/setup-seiton@v1
+      - uses: guitarrapc/setup-seiton@92f424f8dae8130d8f6299c74716356437d746ba # v1.0.2
         with:
-          seiton-version: 1.6.1
+          seiton-version: 1.9.0
       # Default on GitHub Actions: --format github-actions (rich stdout + job summary).
       # First adoption: fail only on errors until warnings are enforced:
       # run: seiton --include-actions --min-severity error
@@ -40,14 +42,9 @@ jobs:
       # Alternative (containerized run): Use this instead of setup-seiton if needed.
       # - name: Run seiton (Docker)
       #   run: |
-      #     docker run --rm  -v "$PWD:/repo:ro" -e GITHUB_ACTIONS -e GITHUB_STEP_SUMMARY ghcr.io/guitarrapc/seiton:v1.6.1 --include-actions
+      #     docker run --rm  -v "$PWD:/repo:ro" -e GITHUB_ACTIONS -e GITHUB_STEP_SUMMARY ghcr.io/guitarrapc/seiton:v1.9.0 --include-actions
 
-  # Optional: Docker-based run (if you prefer container execution over setup-seiton)
-  # Optional: GitHub Code Scanning (SARIF). Uncomment this job and add workflow permissions:
-  #   permissions:
-  #     contents: read
-  #     security-events: write
-  #
+  # Optional: GitHub Code Scanning (SARIF). Uncomment this job. It sets its own permissions.
   # code-scanning:
   #   runs-on: ubuntu-24.04
   #   timeout-minutes: 5
@@ -59,7 +56,9 @@ jobs:
   #       with:
   #         persist-credentials: false
   #
-  #     - uses: guitarrapc/setup-seiton@v1
+  #     - uses: guitarrapc/setup-seiton@92f424f8dae8130d8f6299c74716356437d746ba # v1.0.2
+  #       with:
+  #         seiton-version: 1.9.0
   #
   #     - name: Run seiton (SARIF)
   #       run: seiton --format sarif --include-actions > results.sarif
@@ -69,7 +68,7 @@ jobs:
   #     #   run: |
   #     #     docker run --rm \
   #     #       -v "$PWD:/repo:ro" \
-  #     #       ghcr.io/guitarrapc/seiton:v1.6.1 \
+  #     #       ghcr.io/guitarrapc/seiton:v1.9.0 \
   #     #       --format sarif --include-actions > results.sarif
   #
   #     - name: Upload SARIF

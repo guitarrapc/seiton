@@ -567,7 +567,7 @@ public sealed class InstallCommandTests
         await Assert.That(content).IsNotNull();
 
         var activeContent = string.Join('\n', content!.Split('\n').Where(line => !line.TrimStart().StartsWith('#')));
-        await Assert.That(activeContent).Contains("guitarrapc/setup-seiton@v1");
+        await Assert.That(activeContent).Contains("guitarrapc/setup-seiton@");
         await Assert.That(activeContent).Contains("run: seiton --include-actions");
         await Assert.That(content).Contains("--min-severity error");
         await Assert.That(activeContent).DoesNotContain("docker run --rm");
@@ -596,6 +596,50 @@ public sealed class InstallCommandTests
 
         await Assert.That(string.Join('\n', activeLines)).Contains("contents: read");
         await Assert.That(string.Join('\n', activeLines)).DoesNotContain("security-events: write");
+    }
+
+    [Test]
+    public async Task Run_Ci_Template_PassesDefaultLint()
+    {
+        var content = CiWorkflowResources.GetWorkflowTemplate();
+        await Assert.That(content).IsNotNull();
+
+        await Assert.That(LintTemplate(content!)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Run_Ci_Template_UncommentedSarifJob_PassesDefaultLint()
+    {
+        var content = CiWorkflowResources.GetWorkflowTemplate();
+        await Assert.That(content).IsNotNull();
+
+        var lines = content!.Split('\n');
+        var start = Array.FindIndex(lines, line => line.TrimEnd('\r') == "  # code-scanning:");
+        await Assert.That(start).IsGreaterThan(0);
+
+        // Remove one level of comment from the job: "  #   runs-on" becomes "    runs-on".
+        for (var i = start; i < lines.Length; i++)
+        {
+            var line = lines[i];
+            if (line.StartsWith("  # ", StringComparison.Ordinal))
+            {
+                lines[i] = "  " + line[4..];
+            }
+            else if (line.TrimEnd('\r') == "  #")
+            {
+                lines[i] = string.Empty;
+            }
+        }
+
+        var uncommented = string.Join('\n', lines);
+        await Assert.That(uncommented).Contains("\n  code-scanning:");
+        await Assert.That(LintTemplate(uncommented)).IsEmpty();
+    }
+
+    private static string[] LintTemplate(string content)
+    {
+        using var result = new Seiton.Core.Linting.LintEngine().Check(System.Text.Encoding.UTF8.GetBytes(content), ".github/workflows/seiton.yml");
+        return result.Diagnostics.Select(d => $"{d.RuleId}: {d.Message}").ToArray();
     }
 
     private static string CreateTempDir()
