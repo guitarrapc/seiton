@@ -175,6 +175,8 @@ All flags apply to the default root command unless otherwise noted.
 | `--min-severity` | | `error\|warning\|info` | (none) | Suppress diagnostics below this severity. |
 | `--fix` | | `bool` | `false` | Run the root command in fix mode. |
 
+**Lessons learned (`--ignore`):** The command-line parser keeps only the value of the last occurrence of an option, so a second `--ignore` dropped the patterns of the first. Seiton joins the values of every `--ignore` with commas before the parser reads them. The parser splits a value at its commas, so each pattern applies as if its option were the only one.
+
 ### 2.3 Fix Flags (root with `--fix`)
 
 | Flag | Short | Type | Default | Description |
@@ -336,6 +338,8 @@ Operational clarification:
 All other behavior comes from the resolved config loaded from the config file.
 
 **Design rule**: When adding a new CLI flag that maps to a config key, always compute the effective value as `cliFlag || configValue` (for booleans) or `cliValue ?? configValue ?? default` (for nullable types). The CLI must never silently ignore a config-file setting.
+
+**Lessons learned (config copies):** The CLI builds a new config from the loaded one to apply `--enable-pin-network` or `--enable-image-network`. Fix mode builds another one to turn on fixes. These copies first left out sections of the config file. A run with either network flag ignored `discovery`, and fix mode ignored `output`.
 
 ---
 

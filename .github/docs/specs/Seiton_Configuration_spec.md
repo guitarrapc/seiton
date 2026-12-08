@@ -138,7 +138,7 @@ rules:
 | `overprovisioned-secrets` | `max-job-secrets` | `int` | Maximum number of secrets at the job level |
 | `unpinned-uses` | `ignore-actions` | `{owner, refs?}[]` | Exclusions from SHA pin checks. `owner` is a glob. If `refs` is omitted, all refs are ignored; if specified, only exactly matching refs are ignored |
 
-List-type rule-specific options are **added to the built-in set**. They do not replace it.
+The list options described as "added to the built-in set" do not replace the built-in values. A non-empty `forbidden-uses` `deny` replaces the built-in deny list (Linter spec §5.8.6).
 
 ---
 

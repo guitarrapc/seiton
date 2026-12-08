@@ -172,6 +172,7 @@ internal static class FixCommand
                 Exclusions = lintConfig?.Exclusions,
                 Fix = (lintConfig?.Fix ?? new FixConfig()) with { Enabled = true },
                 Network = lintConfig?.Network ?? new NetworkConfig(),
+                Output = lintConfig?.Output ?? new OutputConfig(),
                 Verbose = lintConfig?.Verbose ?? false,
                 ConfigFilePath = lintConfig?.ConfigFilePath,
             };

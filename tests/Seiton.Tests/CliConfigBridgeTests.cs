@@ -430,6 +430,31 @@ public sealed class CliConfigBridgeTests
         await Assert.That(message).IsEqualTo($"{Path.GetFullPath(config)} (discovered)");
     }
 
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    public async Task LoadConfig_NetworkFlag_KeepsTheOtherSections(bool enablePinNetwork, bool enableImageNetwork)
+    {
+        var dir = CreateTempDir();
+        try
+        {
+            var configPath = Path.Combine(dir, "seiton.yaml");
+            File.WriteAllText(configPath, "discovery:\n  skip-agentic-workflows: true\noutput:\n  sort-order: rule\n");
+
+            var (config, _) = CliConfigBridge.LoadConfig(configPath, enablePinNetwork, enableImageNetwork);
+
+            await Assert.That(config).IsNotNull();
+            await Assert.That(config!.Discovery.SkipAgenticWorkflows).IsTrue();
+            await Assert.That(config.Output.SortOrder).IsEqualTo(Core.Linting.DiagnosticSortOrder.Rule);
+            await Assert.That(config.Fix.Pinning.EnableNetwork).IsEqualTo(enablePinNetwork);
+            await Assert.That(config.Fix.Images.EnableNetwork).IsEqualTo(enableImageNetwork);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
     private static string CreateTempDir()
     {
         var dir = Path.Combine(Path.GetTempPath(), "Seiton.Tests", Guid.NewGuid().ToString("N"));

@@ -178,7 +178,7 @@ After editing, run `seiton validate-config` then `seiton --verbose` to confirm t
 
 ## Config File Format
 
-The config file is YAML. All top-level sections are optional. An empty file is valid and behaves identically to running without a config.
+The config file is YAML. All top-level sections are optional. An empty file is valid and gives the default settings. Auto-discovery still stops at an empty file and does not read the files after it in the [discovery order](#config-file-location).
 
 Unknown top-level keys and unknown rule IDs are reported as configuration errors.
 
@@ -189,7 +189,7 @@ Seiton validates configuration before linting begins. Invalid configuration caus
 | Error condition | Example message |
 |---|---|
 | Unknown top-level key | `unknown top-level key '<key>'` or `unknown top-level key '<key>'. Did you mean '<suggested-key>'?` |
-| Unknown rule ID | `unknown rule-id '<rule-id>'. Did you mean '<suggested-rule-id>'?` |
+| Unknown rule ID | `unknown rule-id '<rule-id>'` or `unknown rule-id '<rule-id>'. Did you mean '<suggested-rule-id>'?` |
 | Invalid severity value | `severity must be one of info, warning, error` |
 | Invalid rule-specific key | `unknown rule option '<key>'` |
 | YAML syntax error | `invalid lint config YAML: <parser message>` |
@@ -375,7 +375,7 @@ rules:
 
 ### Rule-Specific Options
 
-Some rules accept additional configuration keys. All additive list keys append to the built-in set, they never replace it. See the [Annotated Example](#annotated-example) for complete YAML examples of each rule's options.
+Some rules accept additional configuration keys. A list key that is "appended to built-in set" keeps the built-in values. See the [Annotated Example](#annotated-example) for complete YAML examples of each rule's options.
 
 | Rule | Key | Description |
 |---|---|---|
@@ -387,7 +387,7 @@ Some rules accept additional configuration keys. All additive list keys append t
 | `self-hosted-runner-trigger` | `untrusted-triggers` | Additional trigger events to treat as untrusted for self-hosted runner checks (appended to built-in set). |
 | `unredacted-secrets` | `output-commands` | Additional shell commands to watch for secret printing (appended to built-in set). |
 | `expr-undefined-var` | `assume-events` | Additional event names to assume when evaluating event-scoped expressions. |
-| `forbidden-uses` | `deny` / `allow` | Glob patterns for denying or allowing `uses:` references. |
+| `forbidden-uses` | `deny` / `allow` | Glob patterns for denying `uses:` references, and exceptions to `deny`. A non-empty `deny` replaces the built-in deny list (`bad-org/*`). |
 | `unpinned-uses` | `ignore-actions` | Object entries for actions to exclude from SHA-pinning checks. `owner` is required; optional `refs` narrows the ignore to exact refs. |
 | `overprovisioned-secrets` | `max-step-env-secrets` / `max-job-secrets` | Integer thresholds for secret over-provisioning detection. |
 | `bot-conditions` | `strict-detection` | When `true`, report exclusion checks (`!=`) on PR-only workflows at info severity. Defaults to `false`. |
@@ -709,10 +709,10 @@ jobs:
         os: []
 ```
 
-> **Block scalars:** For multi-line `if:` conditions using block scalars (`|` or `>`), `disable-next-line` above the `if:` key works correctly. The diagnostic is adjusted to the `if:` key line, not the content line.
+> **Block scalars:** For multi-line `if:` conditions using block scalars (`|` or `>`), `if-cond` and `unsound-condition` report the `if:` key line, so `disable-next-line` above the `if:` key works for them. Other rules report a line inside the block, where a comment is part of the condition. Use `disable-step` or `disable-job` for those.
 >
 > ```yaml
-> # ✓ Works — block scalar diagnostic is adjusted to the if: key line
+> # ✓ Works — if-cond reports a block scalar at the if: key line
 > # seiton: disable-next-line if-cond
 > if: |
 >     ${{ contains(github.event.head_commit.message, 'skip') }}

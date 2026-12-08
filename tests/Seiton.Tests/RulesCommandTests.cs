@@ -164,8 +164,6 @@ public sealed class RulesCommandTests
     [Test]
     public async Task SkillRulesReference_TableMatchesRulesCommandOutput()
     {
-        var originalConfig = Environment.GetEnvironmentVariable("SEITON_CONFIG");
-        var originalCurrentDirectory = Environment.CurrentDirectory;
         var tempDirectory = Path.Combine(Path.GetTempPath(), "Seiton.Tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempDirectory);
 
@@ -174,13 +172,14 @@ public sealed class RulesCommandTests
 
         try
         {
-            Environment.SetEnvironmentVariable("SEITON_CONFIG", null);
-            Environment.CurrentDirectory = tempDirectory;
-
             var installCode = InstallCommand.Run(skills: true, target: "claude", output: null, force: false, ci: false, baseDirectory: tempDirectory, new StringWriter(), new StringWriter());
             await Assert.That(installCode).IsEqualTo(ExitCode.Success);
 
-            var exitCode = RulesCommand.Run(config: null, format: OutputFormat.Json, output: stdout, error: stderr);
+            // An explicit empty config gives the default rule states. Without it the config comes from the current directory,
+            // which tests under another lock key change while this test runs.
+            var configPath = Path.Combine(tempDirectory, "seiton.yaml");
+            File.WriteAllText(configPath, string.Empty);
+            var exitCode = RulesCommand.Run(config: configPath, format: OutputFormat.Json, output: stdout, error: stderr);
             await Assert.That(exitCode).IsEqualTo(ExitCode.Success);
 
             // Each catalog rule as the skill table writes it: | id | severity | fix | scope | default |
@@ -198,12 +197,20 @@ public sealed class RulesCommandTests
 
             var rulesPath = Path.Combine(tempDirectory, ".claude", "skills", "seiton", "references", "rules.md");
             var documented = new SortedDictionary<string, string>(StringComparer.Ordinal);
-            foreach (Match match in Regex.Matches(File.ReadAllText(rulesPath), @"^\| ([a-z0-9-]+) \| (\w+) \| (\w+) \| ([\w-]+) \| ([\w-]+) \|\s*$", RegexOptions.Multiline))
+            var mismatches = new List<string>();
+            foreach (var line in File.ReadAllLines(rulesPath))
             {
-                documented[match.Groups[1].Value] = $"{match.Groups[2].Value} | {match.Groups[3].Value} | {match.Groups[4].Value} | {match.Groups[5].Value}";
+                if (!line.StartsWith('|') || line.StartsWith("|---", StringComparison.Ordinal) || line.StartsWith("| Rule ID |", StringComparison.Ordinal))
+                    continue;
+
+                // A row that this pattern does not read, or a second row of a rule, would hide a wrong row from the checks below.
+                var match = Regex.Match(line, @"^\| ([a-z0-9-]+) \| (\w+) \| (\w+) \| ([\w-]+) \| ([\w-]+) \|\s*$");
+                if (!match.Success)
+                    mismatches.Add($"unparsed: {line}");
+                else if (!documented.TryAdd(match.Groups[1].Value, $"{match.Groups[2].Value} | {match.Groups[3].Value} | {match.Groups[4].Value} | {match.Groups[5].Value}"))
+                    mismatches.Add($"duplicate: {match.Groups[1].Value}");
             }
 
-            var mismatches = new List<string>();
             foreach (var (id, value) in expected)
             {
                 if (!documented.TryGetValue(id, out var row))
@@ -222,9 +229,6 @@ public sealed class RulesCommandTests
         }
         finally
         {
-            Environment.SetEnvironmentVariable("SEITON_CONFIG", originalConfig);
-            Environment.CurrentDirectory = originalCurrentDirectory;
-
             if (Directory.Exists(tempDirectory))
             {
                 Directory.Delete(tempDirectory, recursive: true);

@@ -99,7 +99,7 @@ To change a rule, see `references/configuration.md`.
 | ref-confusion | error | no | workflow | opt-in |
 | stale-action-refs | warning | no | workflow | opt-in |
 
-These rules call the GitHub API.
+`impostor-commit`, `ref-confusion`, and `stale-action-refs` call the GitHub API.
 
 - Enable each rule with `rules.<rule-id>.enabled: true`. When `impostor-commit`, `ref-confusion`, or `stale-action-refs` is enabled, `seiton` and `seiton --fix` look up each remote `uses:` ref before they lint.
 - `known-vulnerable-actions` has no advisory source yet. It reports nothing and sends no request.
@@ -109,4 +109,4 @@ These rules call the GitHub API.
 - Severity overrides, `exclusions`, and inline directives apply as for other rules.
 - For a step that `.github/workflows/actions.lock` covers, `impostor-commit` and `stale-action-refs` check the locked commit. `ref-confusion` checks the ref as written.
 
-`concurrency-limits` is the only opt-in rule that does not use the network.
+`concurrency-limits` and `known-vulnerable-actions` are the opt-in rules that do not use the network.
