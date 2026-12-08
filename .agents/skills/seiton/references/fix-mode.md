@@ -2,7 +2,7 @@
 
 ## Fix before exclusions
 
-Run the fixes before you add `exclusions` or inline directives:
+Run the fixes before you add `exclusions` or inline directives. Add the arguments of your first run, for example `--include-actions`:
 
 ```bash
 seiton --fix --dry-run    # show the diff, change no file
@@ -40,7 +40,7 @@ Each flag needs `--fix`. `--fix` does not accept stdin (`-`) or the `flow-json` 
 | `unpinned-uses` | Pins the ref to a commit SHA and keeps the version as a comment | Needs `--enable-pin-network`. Skips refs that `actions.lock` manages |
 | `unpinned-image` | Pins the image to a digest | Needs `--enable-image-network`. Skips `latest` and tagless images by default |
 | `job-permissions-required` | Adds `permissions:` with the scopes of known actions, or `{}` | |
-| `id-naming` | Replaces the invalid characters of a job or step ID and updates `needs:` | Not when the new ID is a duplicate. Update `${{ needs.<id> }}` by hand |
+| `id-naming` | Renames a job ID to kebab-case (lowercase, `-` for `_` and invalid characters) and updates `needs:` | Not for a step ID. Not when the new ID is the ID of another job. Update `${{ needs.<id> }}` by hand |
 | `deny-write-all`, `deny-read-all` | Replaces `write-all` or `read-all` with `{}` | Add back the scopes that the jobs need |
 | `template-injection` | Moves the expression from `run:` to step `env:` | Not for some heredoc and quoting forms, or `actions/github-script` |
 | `run-env-context-direct-use`, `run-secrets-context-direct-use`, `run-inputs-context-direct-use` | Replaces `${{ env.* }}`, `${{ secrets.* }}`, or `${{ inputs.* }}` in `run:` with a shell variable | Not for compound expressions |

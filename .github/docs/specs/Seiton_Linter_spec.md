@@ -518,6 +518,10 @@ Inline directive format:
 
 Use `disable-step` when a diagnostic belongs to a step as a whole or may be reported inside a multi-line `run:` block. Use `disable-next-line` only when the rule reports on a specific YAML key line.
 
+**Lessons learned (disable-step scope):** The scope first ended where the range of the step ended. That range covers one key or value of the step, such as the `run:` value, and the range of a block scalar ends on its first line. So a diagnostic on a later line of a block scalar `run:`, or on a key after the value such as `if:`, was not suppressed. The scope now ends where the step item ends: before the next line that is not indented more than the `-` of the item.
+
+**Still open (disable-step)**: when the first content line of a block scalar `run:` starts with `-`, that line is taken for the step item. The directive is then reported as having no following step item, and nothing is suppressed. The input is rare, so it is not fixed.
+
 Non-normative note: parsers may allow optional spaces after commas and repeated separators (comma plus whitespace), but normalized output must preserve rule-id matching behavior.
 
 ### 5.6 Audit Metadata Policy
@@ -763,8 +767,8 @@ An effective `cache-mode` of `read` or `none` does **not** suppress the write-ca
 
 #### 5.8.6 `forbidden-uses` — `allow` / `deny`
 
-- `deny` defines the patterns that the rule reports. When `deny` is omitted or empty, the default `bad-org/*` applies.
-- `allow` defines exceptions to `deny`. A reference that matches both is not reported (an info diagnostic with `--verbose`).
+- `deny` defines the patterns that the rule reports. A non-empty `deny` replaces the built-in list (`bad-org/*`). When `deny` is omitted or empty, the built-in list applies.
+- `allow` defines exceptions to `deny`. A reference that matches both is not reported (an info diagnostic with `--verbose`). There are no built-in allow patterns.
 - `allow` is not an allow-list. A reference that matches no `deny` pattern is not reported, also when it matches no `allow` pattern.
 - Matching is deterministic for identical input and config.
 
@@ -866,6 +870,8 @@ Notes:
 
 - `run: 'echo ${{ env.FOO }}'` was not reported by `run-env` and `run-inputs`, and `run-secrets` reported it as a no-expand context.
 - `run: "echo '${{ env.FOO }}'"` is a no-expand context, and it was reported as expandable. The offered fix put a shell variable inside the single quotes, where the shell does not expand it, so the fix changed what the script prints.
+
+**Still open**: a step written once with an anchor and reused by jobs with different shells has one text for all of them. Its diagnostics in each job are equal, so only one of them and its fix are kept, and the fix is wrong for the jobs with the other shell. Which one is kept depends on how equal diagnostics are sorted, and `output.sort-order` changes that too. The input is rare, so it is not fixed.
 
 ### 5.9 Minimal and Advanced Example Configuration File
 

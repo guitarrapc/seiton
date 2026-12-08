@@ -10,7 +10,7 @@ seiton uses the first config that it finds:
 2. `SEITON_CONFIG`
 3. `.github/seiton.yaml`, `.github/seiton.yml`, `seiton.yaml`, `seiton.yml` under the current directory
 
-A config file is optional. An empty file is the same as no file. seiton searches only the current directory. In a nested repository, run seiton from that repository or pass `--config`.
+A config file is optional. An empty file gives the default settings, but seiton still uses it and does not read the files after it in this order. seiton searches only the current directory. In a nested repository, run seiton from that repository or pass `--config`.
 
 ```bash
 seiton init [--output PATH] [--force]   # create .github/seiton.yaml
@@ -114,7 +114,7 @@ exclusions:
 | Condition | Message |
 |---|---|
 | Unknown top-level key | `unknown top-level key '<key>'` (with `Did you mean '<key>'?` when one is close) |
-| Unknown rule ID | `unknown rule-id '<id>'. Did you mean '<suggestion>'?` |
+| Unknown rule ID | `unknown rule-id '<id>'` (with `Did you mean '<suggestion>'?` when one is close) |
 | Invalid severity | `severity must be one of info, warning, error` |
 | Unknown rule option | `unknown rule option '<key>'` |
 | Option of a different rule | `rule '<id>' does not accept '<key>' config key` |

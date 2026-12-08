@@ -103,6 +103,8 @@ public static class CliConfigBridge
                         : loaded.Fix.Images,
                 },
                 Network = loaded.Network,
+                Output = loaded.Output,
+                Discovery = loaded.Discovery,
             };
         }
 

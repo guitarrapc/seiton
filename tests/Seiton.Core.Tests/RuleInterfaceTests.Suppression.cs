@@ -726,6 +726,112 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
     }
 
+    // The value range of `run:` ends on its first line, so these diagnostics are behind it in the same step.
+    [Test]
+    public async Task DisableStep_DiagnosticBehindTheFirstLineOfRun_IsSuppressed()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                env:
+                    SYNCED_COSIGN_PRIVATE_KEY: ${{ secrets.SYNCED_COSIGN_PRIVATE_KEY }}
+                steps:
+                    # seiton: disable-step unredacted-secrets if-cond
+                    - name: Setup Cosign keys
+                      run: |
+                        set -eu
+                        echo "${SYNCED_COSIGN_PRIVATE_KEY}" > cosign.key
+                      if: ${{ true }}
+        """;
+
+        using var result = new LintEngine([new UnredactedSecretsRule(), new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is "unredacted-secrets" or "if-cond")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Count(x => x.Source == SuppressionSource.InlineStep)).IsEqualTo(2);
+    }
+
+    // The last step ends where a key of the job or the next job starts.
+    [Test]
+    public async Task DisableStep_OnTheLastStep_DoesNotSuppressTheJobKeysAndTheNextJob()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                steps:
+                    # seiton: disable-step if-cond
+                    - run: echo a
+                if: ${{ true }}
+            test:
+                if: ${{ true }}
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                steps:
+                    - run: echo b
+        """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Count(d => d.RuleId == "if-cond")).IsEqualTo(2);
+    }
+
+    // The comment is at the indent of the dash, where the next step item would end the step.
+    [Test]
+    public async Task DisableStep_CommentAtTheIndentOfTheDash_DoesNotEndTheStep()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                steps:
+                    # seiton: disable-step if-cond
+                    - run: echo a
+                    # a comment
+                      if: ${{ true }}
+        """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId == "if-cond")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Count(x => x.Source == SuppressionSource.InlineStep)).IsEqualTo(1);
+    }
+
+    // The dash is at the indent of the job keys, so the job `if:` behind the step is not indented more than the dash.
+    // The step `if:` shows that the directive applies to the step.
+    [Test]
+    public async Task DisableStep_StepsAtTheIndentOfTheJobKeys_EndsBeforeTheNextJobKey()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                steps:
+                # seiton: disable-step if-cond
+                - run: echo a
+                  if: ${{ true }}
+                if: ${{ true }}
+        """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Count(d => d.RuleId == "if-cond")).IsEqualTo(1);
+        await Assert.That(result.SuppressionSummary.Records.Count(x => x.Source == SuppressionSource.InlineStep)).IsEqualTo(1);
+    }
+
     [Test]
     public async Task DisableStep_DoesNotSuppressFollowingStep()
     {

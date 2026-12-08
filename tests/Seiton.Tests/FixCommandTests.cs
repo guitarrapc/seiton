@@ -2942,6 +2942,66 @@ public sealed class FixCommandTests
         await Assert.That(output).Contains("|     0 |");
     }
 
+    // runner-no-latest is on an earlier line than unpinned-uses, and unpinned-uses comes first in rule order. So the
+    // location order lists them the other way around.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task DryRun_ConfigSortOrderRule_ListsDiagnosticsInRuleOrder(bool enableImageNetwork)
+    {
+        var configPath = CreateConfigFile(
+            """
+            output:
+              sort-order: rule
+            """);
+        var filePath = CreateWorkflowFile(
+            """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: actions/checkout@v4
+            """);
+
+        try
+        {
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+
+            await FixCommand.RunAsync(
+                [filePath],
+                config: configPath,
+                stdinFilename: "stdin.yml",
+                ignore: [],
+                minSeverity: null,
+                format: OutputFormat.Text,
+                formatExplicitlySet: true,
+                oneline: true,
+                color: ColorMode.Never,
+                noColor: true,
+                verboseLevel: VerboseLevel.Off,
+                dryRun: true,
+                check: false,
+                enablePinNetwork: false,
+                enableImageNetwork: enableImageNetwork,
+                includeActions: false,
+                output: stdout,
+                error: stderr);
+
+            var text = stdout.ToString();
+            var unpinned = text.IndexOf("[unpinned-uses]", StringComparison.Ordinal);
+            var runner = text.IndexOf("[runner-no-latest]", StringComparison.Ordinal);
+            await Assert.That(unpinned).IsGreaterThanOrEqualTo(0).Because(text + stderr);
+            await Assert.That(runner).IsGreaterThan(unpinned).Because(text);
+        }
+        finally
+        {
+            DeleteContainingDirectory(filePath);
+            DeleteContainingDirectory(configPath);
+        }
+    }
+
     private static string CreateWorkflowFile(string yaml)
     {
         var dir = Path.Combine(Path.GetTempPath(), "Seiton.Tests", Guid.NewGuid().ToString("N"));
