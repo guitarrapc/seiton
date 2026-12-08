@@ -104,12 +104,12 @@ rules:
     output-commands:
       - tee
 
-  # Rule-specific: deny/allow uses references
+  # Rule-specific: deny replaces the built-in deny list; allow lists exceptions to deny
   forbidden-uses:
     deny:
       - "deprecated-org/*"
     allow:
-      - "approved-org/*"
+      - "deprecated-org/still-supported-action"
 
   # Rule-specific: assumed events for undefined variable checks in expressions
   expr-undefined-var:

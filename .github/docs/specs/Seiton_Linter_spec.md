@@ -224,7 +224,7 @@ Column definitions:
 | `archived-uses` | ✓ | — | Warn when `uses:` references archived repositories. |
 | `insecure-commands` | ✓ | — | Warn on unsafe command construction patterns in `run` scripts. |
 | `overprovisioned-secrets` | ✓ | — | Warn when secret distribution scope is broader than required. |
-| `forbidden-uses` | ✓ | — | Warn/Error when `uses:` references violate configured allow/deny patterns. |
+| `forbidden-uses` | ✓ | — | Warn when a `uses:` reference matches a `deny` pattern and no `allow` pattern (§5.8.6). |
 | `ref-version-mismatch` | ✓ | — | Warn when symbolic ref/version intent mismatches resolved commit lineage. |
 | `use-trusted-publishing` | ✓ | — | Warn when publishing flows do not use trusted publishing/OIDC-based provenance. |
 | `if-expr-wrapper` | ✓ | — | Warn when `if:` is missing `${{ }}` wrapper; auto-fix for single-line scalars. |
@@ -680,10 +680,10 @@ rules:
         refs: [main, master]
 
   forbidden-uses:
-    allow:
-      - actions/*
     deny:
       - some-org/*
+    allow:
+      - some-org/approved-action
 
   expr-undefined-var:
     assume-events:

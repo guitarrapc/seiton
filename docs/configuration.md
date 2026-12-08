@@ -560,9 +560,9 @@ rules:
 <a id="forbidden-usesdeny--allow"></a>
 #### `forbidden-uses.deny` / `forbidden-uses.allow`
 
-Wildcard policy patterns controlling denied and explicitly allowed `uses:` references for `forbidden-uses`.
+Wildcard patterns for the `uses:` references that `forbidden-uses` reports, and for exceptions to them.
 
-- `deny` lists the references that the rule reports. Without `deny`, the default `bad-org/*` applies.
+- `deny` lists the references that the rule reports. A non-empty `deny` replaces the default `bad-org/*`. It does not add to it. Without `deny`, the default applies.
 - `allow` lists exceptions to `deny`. It is not an allow-list: a reference that matches no `deny` pattern is not reported.
 
 ```yaml
