@@ -439,7 +439,7 @@ Default values:
 | `rules.<rule-id>.severity` | rule-defined default |
 | `rules.<rule-id>.<rule-specific-key>` | empty / no additions (see §5.8) |
 | `exclusions` | empty |
-| `fix.defaults.job-timeout-minutes` | `null` (no timeout auto-fix attachment) |
+| `fix.defaults.job-timeout-minutes` | not set (no timeout auto-fix attachment) |
 | `fix.pinning.enable-network` | `false` |
 | `fix.pinning.min-age-days` | `14` |
 | `fix.pinning.exclude-branches` | `main`, `master` |
@@ -1130,7 +1130,7 @@ fix:
       - "mcr.microsoft.com/**"
 ```
 
-- `fix.defaults.job-timeout-minutes`: integer or null. When set, `job-timeout-minutes-required` attaches auto-fix with this value. Null/missing or `<= 0` disables fix attachment.
+- `fix.defaults.job-timeout-minutes`: integer. When set, `job-timeout-minutes-required` attaches auto-fix with this value. A missing key or a value `<= 0` disables fix attachment. An explicit `null` is a configuration error, as for the other typed keys: omit the key instead.
 - `fix.pinning.enable-network`: when `true`, `unpinned-uses` diagnostics may receive network-resolved SHA fix payloads via the pin remediation engine. Default: `false`.
 - `fix.pinning.min-age-days`: minimum age in days before a tag is eligible for SHA pinning. Default: `14`. `0` disables the constraint.
 - `fix.pinning.exclude-branches`: branch names to never pin. Default: `["main", "master"]`.

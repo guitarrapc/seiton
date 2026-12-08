@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using System.Text.RegularExpressions;
 using Seiton.Commands;
 using Seiton.Output;
 
@@ -158,6 +159,77 @@ public sealed class RulesCommandTests
         await Assert.That(exitCode).IsEqualTo(ExitCode.FatalError);
         await Assert.That(stderr.ToString()).IsNotEqualTo(string.Empty);
         await Assert.That(stdout.ToString()).IsEqualTo(string.Empty);
+    }
+
+    [Test]
+    public async Task SkillRulesReference_TableMatchesRulesCommandOutput()
+    {
+        var originalConfig = Environment.GetEnvironmentVariable("SEITON_CONFIG");
+        var originalCurrentDirectory = Environment.CurrentDirectory;
+        var tempDirectory = Path.Combine(Path.GetTempPath(), "Seiton.Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDirectory);
+
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+
+        try
+        {
+            Environment.SetEnvironmentVariable("SEITON_CONFIG", null);
+            Environment.CurrentDirectory = tempDirectory;
+
+            var installCode = InstallCommand.Run(skills: true, target: "claude", output: null, force: false, ci: false, baseDirectory: tempDirectory, new StringWriter(), new StringWriter());
+            await Assert.That(installCode).IsEqualTo(ExitCode.Success);
+
+            var exitCode = RulesCommand.Run(config: null, format: OutputFormat.Json, output: stdout, error: stderr);
+            await Assert.That(exitCode).IsEqualTo(ExitCode.Success);
+
+            // Each catalog rule as the skill table writes it: | id | severity | fix | scope | default |
+            var expected = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            using var document = JsonDocument.Parse(stdout.ToString());
+            foreach (var rule in document.RootElement.EnumerateArray())
+            {
+                var supportsWorkflow = rule.GetProperty("supportsWorkflow").GetBoolean();
+                var supportsAction = rule.GetProperty("supportsAction").GetBoolean();
+                var scope = supportsWorkflow && supportsAction ? "both" : supportsWorkflow ? "workflow" : "action";
+                var fix = rule.GetProperty("supportsAutoFix").GetBoolean() ? "yes" : "no";
+                var state = rule.GetProperty("enabled").GetBoolean() ? "on" : "opt-in";
+                expected[rule.GetProperty("id").GetString()!] = $"{rule.GetProperty("defaultSeverity").GetString()} | {fix} | {scope} | {state}";
+            }
+
+            var rulesPath = Path.Combine(tempDirectory, ".claude", "skills", "seiton", "references", "rules.md");
+            var documented = new SortedDictionary<string, string>(StringComparer.Ordinal);
+            foreach (Match match in Regex.Matches(File.ReadAllText(rulesPath), @"^\| ([a-z0-9-]+) \| (\w+) \| (\w+) \| ([\w-]+) \| ([\w-]+) \|\s*$", RegexOptions.Multiline))
+            {
+                documented[match.Groups[1].Value] = $"{match.Groups[2].Value} | {match.Groups[3].Value} | {match.Groups[4].Value} | {match.Groups[5].Value}";
+            }
+
+            var mismatches = new List<string>();
+            foreach (var (id, value) in expected)
+            {
+                if (!documented.TryGetValue(id, out var row))
+                    mismatches.Add($"missing: {id} | {value}");
+                else if (row != value)
+                    mismatches.Add($"stale: {id} | {row} (expected {value})");
+            }
+
+            foreach (var id in documented.Keys)
+            {
+                if (!expected.ContainsKey(id))
+                    mismatches.Add($"unknown: {id}");
+            }
+
+            await Assert.That(string.Join("\n", mismatches)).IsEqualTo(string.Empty);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SEITON_CONFIG", originalConfig);
+            Environment.CurrentDirectory = originalCurrentDirectory;
+
+            if (Directory.Exists(tempDirectory))
+            {
+                Directory.Delete(tempDirectory, recursive: true);
+            }
+        }
     }
 
     private static JsonElement FindRule(JsonElement root, string ruleId)
