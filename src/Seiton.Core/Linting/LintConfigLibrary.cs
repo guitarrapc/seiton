@@ -66,7 +66,7 @@ public static class LintConfigLibrary
           #   output-commands:
           #     - tee
 
-          # Report uses references that match deny. A deny list replaces the default (bad-org/*).
+          # Report uses references that match deny. A non-empty deny list replaces the default (bad-org/*).
           # Patterns in allow are exceptions to deny, not an allow-list.
           # forbidden-uses:
           #   deny:

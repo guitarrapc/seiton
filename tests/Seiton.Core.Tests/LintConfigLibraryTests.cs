@@ -37,7 +37,7 @@ public sealed class LintConfigLibraryTests
         await Assert.That(outputIndent).IsEqualTo(rulesIndent);
     }
 
-    // allow lists exceptions to deny, and a deny list replaces the default (Linter spec §5.8.6).
+    // allow lists exceptions to deny, and a non-empty deny list replaces the default (Linter spec §5.8.6).
     [Test]
     public async Task GenerateTemplateYaml_ForbiddenUsesExample_AllowIsAnExceptionToDeny()
     {

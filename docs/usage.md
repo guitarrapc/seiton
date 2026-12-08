@@ -728,11 +728,11 @@ On Windows runners, use `dotnet tool exec --yes seiton@1.9.0` instead of `dnx`. 
 
 ### Docker
 
-Docker on a hosted runner also picks up `GITHUB_ACTIONS` when the job sets it (default for `runs-on: ubuntu-latest`). Pass `-e GITHUB_STEP_SUMMARY` to write the job summary.
+The command passes `--format github-actions`, because a container sees a variable of the runner, such as `GITHUB_ACTIONS`, only when `docker run` passes it with `-e`. This command does not write the job summary, because the summary file is on the runner, outside the mounted directory. Seiton prints the summary to stderr, in the step log, instead. To get the job summary, use setup-seiton or the .NET tool.
 
 ```yaml
 - name: Run seiton in Docker
-  run: docker run --rm -v "$PWD:/repo:ro" -e GITHUB_ACTIONS -e GITHUB_STEP_SUMMARY ghcr.io/guitarrapc/seiton:latest --format github-actions
+  run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:latest --format github-actions
 ```
 
 
@@ -769,7 +769,7 @@ jobs:
         run: seiton --format sarif > seiton.sarif
 
       - name: Upload SARIF
-        uses: github/codeql-action/upload-sarif@ce28f5bb42d3534e5d0f3a320ca0b28ee32a72d0 # v3
+        uses: github/codeql-action/upload-sarif@03e4368ac7daa2bd82b3e85262f3bf87ee112f57 # v3.36.0
         if: always()
         with:
           sarif_file: seiton.sarif
@@ -808,7 +808,7 @@ jobs:
         run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.9.0 --format sarif > seiton.sarif
 
       - name: Upload SARIF
-        uses: github/codeql-action/upload-sarif@ce28f5bb42d3534e5d0f3a320ca0b28ee32a72d0 # v3
+        uses: github/codeql-action/upload-sarif@03e4368ac7daa2bd82b3e85262f3bf87ee112f57 # v3.36.0
         if: always()
         with:
           sarif_file: seiton.sarif

@@ -2,11 +2,11 @@
 
 ## Goal
 
-Fix the problems that the review of the `seiton` skill references found outside its scope. The review checked `src/Seiton/Skills/references/` against the code. This branch fixes what the review found in the references and in the code that they describe. The items below are the rest. Each item says what Seiton does today, how to change it, and how to test the change.
+Fix the problems that the review of the `seiton` skill references found outside its scope. The review checked `src/Seiton/Skills/references/` against the code. #249 fixed what the review found in the references and in the code that they describe. The items below are the rest. Each item says what Seiton does today, how to change it, and how to test the change.
 
 ## Status
 
-Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of this branch (`worktree-skill-review-fixes`). R1 is done: #250 merged it into `main` on 2026-12-09 (`9f8ceee4`). R6 is done on the branch `claude/skill-eval-followups` (`c777f48f`), which is not merged yet. No other item is started.
+Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of `worktree-skill-review-fixes`, which #249 merged into `main` (`32e9f5c6`). "This branch" in the text below is that branch. R1 is done: #250 merged `claude/fix-spec-cleanup-findings` into `main` on 2026-12-09 (`9f8ceee4`). R6 is done on the branch `claude/skill-eval-followups` (`c777f48f`), which is not merged yet. No other item is started.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
