@@ -559,26 +559,38 @@ internal static class ActionRefHelpers
     }
 
     /// <summary>
-    /// Picks the root that <c>./</c> starts from: the nearer of the directory above <c>.github/</c> and the repository root.
-    /// The nearer root keeps a nested copy of a repository on its own root.
-    /// It also keeps a checkout directory named <c>.github</c>, such as an organization's <c>.github</c> repository, from being taken for the marker.
+    /// Picks the root that <c>./</c> starts from: the directory above the last <c>.github/</c> of the file path, else the repository root.
+    /// The directory above <c>.github/</c> wins over a nearer <c>.git</c>, so a repository checked out or added as a submodule under <c>.github/</c> resolves from the outer workspace, as GitHub does.
+    /// The exception is a checkout directory named <c>.github</c>, such as an organization's <c>.github</c> repository: there the last <c>.github/</c> of the path is the checkout itself.
     /// </summary>
-    /// <param name="githubDirectoryRoot">The directory above the last <c>.github/</c> of the file path, or null when the path has none.</param>
+    /// <param name="githubDirectoryRoot">The directory above the last <c>.github/</c> of the file path, or null or empty when the path has none.</param>
     /// <param name="repositoryRoot">The repository root of the file, or null or empty when it has none.</param>
     internal static string? SelectLocalReferenceRoot(string? githubDirectoryRoot, string? repositoryRoot)
     {
-        if (string.IsNullOrEmpty(repositoryRoot))
+        if (string.IsNullOrEmpty(githubDirectoryRoot))
         {
-            return githubDirectoryRoot;
+            return string.IsNullOrEmpty(repositoryRoot) ? null : repositoryRoot;
         }
 
-        if (githubDirectoryRoot is null)
+        return !string.IsNullOrEmpty(repositoryRoot) && IsGithubDirectoryOf(repositoryRoot, githubDirectoryRoot)
+            ? repositoryRoot
+            : githubDirectoryRoot;
+    }
+
+    /// <summary>Whether <paramref name="repositoryRoot"/> is the <c>.github</c> directory right below <paramref name="githubDirectoryRoot"/>.</summary>
+    private static bool IsGithubDirectoryOf(string repositoryRoot, string githubDirectoryRoot)
+    {
+        const string githubDirectory = "/.github";
+        if (!repositoryRoot.EndsWith(githubDirectory, StringComparison.OrdinalIgnoreCase)
+            || !Path.IsPathFullyQualified(repositoryRoot)
+            || !Path.IsPathFullyQualified(githubDirectoryRoot))
         {
-            return repositoryRoot;
+            return false;
         }
 
-        // Both are directories above the file, so the longer path is the nearer one.
-        return githubDirectoryRoot.Length >= repositoryRoot.Length ? githubDirectoryRoot : repositoryRoot;
+        // The file path can keep a .. segment or a short name, which the repository root does not have.
+        var parent = Path.GetFullPath(NormalizeRootPrefix(repositoryRoot[..^githubDirectory.Length]));
+        return FileSystemPathComparer.Equals(NormalizePath(parent), NormalizePath(Path.GetFullPath(githubDirectoryRoot)));
     }
 
     internal static bool TryGetRepositoryRoot(string filePath, out string repositoryRoot)

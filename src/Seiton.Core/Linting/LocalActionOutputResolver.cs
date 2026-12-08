@@ -105,10 +105,10 @@ internal sealed class LocalActionOutputResolver
             return null;
         }
 
-        // Guard against path traversal: resolved path must remain under the repository root
-        // (or the base directory when the repository root is unknown).
-        // Uses ../relative are valid within the repo, so check against repo root when available.
-        var traversalBase = _githubDirectoryRoot ?? _repositoryRoot ?? baseDirectory;
+        // Guard against path traversal: resolved path must remain under the root that ./ starts from
+        // (or the base directory when there is none).
+        // Uses ../relative are valid within the repo, so check against that root when available.
+        var traversalBase = ActionRefHelpers.SelectLocalReferenceRoot(_githubDirectoryRoot, _repositoryRoot) ?? baseDirectory;
         var relativeToBase = Path.GetRelativePath(traversalBase, resolvedPath);
         var isTraversal = string.Equals(relativeToBase, "..", StringComparison.Ordinal)
             || relativeToBase.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)

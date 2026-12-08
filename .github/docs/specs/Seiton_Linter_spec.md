@@ -257,18 +257,15 @@ This policy applies only to cycle diagnostics. Other `needs-graph` diagnostics (
 
 **Design decision**: A local `uses:` reference that begins with `./` resolves from the repository root (DP-GITHUB-TRUTH). GitHub reads a step's `./` from the workspace, which is the checked-out repository, also in a composite action. It reads a reusable workflow's `./` from the caller's repository at the caller's commit. This applies wherever the analyzed file lives: `.github/workflows/`, `.github/actions/`, or an action directory outside `.github/`.
 
-The base directory is the nearer of these two directories above the analyzed file:
+The base directory is the directory immediately above the last `/.github/` in the analyzed file path. A nested copy of a repository, for example a test fixture, keeps its own root. A file whose path has no `/.github/` uses the repository root that `$/` uses (below). A standalone file with neither uses its own directory.
 
-- The directory immediately above the last `/.github/` in the analyzed file path.
-- The repository root that `$/` uses (below).
+The directory above `/.github/` wins over a nearer `.git`. A repository checked out or added as a submodule under `.github/` has its own `.git`, but GitHub reads `./` from the outer workspace. The exception is a checkout directory named `.github`, such as an organization's `.github` repository. There the last `/.github/` of the path is the checkout itself, so the repository root is the base.
 
-A standalone file with neither root uses its own directory.
-
-The nearer root keeps a nested copy of a repository, for example a test fixture, on its own root. It also keeps a checkout directory named `.github`, such as an organization's `.github` repository, on its own root, because its `.git` is nearer than the directory above it. The cost is that `./` and `$/` differ for an action stored under a nested `.github` directory: `./` resolves from the directory above that `.github`, and `$/` from the repository root.
+The cost is that `./` and `$/` differ for a file under a nested `.github` directory: `./` resolves from the directory above that `.github`, and `$/` from the repository root.
 
 A reference that begins with `../` resolves relative to the analyzed file's directory.
 
-Lesson learned: earlier versions resolved only `./.github/` from the repository root, and every other `./` path from the analyzed file's directory. They reported `uses: ./` and `uses: ./sub` as missing paths although GitHub runs them.
+Lesson learned: earlier versions resolved only `./.github/` from the repository root, and every other `./` path from the analyzed file's directory. They reported `uses: ./` and `uses: ./sub` in a workflow although GitHub runs them.
 
 A `uses:` reference beginning with `$/` resolves from the repository root on GitHub.com. The prefix is removed before filesystem lookup. Repository root discovery prefers the nearest Git worktree marker (`.git` directory or file), then falls back to the directory above `/.github/` for standalone workflow inputs. This supports composite actions stored outside `.github/` and avoids treating an unrelated nested `.github` directory as the repository boundary.
 

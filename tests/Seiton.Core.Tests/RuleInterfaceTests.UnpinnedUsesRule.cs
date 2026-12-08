@@ -1057,4 +1057,46 @@ public sealed partial class RuleInterfaceTests
             Directory.Delete(parentDir, recursive: true);
         }
     }
+
+    // A submodule under .github/ has its own .git, nearer than the outer one, but GitHub reads ./ from the outer workspace.
+    // ./common exists only in the submodule, so it is missing from the workspace.
+    [Test]
+    public async Task RuleRegression_UnpinnedUsesRule_DotSlashPathInRepositoryInsideGithubDirectory_ResolvesFromOuterRoot()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-unpinned-nested-git-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var nestedDir = Path.Combine(rootDir, ".github", "actions", "private");
+        var actionPath = Path.Combine(nestedDir, "setup", "action.yml");
+
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(rootDir, ".git"));
+            Directory.CreateDirectory(Path.Combine(nestedDir, "setup"));
+            Directory.CreateDirectory(Path.Combine(nestedDir, "common"));
+            File.WriteAllText(Path.Combine(nestedDir, ".git"), "gitdir: ../../../.git/modules/private");
+            File.WriteAllText(Path.Combine(nestedDir, "common", "action.yml"), "name: A\ndescription: A\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n");
+            File.WriteAllText(actionPath, NormalizeYaml("""
+            name: Setup
+            description: Setup action
+            runs:
+              using: composite
+              steps:
+                - uses: ./.github/actions/private/common
+                - uses: ./common
+            """), Encoding.UTF8);
+
+            using var result = new LintEngine([new UnpinnedUsesRule()])
+                .Check(File.ReadAllBytes(actionPath), actionPath);
+
+            var pathWarnings = result.Diagnostics
+                .Where(static x => x.RuleId == "unpinned-uses" && x.Message.Contains("local action path", StringComparison.Ordinal))
+                .Select(static x => x.Message)
+                .ToArray();
+
+            await Assert.That(pathWarnings).IsEquivalentTo(["local action path './common' does not exist"]);
+        }
+        finally
+        {
+            Directory.Delete(rootDir, recursive: true);
+        }
+    }
 }
