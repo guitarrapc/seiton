@@ -644,7 +644,7 @@ Selected rules accept rule-specific configuration keys within the `rules.<rule-i
 - Where a rule accepts an additive list, merge behavior is set union (`effective = built-in U user-provided`) with deterministic deduplication.
 - Duplicate entries after normalization are ignored.
 - Invalid entries must produce configuration error with enough location/context for users to fix input.
-- Extension never removes built-in defaults.
+- Extension never removes built-in defaults. The exception is `forbidden-uses` `deny`: a non-empty list replaces the built-in list (§5.8.6).
 
 Non-normative example configuration shape:
 
@@ -775,6 +775,7 @@ An effective `cache-mode` of `read` or `none` does **not** suppress the write-ca
 
 #### 5.8.6 `forbidden-uses` — `allow` / `deny`
 
+- A pattern matches the `owner/repo` of a remote `uses:` reference, without a sub-path or `@ref`. Both are compared in ASCII lower case.
 - `deny` defines the patterns that the rule reports. A non-empty `deny` replaces the built-in list (`bad-org/*`). When `deny` is omitted or empty, the built-in list applies.
 - `allow` defines exceptions to `deny`. A reference that matches both is not reported (an info diagnostic with `--verbose`). There are no built-in allow patterns.
 - `allow` is not an allow-list. A reference that matches no `deny` pattern is not reported, also when it matches no `allow` pattern.

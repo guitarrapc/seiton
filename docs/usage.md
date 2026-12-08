@@ -728,7 +728,7 @@ On Windows runners, use `dotnet tool exec --yes seiton@1.9.0` instead of `dnx`. 
 
 ### Docker
 
-The command passes `--format github-actions`, because a container sees a variable of the runner, such as `GITHUB_ACTIONS`, only when `docker run` passes it with `-e`. This command does not write the job summary, because the summary file is on the runner, outside the mounted directory. Seiton prints the summary to stderr, in the step log, instead. To get the job summary, use setup-seiton or the .NET tool.
+The command passes `--format github-actions`, because a container sees a variable of the runner, such as `GITHUB_ACTIONS`, only when `docker run` passes it with `-e`. This command does not write the job summary. Seiton prints the summary to stderr, in the step log, instead. To get the job summary, use setup-seiton or the .NET tool.
 
 ```yaml
 - name: Run seiton in Docker

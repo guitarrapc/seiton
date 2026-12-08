@@ -40,7 +40,7 @@ jobs:
         run: seiton --include-actions
 
       # Alternative (containerized run): Use this instead of setup-seiton if needed.
-      # This step does not mount the job summary file, so the summary goes to the step log.
+      # This step does not write the job summary. The summary goes to the step log.
       # - name: Run seiton (Docker)
       #   run: |
       #     docker run --rm  -v "$PWD:/repo:ro" -e GITHUB_ACTIONS ghcr.io/guitarrapc/seiton:v1.9.0 --include-actions

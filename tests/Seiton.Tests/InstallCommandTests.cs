@@ -617,7 +617,8 @@ public sealed class InstallCommandTests
         var start = Array.FindIndex(lines, line => line.TrimEnd('\r') == "  # code-scanning:");
         await Assert.That(start).IsGreaterThan(0);
 
-        // Remove one level of comment from the job: "  #   runs-on" becomes "    runs-on".
+        // A user enables the job by removing one level of comment.
+        // Its Docker alternative has two levels, so it stays a comment and the lint sees only the job.
         for (var i = start; i < lines.Length; i++)
         {
             var line = lines[i];

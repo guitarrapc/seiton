@@ -104,7 +104,7 @@ rules:
     output-commands:
       - tee
 
-  # Rule-specific: deny replaces the built-in deny list; allow lists exceptions to deny
+  # Rule-specific: a non-empty deny replaces the built-in deny list. Patterns in allow are exceptions to deny.
   forbidden-uses:
     deny:
       - "deprecated-org/*"

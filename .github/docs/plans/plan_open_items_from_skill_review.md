@@ -6,7 +6,7 @@ Fix the problems that the review of the `seiton` skill references found outside 
 
 ## Status
 
-Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of `worktree-skill-review-fixes`, which #249 merged into `main` (`32e9f5c6`). "This branch" in the text below is that branch. R1 is done: #250 merged `claude/fix-spec-cleanup-findings` into `main` on 2026-12-09 (`9f8ceee4`). R6 is done on the branch `claude/skill-eval-followups` (`c777f48f`), which is not merged yet. No other item is started.
+Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of `worktree-skill-review-fixes`, which #249 merged into `main` (`32e9f5c6`). "This branch" in the text below is that branch. R1 is done: #250 merged `claude/fix-spec-cleanup-findings` into `main` on 2026-12-09 (`9f8ceee4`). R6 is done on the branch `claude/skill-eval-followups`, which is not merged yet. No other item is started.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
@@ -115,6 +115,8 @@ If `--ignore` should also match the rule ID, that is a behavior change that hide
 **Tests.** A process test: `seiton -- <file>` lints the file, or exits with 2.
 
 ### 1.6 R6: `forbidden-uses` docs that R1 does not fix
+
+**Done** on `claude/skill-eval-followups`. The examples use an `allow` pattern inside a `deny` pattern, `docs/rules.md` says "warning", and the docs say that a non-empty `deny` replaces the default. The text below describes the docs before the change.
 
 **Seiton today.** `allow` lists exceptions to `deny` (Linter spec §5.8.6). These places still show `allow` as an allow-list, or the rule as an error:
 

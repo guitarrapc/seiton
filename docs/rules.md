@@ -3241,7 +3241,7 @@ rules:
 
 **Configuration:**
 
-- `deny`: wildcard patterns for the references to report. A non-empty `deny` replaces the default `bad-org/*`. It does not add to it.
+- `deny`: wildcard patterns for the references to report. A pattern matches the `owner/repo` of a reference, without a sub-path or `@ref`. A non-empty `deny` replaces the default `bad-org/*`. It does not add to it.
 - `allow`: exceptions to `deny`. It is not an allow-list: a reference that matches no `deny` pattern is not reported.
 - See: [configuration.md#forbidden-usesdeny--allow](configuration.md#forbidden-usesdeny--allow)
 

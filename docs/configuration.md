@@ -560,7 +560,7 @@ rules:
 <a id="forbidden-usesdeny--allow"></a>
 #### `forbidden-uses.deny` / `forbidden-uses.allow`
 
-Wildcard patterns for the `uses:` references that `forbidden-uses` reports, and for exceptions to them.
+Wildcard patterns for the `uses:` references that `forbidden-uses` reports, and for exceptions to them. A pattern matches the `owner/repo` of a reference, without a sub-path or `@ref`.
 
 - `deny` lists the references that the rule reports. A non-empty `deny` replaces the default `bad-org/*`. It does not add to it. Without `deny`, the default applies.
 - `allow` lists exceptions to `deny`. It is not an allow-list: a reference that matches no `deny` pattern is not reported.
