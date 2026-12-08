@@ -1,0 +1,172 @@
+# Plan: Open items from the review of the skill references (2026-12)
+
+## Goal
+
+Fix the problems that the review of the `seiton` skill references found outside its scope. The review checked `src/Seiton/Skills/references/` against the code. This branch fixes what the review found in the references and in the code that they describe. The items below are the rest. Each item says what Seiton does today, how to change it, and how to test the change.
+
+## Status
+
+Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of this branch (`worktree-skill-review-fixes`). No item is started.
+
+| ID | Priority | Item | Origin | Owner decision needed |
+|---|---|---|---|---|
+| R1 | High | Merge `claude/fix-spec-cleanup-findings` | Found during the review | **Yes** (whether and when to merge) |
+| R2 | Medium | The `checkout-persist-credentials` fix breaks a workflow when a `with:` value is an alias | CLI run on 2026-12-09 | No |
+| R3 | Medium | `disable-step` fails when the range of the step starts on a line with `-` | Linter spec §5.5 "Still open", CLI run on 2026-12-09 | No |
+| R4 | Medium | `docs/usage.md` shows `--ignore` with rule IDs, which hides nothing | Review | No for the docs. **Yes** to make `--ignore` match rule IDs |
+| R5 | Medium | Arguments after `--` are ignored without a message | Review | **Yes** (read them as files, or reject them) |
+| R6 | Low | `forbidden-uses` examples and wording that R1 does not fix | Review | No |
+| R7 | Low | An anchored step reused under different shells gets the fix for one shell | Linter spec §5.8.13 "Still open" | No |
+| R8 | Low | CLI tests that change the working directory use different parallel keys | Review | No |
+
+A related item is in another plan: O3 in `plan_follow_github_actions_spec_open_items.md` (`disable-next-line` and `if-cond` on a `|-` block scalar).
+
+## 1. Work items
+
+### 1.1 R1: Merge `claude/fix-spec-cleanup-findings`
+
+**Seiton today.** The local branch `claude/fix-spec-cleanup-findings` has 4 commits that are not on `main`, and it has no pull request (checked 2026-12-09). It starts from `44b7c8fb`, two commits behind `main`. Its last commit (`9cd491a2`) fixes the findings of its own adversarial review. It contains:
+
+- VYaml 1.6.2. The parser takes the position of a scalar from the event range and no longer searches the source.
+- `fix.images.exclude-images` and `ignore-images` match a Docker Hub official image by its short name (`ubuntu` for `library/ubuntu`).
+- `Seiton.Update` commands exit with the code that they return.
+- `--format` has no `-f` alias, so a `-f` value no longer counts as an explicit `--format`.
+- `forbidden-uses`: the allow-list branch is removed. It never ran, because `deny` falls back to `bad-org/*`. The docs say that `allow` lists exceptions to `deny`.
+
+**Overlap with this branch.**
+
+- `Seiton_Linter_spec.md` §5.8.6: both branches rewrite the same bullets with the same meaning, so the merge conflicts. Keep the four bullets of the other branch, and add to its first bullet that a non-empty `deny` replaces the default. `Seiton_Configuration_spec.md` on this branch refers to §5.8.6 for that rule.
+- `docs/configuration.md`: the changes do not overlap. This branch changes the `forbidden-uses` row of the rule table. The other branch adds bullets to the `forbidden-uses` section. After the merge, read both and make sure that they agree.
+- `src/Seiton/Program.cs`: the changes do not overlap. This branch changes the top-level statements. The other branch changes the `--format` parameters.
+
+**Change.** Open a pull request for the branch and merge it, before R6. Merge `main` into it first. Then run the full `dotnet test`.
+
+### 1.2 R2: `checkout-persist-credentials` fix and an alias in `with:`
+
+**Seiton today.** When an input value under `with:` is an alias, the fix inserts `persist-credentials: false` at the anchor, not under `with:`. Reproduced on 2026-12-09 with `tests/Seiton.Core.Tests/fixtures/schema/actionlint/testdata/ok/anchors.yaml`:
+
+```yaml
+  test2: &job
+    runs-on: &runner windows-latest
+    # ...
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: *runner
+```
+
+`seiton --fix` inserted `persist-credentials: false` 8 times under `test2:`, in front of `runs-on:`. The file was valid before the fix and had 16 `syntax-check` errors after it.
+
+The fix inserts the line in front of the first input, and it finds that input by the offset of its value. The value of an alias is the anchored value, which is on the `runs-on:` line here. The diagnostic stays after each pass, so each of the 8 fix passes inserts the line again.
+
+The fix writes an invalid workflow, which DP-SAFE-FIX does not allow.
+
+**Change.** Find the insert line from the input key, not from its value. Offer no fix when that line is not inside the `with:` block of the step. `runner-no-latest` already leaves anchored and aliased labels unchanged (Linter spec §4.5.6). Check the other fixes that take a position from the range of a value, because the range of an alias value is the range of the anchored value.
+
+**Tests.** Fix mode on the anchors fixture adds no `syntax-check` error. A step whose first input under `with:` is an alias gets the line under `with:`, or no fix. A step without aliases gets the same fix as today.
+
+### 1.3 R3: `disable-step` and a step range that starts with `-`
+
+**Seiton today.** `disable-step` finds the step item by walking up from the first line of the range of the step. That range covers one key or value of the step (Linter spec §5.5). When its first line starts with `-`, that line is taken for the step item. Two forms do this:
+
+- A `wait:` step with a block sequence of targets. The range of a `wait` step is its first target. Reproduced on 2026-12-09:
+
+  ```yaml
+        # seiton: disable-step if-cond
+        - wait:
+            - svc
+  ```
+
+  `syntax-check` reports "disable-step requires a following step item in the same steps sequence" at the directive, and nothing is suppressed. `wait: [svc]` works.
+
+- A block scalar `run:` whose first content line starts with `-`. Linter spec §5.5 records this as "Still open" and calls the input rare.
+
+A block sequence under `wait:` is an ordinary YAML form, so the "rare" reason in §5.5 does not hold for it.
+
+**Change.** Bind the directive to the start of the step item, not to the start of the range of the step. Keep the line of the step item with the step when the parser reads it. Do not change the range of the step, because the rules report at it. Remove the "Still open (disable-step)" paragraph from §5.5.
+
+Another option is to set the range of a `wait` step to its key, as for `wait-all` and `parallel`. That fixes only the first form and moves the diagnostics of `wait` steps, so it is not recommended.
+
+**Tests.** Both forms above are suppressed. A directive before a list under `with:` still binds to the step that owns the list (`DisableStep_NestedSequenceBeforeRun_BindsStepItemNotNestedItem`). The parser change adds data to each step. Check the allocated bytes of `CoreParsingBenchmark` and `CoreLintBenchmark`.
+
+### 1.4 R4: `--ignore` examples with rule IDs
+
+**Seiton today.** `--ignore` hides a diagnostic when its message contains the text (`DiagnosticsIgnoreFilter.IsMessageIgnored`, called from `CheckCommand.cs` and `FixCommand.cs`). A message does not contain the rule ID. `docs/usage.md` shows `seiton --ignore 'runner-label'` and `seiton --ignore 'runner-label' --ignore 'unpinned-uses'`. These hide nothing. Checked on 2026-12-09: with `--ignore unpinned-uses`, the `unpinned-uses` warning is still reported.
+
+**Change.** Replace the two examples with message text. Show how to turn a rule off: `rules.<id>.enabled: false` in the config file, or an inline directive. The skill reference `inline-suppression.md` already describes `--ignore` correctly.
+
+If `--ignore` should also match the rule ID, that is a behavior change that hides more than today. It needs the owner's decision.
+
+**Tests.** None for the docs. If `--ignore` changes, add a process test for a rule ID.
+
+### 1.5 R5: Arguments after `--`
+
+**Seiton today.** The CLI framework keeps the arguments after `--` apart, and Seiton never reads them. `seiton -- ci.yml` ignores `ci.yml` and looks for workflows from the current directory. Checked on 2026-12-09 in a directory without workflows: the CLI printed "no workflow files found" and exited with 0. A CI script that puts `--` before a file name that starts with `-` lints nothing and passes.
+
+**Change.** The owner chooses one:
+
+- Read the arguments after `--` as files. This is the usual meaning of `--`.
+- Reject them with exit code 2 (`ExitCode.InvalidOptions`) and a message.
+
+`CliIgnoreArgs.MergeRepeated` already leaves the arguments after `--` unchanged.
+
+**Tests.** A process test: `seiton -- <file>` lints the file, or exits with 2.
+
+### 1.6 R6: `forbidden-uses` docs that R1 does not fix
+
+**Seiton today.** `allow` lists exceptions to `deny` (Linter spec §5.8.6). These places still show `allow` as an allow-list, or the rule as an error:
+
+- The example in `Seiton_Configuration_spec.md` has `deny: "deprecated-org/*"` and `allow: "approved-org/*"`. The `allow` pattern matches nothing that `deny` matches, so it does nothing.
+- The `seiton init` template (`LintConfigLibrary.cs`) has `allow: actions/*` with `deny: some-untrusted-org/*`. It has the same problem.
+- The `forbidden-uses` section of `docs/rules.md` says "Errors or warns (per policy)", "violate configured allow/deny patterns", and "explicitly allowed", and the example has the comment `# ERROR: denied by policy`. The rule reports only warnings.
+
+**Change.** Use an `allow` pattern that is an exception inside a `deny` pattern, as R1 does in `docs/configuration.md` (`deprecated-org/still-supported-action`). Say "warning" in `docs/rules.md`. The template is under `src/`, so follow test-first.
+
+**Tests.** The template still validates (`LintConfigLibraryTests`).
+
+### 1.7 R7: Anchored step under different shells
+
+**Seiton today.** Linter spec §5.8.13 records this as "Still open". Reproduced on 2026-12-09 with the anchors fixture and the default sort order: the anchored step `run: echo ${{ env.R }}` is in the job `test1`, which uses bash, and is reused in `test2`, which uses pwsh. The fix wrote `echo $env:R`, the pwsh form, into the bash job. The diagnostics of the two jobs are equal, and only one of them is kept with its fix. `output.sort-order` changes which one.
+
+**Change.** When equal diagnostics carry different fixes, keep the diagnostic and drop the fix (DP-SAFE-FIX). The output then does not depend on the sort order (DP-ACTIONABLE). Remove the "Still open" paragraph from §5.8.13.
+
+**Tests.** In the anchors fixture, the anchored step gets no fix, and its diagnostic is still reported. Equal diagnostics with equal fixes keep the fix.
+
+### 1.8 R8: Parallel keys of CLI tests
+
+**Seiton today.** TUnit runs tests with different `NotInParallel` keys at the same time. These tests change process state under different keys:
+
+- `CheckCommandTests` sets `Environment.CurrentDirectory` under the key `Console`.
+- `FixCommandTests` changes the working directory, and `CliConfigBridgeTests` sets `SEITON_FORMAT` and `GITHUB_ACTIONS`, under the key `ProcessState`.
+- `FeedbackMigrationCliTests` changes the working directory under the key `FeedbackMigrationFixture`.
+
+Two of them can run at the same time, and a test can then find the config file of another test's directory. No failure was seen.
+
+**Change.** Put every test that changes the working directory or the environment under one key. A test that also redirects the console needs both keys. Check how the TUnit version in use accepts more than one key.
+
+**Tests.** The full `dotnet test` passes several times in a row.
+
+## 2. Order
+
+| Step | Content | Why here |
+|---|---|---|
+| 1 | R1 | Removes the conflicts before other work changes the same files |
+| 2 | R2 | The fix writes an invalid workflow |
+| 3 | R3 | A documented directive fails on an ordinary form |
+| 4 | R4 | The docs show commands that do nothing |
+| 5 | R6 | After R1 |
+| 6 | R5 | After the owner decides |
+| 7 | R7, R8 | Rare input, or no failure seen |
+
+## 3. Not planned
+
+| Item | Reason |
+|---|---|
+| `--ignore` after a file name | With no other `--ignore`, the CLI reads it as a file and stops with "file not found: --ignore". With an `--ignore` before the file, this branch joins both values, so the command works. Finding the first file needs a list of the options that take a value. The failure is not silent |
+| A double-quoted scalar in a step, continued on a line that is not indented more than the dash of the step | The line ends the `disable-step` scope early. YAML 1.2 does not allow a continuation line at that indent (DP-REALISTIC) |
+
+## 4. Verification
+
+- Follow `.claude/skills/test-first-development/SKILL.md` for each change under `src/` (R2, R3, R5, R6, R7): a failing test first, then the change, then the full `dotnet test`.
+- Performance gate for R3 and R7: allocated bytes are the criterion, with no increase on the clean path. Compare the mean only between two worktrees, back to back.
+- When a change touches the skill references, keep `src/Seiton/Skills`, `.claude/skills/seiton`, and `.agents/skills/seiton` identical.
