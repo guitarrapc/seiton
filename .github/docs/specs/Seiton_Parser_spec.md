@@ -298,7 +298,12 @@ Parse-time validation (expressions, numbers, closed value sets) reads the decode
 
 Not kept: a node made from a key (a job ID, an input name), and an event name written as a value (`on: "pu\x73h"`). They are listed under "Still open".
 
-**How a scalar is located**: the YAML reader reports the source range of each scalar with text and each alias. A null word, an empty quoted scalar and a block scalar without lines have text too. The range gives the start and the slice, without the quotes of a quoted scalar. The text is read only for what the range does not give: the first line of a block scalar, whose slice leaves out the header and the indentation, and the blanks that the reader writes as NUL bytes. An empty scalar without text has no range, and it is placed behind the scalar before it.
+**How a scalar is located**: the YAML reader reports the source range of each scalar with text and each alias. A null word, an empty quoted scalar and a block scalar without lines have text too. The start and the slice are two separate results:
+
+- The range gives the start of each scalar with text, also of a null word (`null`, `~`).
+- The range gives the slice, without the quotes of a quoted scalar. The exception is a null word: its slice is empty and sits behind the scalar before it. In `a: null`, the value starts at offset 3, and its slice is the empty slice at offset 1.
+- The text is read only inside the range, for what the range does not give: the first line of a block scalar, whose slice leaves out the header and the indentation, the blanks that the reader writes as NUL bytes, and the part of a quoted scalar's text that is its decoded value (see "Why the value part is preferred" below).
+- An empty scalar without text has no range. Its slice is empty and sits behind the scalar before it. Its start is found by a walk backward from the next token, so the start and the slice can be at different places (see "Still open").
 
 **Why the source is read and not searched**: before, the document was searched for the decoded bytes, with a search of its own for each kind of scalar that does not hold them. Escapes, removed indentation, and line breaks that are a space in the value are such kinds. The search landed on the token that follows, or on later or earlier text that happens to equal the value, and the following scalars were searched from the wrong place. One such scalar gave unrelated text to itself and to its neighbours:
 
@@ -346,6 +351,7 @@ Not kept: a node made from a key (a job ID, an input name), and an event name wr
 - **Closed value sets and names in rules**: `shell`, `runs-on` labels and similar values are compared as written, so `shell: "\x62ash"` is not recognised as `bash`. Parse-time validation reads the decoded value already. These spellings are possible and not usual.
 - **Keys and permission scope values**: they are source slices without a string node. Known keys are matched by their decoded bytes at parse time. A user-defined key (an `env` name, a job ID) shows its escapes. A string node that is made from a key, and an event name written as a value (`on: "pu\x73h"`), do not keep a decoded value either.
 - **Shell text of a `run:` script outside expressions**: the shell quoting around an expression is read from the decoded value (linter spec §5.8.13). Other shell analysis still reads the source text: the heredoc check reads the document, and `unredacted-secrets` reads the script as written when it looks for a printed variable.
+- **Start of an empty scalar without text**: the YAML reader gives it no range, so its start comes from a walk backward from the next token. The start can land behind a comment or a comma that follows the key: in `y:` followed by a comment line, the start is at the end of the comment, and in `{a: , b: c}`, it is behind the comma. Its slice is behind the key in both cases.
 
 ### 2.7 Permissions
 

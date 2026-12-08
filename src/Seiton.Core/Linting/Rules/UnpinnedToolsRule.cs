@@ -8,8 +8,9 @@ namespace Seiton.Core.Linting.Rules;
 /// <summary>
 /// Flags steps that use known setup/tool actions without pinning the tool version,
 /// or using <c>version: latest</c>, or using a dynamic expression for the version.
-/// Known actions are maintained in <c>data/sources/unpinned-tools/unpinned_tools.json</c>
-/// and code-generated into <see cref="UnpinnedToolsActions"/>.
+/// Known actions are listed in <c>data/sources/unpinned-tools/targets.json</c>. <c>fetch-unpinned-tools</c> writes
+/// <c>data/sources/unpinned-tools/github/unpinned_tools.json</c>, and <c>sync-unpinned-tools</c> generates
+/// <see cref="UnpinnedToolsActions"/> from it.
 /// </summary>
 public sealed class UnpinnedToolsRule() : RuleBase(RuleId.UnpinnedTools)
 {

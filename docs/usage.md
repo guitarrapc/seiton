@@ -18,12 +18,12 @@ Options:
   --stdin-filename <string>    Filename used when reading from stdin (-). [Default: @"<stdin>"]
   --ignore <string[]?>         Substring patterns for messages to ignore (case-insensitive). [Default: null]
   --min-severity <string?>     Minimum severity to report: error | warning | info. [Default: null]
-  --format <string>            Output format: text | json | sarif | github-actions | flow-json | flow-mermaid. [Default: @"text"]
+  --format <string?>           Output format: text | json | sarif | github-actions | flow-json | flow-mermaid (flow formats are check-only). Defaults to text outside GitHub Actions when SEITON_FORMAT is unset. [Default: null]
   --oneline                    Print each diagnostic on a single line.
   --color <ColorMode>          Color mode: auto | always | never. [Default: Auto]
   --no-color                   Disable color output (overrides --color).
   -v, --verbose                Print progress information to stderr. Use -vv for more detailed output.
-  --skip-agentic-workflows     Skip workflows whose first 10 lines contain # gh-aw-metadata: (see configuration.md).
+  --skip-agentic-workflows     Skip Agentic Workflow files (with # gh-aw-metadata: header).
   --fix                        Enable fix mode on the root command.
   --dry-run                    Print unified diff without modifying files (requires --fix).
   --show-diff                  Print unified diff after applying fixes (requires --fix; --dry-run takes precedence).

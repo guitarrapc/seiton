@@ -130,6 +130,87 @@ public sealed class OciImageDigestResolverTests
         await Assert.That(otherRegistryLibrary).IsFalse();
     }
 
+    // Docker reads all of these as docker.io/library/ubuntu, so an entry in any of these spellings skips all of them.
+    private static readonly string[] DockerHubUbuntuSpellings =
+    [
+        "ubuntu:24.04",
+        "library/ubuntu:24.04",
+        "docker.io/ubuntu:24.04",
+        "docker.io/library/ubuntu:24.04",
+        "index.docker.io/library/ubuntu:24.04",
+        "registry-1.docker.io/ubuntu:24.04",
+    ];
+
+    [Test]
+    [Arguments("ubuntu")]
+    [Arguments("library/ubuntu")]
+    [Arguments("docker.io/ubuntu")]
+    [Arguments("docker.io/library/ubuntu")]
+    [Arguments("index.docker.io/library/ubuntu")]
+    [Arguments("Registry-1.Docker.io/Library/Ubuntu")]
+    public async Task TryGetSkipReason_ExcludeImages_MatchesEveryDockerHubSpelling(string entry)
+    {
+        var config = new FixImagesConfig { ExcludeImages = [entry] };
+
+        foreach (var imageRef in DockerHubUbuntuSpellings)
+        {
+            await Assert.That(OciImageDigestResolver.TryGetSkipReason(imageRef, config, out _)).IsTrue().Because(imageRef);
+        }
+    }
+
+    [Test]
+    [Arguments("docker.io/ubuntu")]
+    [Arguments("docker.io/library/ubuntu")]
+    public async Task TryGetSkipReason_ExcludeImagesWithDockerHubHost_DoesNotMatchOtherRegistries(string entry)
+    {
+        var config = new FixImagesConfig { ExcludeImages = [entry] };
+
+        await Assert.That(OciImageDigestResolver.TryGetSkipReason("ghcr.io/library/ubuntu:24.04", config, out _)).IsFalse();
+        await Assert.That(OciImageDigestResolver.TryGetSkipReason("ghcr.io/ubuntu:24.04", config, out _)).IsFalse();
+        await Assert.That(OciImageDigestResolver.TryGetSkipReason("myorg/ubuntu:24.04", config, out _)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("docker.io/library/*")]
+    [Arguments("index.docker.io/library/*")]
+    [Arguments("docker.io/ubu*")]
+    [Arguments("docker.io/**")]
+    public async Task TryGetSkipReason_IgnoreImagesWithDockerHubHost_MatchesEveryDockerHubSpelling(string pattern)
+    {
+        var config = new FixImagesConfig { IgnoreImages = [pattern] };
+
+        foreach (var imageRef in DockerHubUbuntuSpellings)
+        {
+            await Assert.That(OciImageDigestResolver.TryGetSkipReason(imageRef, config, out _)).IsTrue().Because(imageRef);
+        }
+
+        await Assert.That(OciImageDigestResolver.TryGetSkipReason("ghcr.io/library/ubuntu:24.04", config, out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task TryGetSkipReason_IgnoreImagesDoubleStarWithDockerHubHost_MatchesImagesOutsideLibrary()
+    {
+        var config = new FixImagesConfig { IgnoreImages = ["docker.io/**"] };
+
+        await Assert.That(OciImageDigestResolver.TryGetSkipReason("myorg/tool:1.0", config, out _)).IsTrue();
+        await Assert.That(OciImageDigestResolver.TryGetSkipReason("docker.io/myorg/tool:1.0", config, out _)).IsTrue();
+        await Assert.That(OciImageDigestResolver.TryGetSkipReason("ghcr.io/myorg/tool:1.0", config, out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task ResolveAsync_SendsNoRequest_WhenAnotherDockerHubSpellingIsExcluded()
+    {
+        var handler = new StubHttpMessageHandler();
+        var resolver = CreateResolver(handler, new FixImagesConfig { ExcludeImages = ["library/ubuntu"] });
+
+        var implicitHost = await resolver.ResolveAsync("ubuntu:24.04");
+        var dockerIoHost = await resolver.ResolveAsync("docker.io/ubuntu:24.04");
+
+        await Assert.That(implicitHost.SkipReason).IsEqualTo("pinning skipped: image 'library/ubuntu' matches fix.images.exclude-images");
+        await Assert.That(dockerIoHost.SkipReason).IsEqualTo("pinning skipped: image 'library/ubuntu' matches fix.images.exclude-images");
+        await Assert.That(handler.RequestedUris).IsEmpty();
+    }
+
     [Test]
     public async Task TryGetSkipReason_Scratch_IsExcludedByImageName_WhenLatestIsNotAnExcludedTag()
     {

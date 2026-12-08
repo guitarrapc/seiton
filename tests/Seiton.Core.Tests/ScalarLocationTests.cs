@@ -707,7 +707,8 @@ public sealed class ScalarLocationTests
             reader.Dispose();
         }
 
-        await Assert.That(starts).Contains(expected);
+        // In every case the value is the second scalar.
+        await Assert.That(starts[1]).IsEqualTo(expected);
     }
 
     // The search position is behind the null key, so the colon in front of the empty value is taken for the colon of that

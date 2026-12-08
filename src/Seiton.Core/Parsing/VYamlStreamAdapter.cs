@@ -480,9 +480,10 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         _resolvedStart = start;
         _resolvedCursorAfter = end;
 
-        // The text is read only for the blanks that the YAML parser writes as NUL bytes, and for the first line of a block
-        // scalar. When it does not decode to the value, the YAML parser decoded a spelling in its own way, and the range
-        // still gives the slice.
+        // The text is read only inside the range: for the blanks that the YAML parser writes as NUL bytes, for the first line
+        // of a block scalar, and in SliceQuotedText for the part of a quoted scalar's text that is its decoded value, when an
+        // escape or a folded line break makes the text and the value different in length. When the text does not decode to
+        // the value, the YAML parser decoded a spelling in its own way, and the range still gives the slice.
         _resolvedQuoted = start < end && source[start] is (byte)'"' or (byte)'\'';
         if (_resolvedQuoted)
         {

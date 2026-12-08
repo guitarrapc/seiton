@@ -320,7 +320,7 @@ fix:
 
   images:
     enable-network: false      # Set true to allow network-assisted digest pinning.
-    exclude-images:            # Skip pinning for these image names. Docker Hub official images match by short name (ubuntu).
+    exclude-images:            # Skip pinning for these image names. Docker Hub names match in any spelling (ubuntu, library/ubuntu, docker.io/library/ubuntu).
       - scratch
     exclude-tags:              # Skip pinning for images with these tags (default: latest).
       - latest                # Tagless refs (e.g. image: redis) resolve to latest and are skipped.

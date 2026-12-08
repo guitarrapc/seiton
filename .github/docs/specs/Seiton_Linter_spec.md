@@ -1644,7 +1644,9 @@ Image and tag names to skip during digest resolution. `exclude-images` and `excl
 
 - `scratch` is always excluded regardless of configuration (enforced by resolver, matching frizbee's `MergeUserConfig` safety invariant).
 - `latest` is excluded by default (matches frizbee's default `ExcludeTags`). Rationale: pinning `latest` is semantically vacuous — it will drift immediately.
-- An image name matches with or without its registry host. A Docker Hub official image also matches by its short name: `ubuntu` in `exclude-images` matches `ubuntu:24.04`, `library/ubuntu:24.04`, and `docker.io/library/ubuntu:24.04`. `ignore-images` patterns match the short name too. Docker Hub stores official images under `library/`, so the short name lets one entry cover both spellings.
+- An entry without a registry host matches the repository path on any registry. An entry with a host matches only that registry.
+- Docker Hub names are compared as Docker reads them, in the entries and in the image references: no host, `index.docker.io`, and `registry-1.docker.io` all mean `docker.io`, and a Docker Hub name with one segment is an official image under `library/`. So `library/ubuntu`, `docker.io/ubuntu`, and `docker.io/library/ubuntu` in `exclude-images` each match `ubuntu:24.04`, `docker.io/ubuntu:24.04`, and `index.docker.io/library/ubuntu:24.04`. An official image also matches by its short name (`ubuntu`), in `exclude-images` and in `ignore-images`. In an `ignore-images` pattern, a one-segment path behind a Docker Hub host gets `library/` unless it holds `**`: `docker.io/ubu*` covers official images, and `docker.io/**` covers all of Docker Hub.
+- Why: an entry keeps seiton from asking the registry about an image. Before, an entry matched only references in its own spelling, so `docker.io/library/ubuntu` did not skip `ubuntu:24.04`, and seiton sent the request that the entry was meant to stop.
 
 ### 12.4 Resolution Caching
 
