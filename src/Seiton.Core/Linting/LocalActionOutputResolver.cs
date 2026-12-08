@@ -198,11 +198,10 @@ internal sealed class LocalActionOutputResolver
             return _repositoryRoot ?? string.Empty;
         }
 
-        var trimmedLocalPath = ActionRefHelpers.TrimCurrentDirectoryPrefix(localPath);
-        if (_githubDirectoryRoot is not null
-            && trimmedLocalPath.StartsWith(".github/", StringComparison.Ordinal))
+        // GitHub resolves ./ from the workspace, which is the repository root, also in a composite action.
+        if (localPath.StartsWith("./", StringComparison.Ordinal))
         {
-            return _githubDirectoryRoot;
+            return _githubDirectoryRoot ?? _repositoryRoot ?? _workflowDirectory;
         }
 
         return _workflowDirectory;

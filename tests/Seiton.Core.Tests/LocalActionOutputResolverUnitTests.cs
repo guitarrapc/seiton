@@ -4,6 +4,35 @@ namespace Seiton.Core.Tests;
 
 public sealed class LocalActionOutputResolverUnitTests
 {
+    // GitHub resolves a ./ path from the repository root, and not from the directory of the workflow file.
+    [Test]
+    [Arguments("./", "root_output")]
+    [Arguments("./sub", "sub_output")]
+    public async Task ResolveOutputNames_DotSlashPathOutsideGithubDirectory_ResolvesFromRepositoryRoot(string uses, string expected)
+    {
+        var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(repositoryRoot, "sub"));
+            Directory.CreateDirectory(Path.Combine(repositoryRoot, ".github", "workflows", "sub"));
+            File.WriteAllText(Path.Combine(repositoryRoot, "action.yml"), BuildActionYaml("root_output"));
+            File.WriteAllText(Path.Combine(repositoryRoot, "sub", "action.yml"), BuildActionYaml("sub_output"));
+            File.WriteAllText(Path.Combine(repositoryRoot, ".github", "workflows", "sub", "action.yml"), BuildActionYaml("beside_workflow_output"));
+
+            var workflowPath = Path.Combine(repositoryRoot, ".github", "workflows", "caller.yml");
+            var resolver = new LocalActionOutputResolver(workflowPath);
+
+            var resolved = resolver.ResolveOutputNames(System.Text.Encoding.UTF8.GetBytes(uses));
+
+            await Assert.That(resolved).IsNotNull();
+            await Assert.That(resolved!).IsEquivalentTo([expected]);
+        }
+        finally
+        {
+            TryDeleteDirectory(repositoryRoot);
+        }
+    }
+
     [Test]
     public async Task ResolveOutputNames_SelfRepositoryReference_ResolvesFromRepositoryRoot()
     {

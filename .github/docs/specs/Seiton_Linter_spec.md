@@ -255,9 +255,17 @@ This policy applies only to cycle diagnostics. Other `needs-graph` diagnostics (
 
 #### 4.5.2 Local Reference Path Resolution
 
-**Design decision**: When a linted file path contains `/.github/` and a local `uses:` reference begins with `./.github/`, path resolution uses the repository root (the directory immediately above `/.github/`) as the base directory.
+**Design decision**: A local `uses:` reference that begins with `./` resolves from the repository root. GitHub resolves it from the workspace, which is the checked-out repository, in a workflow and in a composite action (DP-GITHUB-TRUTH). This applies wherever the analyzed file lives: `.github/workflows/`, `.github/actions/`, or an action directory outside `.github/`.
 
-This applies regardless of whether the analyzed file lives under `.github/workflows/` or `.github/actions/` (composite action metadata). References that do not start with `./.github/` resolve relative to the analyzed file's directory (standard relative-path semantics).
+The base directory is the first of these that is known:
+
+1. The directory immediately above `/.github/` in the analyzed file path. This needs no disk access, and a nested copy of a repository (for example, a test fixture) keeps its own root.
+2. The nearest Git worktree marker (`.git` directory or file) above the analyzed file. This covers an action file outside `.github/`.
+3. The analyzed file's directory, for a standalone file with neither root.
+
+A reference that begins with `../` resolves relative to the analyzed file's directory.
+
+Lesson learned: earlier versions resolved only `./.github/` from the repository root, and every other `./` path from the analyzed file's directory. They reported `uses: ./` and `uses: ./sub` as missing paths although GitHub runs them.
 
 A `uses:` reference beginning with `$/` resolves from the repository root on GitHub.com. The prefix is removed before filesystem lookup. Repository root discovery prefers the nearest Git worktree marker (`.git` directory or file), then falls back to the directory above `/.github/` for standalone workflow inputs. This supports composite actions stored outside `.github/` and avoids treating an unrelated nested `.github` directory as the repository boundary.
 

@@ -529,16 +529,13 @@ internal static class ActionRefHelpers
             : TrimCurrentDirectoryPrefix(normalized);
     }
 
-    internal static string ResolveLocalReferenceBaseDirectory(string workflowFilePath, string localPath, string? selfRepositoryRoot = null)
+    /// <param name="repositoryRoot">The repository root of the linted file, empty when it has none, or null to look for it on disk.</param>
+    internal static string ResolveLocalReferenceBaseDirectory(string workflowFilePath, string localPath, string? repositoryRoot = null)
     {
         var normalizedLocalPath = NormalizePath(localPath);
         if (normalizedLocalPath.StartsWith("$/", StringComparison.Ordinal))
         {
-            return selfRepositoryRoot is not null
-                ? selfRepositoryRoot
-                : TryGetRepositoryRoot(workflowFilePath, out var discoveredRepositoryRoot)
-                    ? discoveredRepositoryRoot
-                : string.Empty;
+            return repositoryRoot ?? (TryGetRepositoryRoot(workflowFilePath, out var discoveredRepositoryRoot) ? discoveredRepositoryRoot : string.Empty);
         }
 
         var workflowDirectory = Path.GetDirectoryName(workflowFilePath);
@@ -547,10 +544,19 @@ internal static class ActionRefHelpers
             return string.Empty;
         }
 
-        if (TrimCurrentDirectoryPrefix(normalizedLocalPath).StartsWith(".github/", StringComparison.Ordinal)
-            && TryGetGithubDirectoryRoot(workflowFilePath, out var repositoryRoot))
+        // GitHub resolves ./ from the workspace, which is the repository root, also in a composite action.
+        if (normalizedLocalPath.StartsWith("./", StringComparison.Ordinal))
         {
-            return repositoryRoot;
+            if (TryGetGithubDirectoryRoot(workflowFilePath, out var githubDirectoryRoot))
+            {
+                return githubDirectoryRoot;
+            }
+
+            var root = repositoryRoot ?? (TryGetRepositoryRoot(workflowFilePath, out var discoveredRepositoryRoot) ? discoveredRepositoryRoot : string.Empty);
+            if (root.Length > 0)
+            {
+                return root;
+            }
         }
 
         return NormalizePath(workflowDirectory);

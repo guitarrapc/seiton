@@ -443,7 +443,7 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
         }
 
         var usesStr = Encoding.UTF8.GetString(uses); // Keep forward slashes for display
-        var repositoryRoot = ActionRefHelpers.IsSelfRepositoryUses(uses) ? Config.GetRepositoryRoot() ?? string.Empty : null;
+        var repositoryRoot = Config.GetRepositoryRoot() ?? string.Empty;
         var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(Config.FilePath!, usesStr, repositoryRoot);
         if (string.IsNullOrEmpty(baseDirectory))
         {
