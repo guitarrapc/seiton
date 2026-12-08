@@ -17,9 +17,10 @@ public sealed class CliFormatArgsTests
     }
 
     [Test]
-    public async Task WasFormatSpecified_ShortFormatFlag_ReturnsTrue()
+    public async Task WasFormatSpecified_DashF_IsNotAFormatFlag_ReturnsFalse()
     {
-        await Assert.That(CliFormatArgs.WasFormatSpecified(["-f", "json"])).IsTrue();
+        // --format has no short alias. "-f" can only be a value of another option.
+        await Assert.That(CliFormatArgs.WasFormatSpecified(["--ignore", "-f"])).IsFalse();
     }
 
     [Test]

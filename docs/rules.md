@@ -3087,7 +3087,7 @@ container:
 |---|---|---|
 | ✓ | — | ✗ |
 
-Warns when known tool-setup actions rely on an unpinned tool version. The list of known actions is maintained in `data/sources/unpinned-tools/unpinned_tools.json` and currently covers `aquasecurity/setup-trivy` in both workflow steps and composite action steps. To add a new action, edit the JSON and run `dotnet run --project src/Seiton.Update -- sync-unpinned-tools`.
+Warns when known tool-setup actions rely on an unpinned tool version. The list of known actions comes from `data/sources/unpinned-tools/targets.json` and currently covers `aquasecurity/setup-trivy` in both workflow steps and composite action steps. To add a new action, add it to `targets.json`, then run `dotnet run --project src/Seiton.Update -- fetch-unpinned-tools` and `dotnet run --project src/Seiton.Update -- sync-unpinned-tools`. Do not edit `data/sources/unpinned-tools/github/unpinned_tools.json`: the fetch step writes it again.
 
 **Why:** Floating tool versions make scan/build outputs non-reproducible and can introduce unexpected behavior changes.
 

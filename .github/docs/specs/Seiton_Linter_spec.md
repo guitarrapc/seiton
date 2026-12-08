@@ -763,9 +763,10 @@ An effective `cache-mode` of `read` or `none` does **not** suppress the write-ca
 
 #### 5.8.6 `forbidden-uses` — `allow` / `deny`
 
-- `allow` defines additive allow patterns for `forbidden-uses` policy evaluation.
-- `deny` defines additive deny patterns for `forbidden-uses` policy evaluation.
-- Matching and precedence are runtime-defined by the `forbidden-uses` rule implementation; this contract requires deterministic matching for identical input and config.
+- `deny` defines the patterns that the rule reports. When `deny` is omitted or empty, the default `bad-org/*` applies.
+- `allow` defines exceptions to `deny`. A reference that matches both is not reported (an info diagnostic with `--verbose`).
+- `allow` is not an allow-list. A reference that matches no `deny` pattern is not reported, also when it matches no `allow` pattern.
+- Matching is deterministic for identical input and config.
 
 #### 5.8.7 `expr-undefined-var` — `assume-events`
 
@@ -1643,6 +1644,7 @@ Glob patterns for images and tags to skip during digest resolution.
 
 - `scratch` is always excluded regardless of configuration (enforced by resolver, matching frizbee's `MergeUserConfig` safety invariant).
 - `latest` is excluded by default (matches frizbee's default `ExcludeTags`). Rationale: pinning `latest` is semantically vacuous — it will drift immediately.
+- An image name matches with or without its registry host. A Docker Hub official image also matches by its short name: `ubuntu` in `exclude-images` matches `ubuntu:24.04`, `library/ubuntu:24.04`, and `docker.io/library/ubuntu:24.04`. `ignore-images` patterns match the short name too. Reason: Docker Hub stores an official image as `library/<name>`, but users write `<name>`. Without the short name, `exclude-images: [ubuntu]` never matched, and `scratch` was skipped only because its implicit tag is `latest`.
 
 ### 12.4 Resolution Caching
 

@@ -11,7 +11,7 @@ internal static class CliFormatArgs
                 break;
 
             var arg = args[i];
-            if (arg is "--format" or "-f")
+            if (arg is "--format")
                 return true;
 
             if (arg.StartsWith("--format=", StringComparison.Ordinal))

@@ -374,6 +374,13 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
             return true;
         }
 
+        if (parsed.OfficialImageName.Length > 0
+            && PinRemediationTextHelpers.ContainsExact(normalizedExcludeImages, parsed.OfficialImageName))
+        {
+            reason = $"pinning skipped: image '{parsed.OfficialImageName}' matches fix.images.exclude-images";
+            return true;
+        }
+
         if (PinRemediationTextHelpers.ContainsExact(normalizedExcludeTags, parsed.Reference))
         {
             reason = $"pinning skipped: tag '{parsed.Reference}' matches fix.images.exclude-tags";
@@ -392,6 +399,12 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
             if (GlobMatch(pattern, parsed.RepositoryPath))
             {
                 reason = $"pinning skipped: image '{parsed.RepositoryPath}' matches fix.images.ignore-images pattern '{pattern}'";
+                return true;
+            }
+
+            if (parsed.OfficialImageName.Length > 0 && GlobMatch(pattern, parsed.OfficialImageName))
+            {
+                reason = $"pinning skipped: image '{parsed.OfficialImageName}' matches fix.images.ignore-images pattern '{pattern}'";
                 return true;
             }
         }
@@ -475,6 +488,7 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
                     RegistryHost: string.Empty,
                     RepositoryPath: string.Empty,
                     MatchName: string.Empty,
+                    OfficialImageName: string.Empty,
                     Reference: string.Empty,
                     CacheKey: string.Empty,
                     AlreadyPinned: true);
@@ -531,15 +545,28 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
             ? NormalizeValue(registryHost) + "/" + normalizedNamedReference
             : NormalizeValue(namedReference);
 
+        // Docker Hub stores an official image such as "ubuntu" as "library/ubuntu".
+        // Users write the short name in the skip rules, so keep it for matching.
+        const string LibraryPrefix = "library/";
+        var officialImageName = IsDockerHubHost(NormalizeValue(registryHost))
+            && normalizedNamedReference.StartsWith(LibraryPrefix, StringComparison.Ordinal)
+            && normalizedNamedReference.IndexOf('/', LibraryPrefix.Length) < 0
+                ? normalizedNamedReference[LibraryPrefix.Length..]
+                : string.Empty;
+
         parsed = new ParsedImageReference(
             RegistryHost: NormalizeValue(registryHost),
             RepositoryPath: normalizedNamedReference,
             MatchName: matchName,
+            OfficialImageName: officialImageName,
             Reference: normalizedReference,
             CacheKey: NormalizeValue(registryHost) + "/" + normalizedNamedReference + ":" + normalizedReference,
             AlreadyPinned: false);
         return true;
     }
+
+    private static bool IsDockerHubHost(string normalizedHost)
+        => normalizedHost is "registry-1.docker.io" or "docker.io" or "index.docker.io";
 
     private static bool IsSha256Digest(string? digest)
     {
@@ -655,6 +682,7 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
         string RegistryHost,
         string RepositoryPath,
         string MatchName,
+        string OfficialImageName,
         string Reference,
         string CacheKey,
         bool AlreadyPinned);

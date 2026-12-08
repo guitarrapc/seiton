@@ -78,56 +78,38 @@ public sealed class ForbiddenUsesRule() : RuleBase(RuleId.ForbiddenUses)
 
         void Evaluate(ReadOnlySpan<byte> ownerRepoKey)
         {
+            // denyPatterns is never empty (SetConfig falls back to the default). allow only overrides deny.
             var matchedDeny = MatchAny(ownerRepoKey, denyPatterns);
             var matchedAllow = MatchAny(ownerRepoKey, allowPatterns);
 
-            if (denyPatterns.Count > 0)
+            if (!matchedDeny || matchedAllow)
             {
-                if (!matchedDeny || matchedAllow)
+                if (matchedDeny && matchedAllow && Config.Verbose)
                 {
-                    if (matchedDeny && matchedAllow && Config.Verbose)
+                    var matchedOwnerRepoText = Encoding.UTF8.GetString(ownerRepoKey);
+                    var infoMessage = $"'{matchedOwnerRepoText}' matched allow pattern, skipping forbidden-uses check";
+                    if (step.HasValue)
                     {
-                        var matchedOwnerRepoText = Encoding.UTF8.GetString(ownerRepoKey);
-                        var infoMessage = $"'{matchedOwnerRepoText}' matched allow pattern, skipping forbidden-uses check";
-                        if (step.HasValue)
-                        {
-                            AddStepInfo(step, infoMessage, location);
-                        }
-                        else if (job.HasValue)
-                        {
-                            AddJobInfo(job, infoMessage, location);
-                        }
+                        AddStepInfo(step, infoMessage, location);
                     }
-
-                    return;
-                }
-
-                var deniedOwnerRepoText = Encoding.UTF8.GetString(ownerRepoKey);
-                var message = $"uses reference '{deniedOwnerRepoText}' is denied by forbidden-uses policy";
-                if (step.HasValue)
-                {
-                    AddStepWarning(step, message, location);
-                }
-                else if (job.HasValue)
-                {
-                    AddJobWarning(job, message, location);
+                    else if (job.HasValue)
+                    {
+                        AddJobInfo(job, infoMessage, location);
+                    }
                 }
 
                 return;
             }
 
-            if (allowPatterns.Count > 0 && !matchedAllow)
+            var deniedOwnerRepoText = Encoding.UTF8.GetString(ownerRepoKey);
+            var message = $"uses reference '{deniedOwnerRepoText}' is denied by forbidden-uses policy";
+            if (step.HasValue)
             {
-                var allowedOwnerRepoText = Encoding.UTF8.GetString(ownerRepoKey);
-                var message = $"uses reference '{allowedOwnerRepoText}' is not in forbidden-uses allow policy";
-                if (step.HasValue)
-                {
-                    AddStepWarning(step, message, location);
-                }
-                else if (job.HasValue)
-                {
-                    AddJobWarning(job, message, location);
-                }
+                AddStepWarning(step, message, location);
+            }
+            else if (job.HasValue)
+            {
+                AddJobWarning(job, message, location);
             }
         }
 

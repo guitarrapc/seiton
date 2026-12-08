@@ -1622,7 +1622,7 @@ internal sealed class AstArena : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal ref readonly JobOutputData GetJobOutputAt(NodeRange range, int index) => ref _jobOutputTable[range.First + index];
 
-    // Debug helpers (§6.2 debugging experience)
+    // Debug helpers
 
     /// <summary>
     /// Returns a human-readable representation of the string value for a handle.
