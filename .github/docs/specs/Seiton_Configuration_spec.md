@@ -257,7 +257,7 @@ fix:
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `defaults.job-timeout-minutes` | `int?` | `null` | Value inserted by auto-fix for `job-timeout-minutes-required`. `null` disables auto-fix |
+| `defaults.job-timeout-minutes` | `int` | not set | Value inserted by auto-fix for `job-timeout-minutes-required`. Omit to disable auto-fix. An explicit `null` is an error |
 | `pinning.enable-network` | `bool` | `false` | Enables SHA resolution over the network |
 | `pinning.min-age-days` | `int` | `14` | Minimum age in days required for commits |
 | `pinning.exclude-branches` | `string[]` | `["main", "master"]` | Branch names for which pinning is skipped; **exact match**, ordinal |
@@ -368,7 +368,7 @@ If a limit is exceeded, validation fails and the configuration is not loaded.
 | `rules.<rule-id>.severity` | Rule-specific default |
 | `exclusions` | `[]` |
 | `discovery.skip-agentic-workflows` | `false` |
-| `fix.defaults.job-timeout-minutes` | `null`; auto-fix disabled |
+| `fix.defaults.job-timeout-minutes` | not set; auto-fix disabled |
 | `fix.pinning.enable-network` | `false` |
 | `fix.pinning.min-age-days` | `14` |
 | `fix.pinning.exclude-branches` | `["main", "master"]` |
