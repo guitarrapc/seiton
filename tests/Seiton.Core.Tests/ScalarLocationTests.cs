@@ -310,6 +310,20 @@ public sealed class ScalarLocationTests
         await GetScalarSlice_CoversScalarInSource(marked);
     }
 
+    // The text in front of the scalar spells its value. Only the position of the event in the YAML parser tells that the
+    // scalar starts later: a tab is white space in a flow collection, and a colon in front of a flow indicator is a value
+    // indicator there.
+    [Test]
+    [Arguments("[ \"x\"\n\t\n  , \"« ,»\"]\n")]
+    [Arguments("- [a:]\n- \"«:]»\"\n")]
+    [Arguments("- [&a:]\n- \"«:]»\"\n")]
+    // The YAML parser decodes this escape in its own way, so only its position finds the scalar.
+    [Arguments("a: \"«\\UFFFFFF41»\"\nb: z\n")]
+    public async Task GetScalarSlice_TextInFrontSpellsTheValue_CoversTheScalarAtTheParserPosition(string marked)
+    {
+        await GetScalarSlice_CoversScalarInSource(marked);
+    }
+
     // Every scalar on its own, so that a wrong slice also shows on the scalars after it.
     [Test]
     public async Task GetScalarSlice_ScalarsOnSeveralLines_AreLocatedInOrder()
