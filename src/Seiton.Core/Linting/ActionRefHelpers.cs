@@ -529,13 +529,13 @@ internal static class ActionRefHelpers
             : TrimCurrentDirectoryPrefix(normalized);
     }
 
-    /// <param name="repositoryRoot">The repository root of the linted file, empty when it has none, or null to look for it on disk.</param>
-    internal static string ResolveLocalReferenceBaseDirectory(string workflowFilePath, string localPath, string? repositoryRoot = null)
+    /// <param name="repositoryRoot">The repository root of the linted file, from <see cref="TryGetRepositoryRoot(string, out string)"/>. Null or empty when the file has none.</param>
+    internal static string ResolveLocalReferenceBaseDirectory(string workflowFilePath, string localPath, string? repositoryRoot)
     {
         var normalizedLocalPath = NormalizePath(localPath);
         if (normalizedLocalPath.StartsWith("$/", StringComparison.Ordinal))
         {
-            return repositoryRoot ?? (TryGetRepositoryRoot(workflowFilePath, out var discoveredRepositoryRoot) ? discoveredRepositoryRoot : string.Empty);
+            return repositoryRoot ?? string.Empty;
         }
 
         var workflowDirectory = Path.GetDirectoryName(workflowFilePath);
@@ -544,22 +544,41 @@ internal static class ActionRefHelpers
             return string.Empty;
         }
 
-        // GitHub resolves ./ from the workspace, which is the repository root, also in a composite action.
+        // GitHub reads ./ from the repository root, also in a composite action.
         if (normalizedLocalPath.StartsWith("./", StringComparison.Ordinal))
         {
-            if (TryGetGithubDirectoryRoot(workflowFilePath, out var githubDirectoryRoot))
-            {
-                return githubDirectoryRoot;
-            }
-
-            var root = repositoryRoot ?? (TryGetRepositoryRoot(workflowFilePath, out var discoveredRepositoryRoot) ? discoveredRepositoryRoot : string.Empty);
-            if (root.Length > 0)
+            var githubDirectoryRoot = TryGetGithubDirectoryRoot(workflowFilePath, out var markerRoot) ? markerRoot : null;
+            var root = SelectLocalReferenceRoot(githubDirectoryRoot, repositoryRoot);
+            if (root is not null)
             {
                 return root;
             }
         }
 
         return NormalizePath(workflowDirectory);
+    }
+
+    /// <summary>
+    /// Picks the root that <c>./</c> starts from: the nearer of the directory above <c>.github/</c> and the repository root.
+    /// The nearer root keeps a nested copy of a repository on its own root.
+    /// It also keeps a checkout directory named <c>.github</c>, such as an organization's <c>.github</c> repository, from being taken for the marker.
+    /// </summary>
+    /// <param name="githubDirectoryRoot">The directory above the last <c>.github/</c> of the file path, or null when the path has none.</param>
+    /// <param name="repositoryRoot">The repository root of the file, or null or empty when it has none.</param>
+    internal static string? SelectLocalReferenceRoot(string? githubDirectoryRoot, string? repositoryRoot)
+    {
+        if (string.IsNullOrEmpty(repositoryRoot))
+        {
+            return githubDirectoryRoot;
+        }
+
+        if (githubDirectoryRoot is null)
+        {
+            return repositoryRoot;
+        }
+
+        // Both are directories above the file, so the longer path is the nearer one.
+        return githubDirectoryRoot.Length >= repositoryRoot.Length ? githubDirectoryRoot : repositoryRoot;
     }
 
     internal static bool TryGetRepositoryRoot(string filePath, out string repositoryRoot)

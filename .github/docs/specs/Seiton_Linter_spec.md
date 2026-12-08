@@ -255,13 +255,16 @@ This policy applies only to cycle diagnostics. Other `needs-graph` diagnostics (
 
 #### 4.5.2 Local Reference Path Resolution
 
-**Design decision**: A local `uses:` reference that begins with `./` resolves from the repository root. GitHub resolves it from the workspace, which is the checked-out repository, in a workflow and in a composite action (DP-GITHUB-TRUTH). This applies wherever the analyzed file lives: `.github/workflows/`, `.github/actions/`, or an action directory outside `.github/`.
+**Design decision**: A local `uses:` reference that begins with `./` resolves from the repository root (DP-GITHUB-TRUTH). GitHub reads a step's `./` from the workspace, which is the checked-out repository, also in a composite action. It reads a reusable workflow's `./` from the caller's repository at the caller's commit. This applies wherever the analyzed file lives: `.github/workflows/`, `.github/actions/`, or an action directory outside `.github/`.
 
-The base directory is the first of these that is known:
+The base directory is the nearer of these two directories above the analyzed file:
 
-1. The directory immediately above `/.github/` in the analyzed file path. This needs no disk access, and a nested copy of a repository (for example, a test fixture) keeps its own root.
-2. The nearest Git worktree marker (`.git` directory or file) above the analyzed file. This covers an action file outside `.github/`.
-3. The analyzed file's directory, for a standalone file with neither root.
+- The directory immediately above the last `/.github/` in the analyzed file path.
+- The repository root that `$/` uses (below).
+
+A standalone file with neither root uses its own directory.
+
+The nearer root keeps a nested copy of a repository, for example a test fixture, on its own root. It also keeps a checkout directory named `.github`, such as an organization's `.github` repository, on its own root, because its `.git` is nearer than the directory above it. The cost is that `./` and `$/` differ for an action stored under a nested `.github` directory: `./` resolves from the directory above that `.github`, and `$/` from the repository root.
 
 A reference that begins with `../` resolves relative to the analyzed file's directory.
 
@@ -298,7 +301,7 @@ Limits that remain are listed in parser spec §2.6 ("Still open"). The shell con
 
 A step is **covered** when all of these hold:
 
-- The file is directly in `.github/workflows/` of its repository, and the lockfile is at `.github/workflows/actions.lock` of the same repository. Repository root discovery is that of §4.5.2.
+- The file is directly in `.github/workflows/` of its repository, and the lockfile is at `.github/workflows/actions.lock` of the same repository. Repository root discovery is that of `$/` (§4.5.2).
 - The lockfile lists the workflow under its repository-relative path (case-sensitive). Such a workflow is **onboarded**. The path has the names on disk, also when the file was given in another case on a file system that ignores case.
 - The workflow's entry lists `owner/repo@ref` for the step, and `dependencies` has an entry for that key. The lookup uses the source slice and skips references whose decoded value differs from that slice (§4.5.5). For example, `github/codeql-action/init@v4` is looked up as `github/codeql-action@v4`. Owner and repository ignore ASCII case. The ref is case-sensitive.
 - The value is exactly `owner/repo[/path]@ref`. A second `@`, `${`, surrounding white space, an empty, `.`, or `..` segment, a segment with a character outside ASCII letters, digits, `.`, `_`, and `-`, and the path of a workflow file are never covered. Without this condition, some of these values would match the entry of another action, because the lookup ignores the path.

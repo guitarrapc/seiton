@@ -505,7 +505,7 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         }
 
         var relativePath = Encoding.UTF8.GetString(uses);
-        var repositoryRoot = Config.GetRepositoryRoot() ?? string.Empty;
+        var repositoryRoot = Config.GetRepositoryRoot();
         var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(Config.FilePath, relativePath, repositoryRoot);
         if (string.IsNullOrEmpty(baseDirectory))
         {

@@ -1017,4 +1017,44 @@ public sealed partial class RuleInterfaceTests
             Directory.Delete(rootDir, recursive: true);
         }
     }
+
+    // The checkout directory of an organization's .github repository is named .github.
+    // The parent of the checkout has no sub/, so taking the checkout name for the .github/ folder reports the path.
+    [Test]
+    public async Task RuleRegression_UnpinnedUsesRule_DotSlashPathInCheckoutDirectoryNamedGithub_ResolvesFromGitRoot()
+    {
+        var parentDir = Path.Combine(Path.GetTempPath(), "seiton-unpinned-dotgithub-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var rootDir = Path.Combine(parentDir, ".github");
+        var actionPath = Path.Combine(rootDir, "action.yml");
+
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(rootDir, ".git"));
+            Directory.CreateDirectory(Path.Combine(rootDir, "sub"));
+            File.WriteAllText(Path.Combine(rootDir, "sub", "action.yml"), "name: A\ndescription: A\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n");
+            File.WriteAllText(actionPath, NormalizeYaml("""
+            name: Root
+            description: Root action
+            runs:
+              using: composite
+              steps:
+                - uses: ./sub
+                - uses: ./missing
+            """), Encoding.UTF8);
+
+            using var result = new LintEngine([new UnpinnedUsesRule()])
+                .Check(File.ReadAllBytes(actionPath), actionPath);
+
+            var pathWarnings = result.Diagnostics
+                .Where(static x => x.RuleId == "unpinned-uses" && x.Message.Contains("local action path", StringComparison.Ordinal))
+                .Select(static x => x.Message)
+                .ToArray();
+
+            await Assert.That(pathWarnings).IsEquivalentTo(["local action path './missing' does not exist"]);
+        }
+        finally
+        {
+            Directory.Delete(parentDir, recursive: true);
+        }
+    }
 }

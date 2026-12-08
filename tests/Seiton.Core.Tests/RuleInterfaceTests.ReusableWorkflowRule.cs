@@ -526,6 +526,17 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(invalidCalled.Any(x => x.Message.Contains("cache-mode", StringComparison.Ordinal))).IsFalse();
     }
 
+    // The called workflow is in .github/workflows/ beside the caller. ./ starts at the repository root, so ./reusable.yml is not that file.
+    [Test]
+    public async Task ReusableWorkflowRule_DotSlashPathOutsideGithubDirectory_ResolvesFromRepositoryRoot()
+    {
+        var besideCaller = LintLocalReusableCall(CacheModeCaller(null, null, "./reusable.yml"), CacheModeCallee(null, ("build", null)));
+        var fromRoot = LintLocalReusableCall(CacheModeCaller(null, null, "./.github/workflows/reusable.yml"), CacheModeCallee(null, ("build", null)));
+
+        await Assert.That(besideCaller.Any(x => x.Message.Contains("local reusable workflow './reusable.yml' but the file does not exist", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(fromRoot.Any(x => x.Message.Contains("does not exist", StringComparison.Ordinal))).IsFalse();
+    }
+
     private static string CacheModeCaller(string? workflowMode, string? jobMode, string uses = "./.github/workflows/reusable.yml")
     {
         var sb = new System.Text.StringBuilder("on: push\n");

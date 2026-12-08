@@ -214,10 +214,10 @@ internal sealed class LocalReusableWorkflowOutputResolver
             return _repositoryRoot ?? string.Empty;
         }
 
-        // GitHub resolves ./ from the workspace, which is the repository root.
+        // GitHub reads ./ from the root of the caller's repository.
         if (localPath.StartsWith("./", StringComparison.Ordinal))
         {
-            return _githubDirectoryRoot ?? _repositoryRoot ?? _workflowDirectory;
+            return ActionRefHelpers.SelectLocalReferenceRoot(_githubDirectoryRoot, _repositoryRoot) ?? _workflowDirectory;
         }
 
         return _workflowDirectory;
