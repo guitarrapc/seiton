@@ -4,16 +4,16 @@
 class Seiton < Formula
   desc "Lint GitHub Actions workflows and action metadata files"
   homepage "https://github.com/guitarrapc/seiton"
-  version "1.8.0"
+  version "1.9.0"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.arm?
-      url "https://github.com/guitarrapc/seiton/releases/download/v1.8.0/seiton-osx-arm64.tar.gz"
-      sha256 "536b322cb1648e33c3441c28c4d636c1d58955355530cd4d8c34c9a00e1beccb"
+      url "https://github.com/guitarrapc/seiton/releases/download/v1.9.0/seiton-osx-arm64.tar.gz"
+      sha256 "6602bd042da85db4c76b76a61c02ac6b4ad2731d4424de024d9f7b4710814dc8"
     elsif Hardware::CPU.intel?
-      url "https://github.com/guitarrapc/seiton/releases/download/v1.8.0/seiton-osx-amd64.tar.gz"
-      sha256 "2f29508c60a7c7d2cb0dad84207123866c594e1d961836e4b94db5163e83e59f"
+      url "https://github.com/guitarrapc/seiton/releases/download/v1.9.0/seiton-osx-amd64.tar.gz"
+      sha256 "6dd6379a6fc3e0fe45295d71e0f99e55929b05bab4c61adefb0d536389b2b728"
     else
       odie "seiton: unsupported macOS CPU"
     end
@@ -21,11 +21,11 @@ class Seiton < Formula
 
   on_linux do
     if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
-      url "https://github.com/guitarrapc/seiton/releases/download/v1.8.0/seiton-linux-arm64.tar.gz"
-      sha256 "bad670d9cd18f88d51c96aa0b82e4243da88c759923f710457dbb2fd3557014a"
+      url "https://github.com/guitarrapc/seiton/releases/download/v1.9.0/seiton-linux-arm64.tar.gz"
+      sha256 "805bcfa44c90dd768b67af237f473f53b05ce864785aafedcd5e88c9b201e672"
     elsif Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
-      url "https://github.com/guitarrapc/seiton/releases/download/v1.8.0/seiton-linux-amd64.tar.gz"
-      sha256 "24b486b67176828d39789fed0303d9239a0112cebfd3ebc601360bb5edd7c1d6"
+      url "https://github.com/guitarrapc/seiton/releases/download/v1.9.0/seiton-linux-amd64.tar.gz"
+      sha256 "82194b9eb5207531d28598af24dd3611397e77f26805631aeb050245c2eb520c"
     else
       odie "seiton: unsupported Linux CPU"
     end
