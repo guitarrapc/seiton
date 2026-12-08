@@ -5,22 +5,22 @@ namespace Seiton.Update.Tests;
 public sealed class UpdateCliExitCodeTests
 {
     [Test]
-    public async Task Verify_StaleGeneratedFile_ExitsWithParityCode()
+    [Arguments("unpinned-tools", "data/sources/unpinned-tools/github/unpinned_tools.json")]
+    [Arguments("context-types", "data/sources/context-types/github/context-types.json")]
+    [Arguments("function-specs", "data/sources/function-specs/github/function-specs.json")]
+    public async Task Verify_StaleGeneratedFile_ExitsWithParityCode(string dataset, string sourcePath)
     {
-        // A repository root with the unpinned-tools source and no generated file. verify finds the generated data stale.
         var tempRepo = CreateTempRepo();
         try
         {
-            var sourceDir = Path.Combine(tempRepo, "data", "sources", "unpinned-tools", "github");
-            Directory.CreateDirectory(sourceDir);
-            File.Copy(
-                Path.Combine(FindRepoRoot(), "data", "sources", "unpinned-tools", "github", "unpinned_tools.json"),
-                Path.Combine(sourceDir, "unpinned_tools.json"));
+            var destination = Path.Combine(tempRepo, sourcePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.Copy(Path.Combine(FindRepoRoot(), sourcePath), destination);
 
-            var (exitCode, output) = await RunUpdateAsync(tempRepo, "verify", "--dataset", "unpinned-tools");
+            var (exitCode, output) = await RunUpdateAsync(tempRepo, "verify", "--dataset", dataset);
 
             await Assert.That(exitCode).IsEqualTo(4).Because(output);
-            await Assert.That(output).Contains("[verify:unpinned-tools] generated file is stale");
+            await Assert.That(output).Contains($"[verify:{dataset}] generated file is stale");
             await Assert.That(output).DoesNotContain("InvalidOperationException");
         }
         finally

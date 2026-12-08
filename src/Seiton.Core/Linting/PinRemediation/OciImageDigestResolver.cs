@@ -355,6 +355,8 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
         return new Uri(realmStr + query);
     }
 
+    private const string OfficialImagePrefix = "library/";
+
     private static bool TryGetSkipReason(
         ParsedImageReference parsed,
         string[] normalizedExcludeImages,
@@ -374,10 +376,13 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
             return true;
         }
 
-        if (parsed.OfficialImageName.Length > 0
-            && PinRemediationTextHelpers.ContainsExact(normalizedExcludeImages, parsed.OfficialImageName))
+        var officialImageName = parsed.HasOfficialImageName
+            ? parsed.RepositoryPath.AsSpan(OfficialImagePrefix.Length)
+            : default;
+        if (!officialImageName.IsEmpty
+            && PinRemediationTextHelpers.ContainsExact(normalizedExcludeImages, officialImageName))
         {
-            reason = $"pinning skipped: image '{parsed.OfficialImageName}' matches fix.images.exclude-images";
+            reason = $"pinning skipped: image '{officialImageName}' matches fix.images.exclude-images";
             return true;
         }
 
@@ -402,9 +407,9 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
                 return true;
             }
 
-            if (parsed.OfficialImageName.Length > 0 && GlobMatch(pattern, parsed.OfficialImageName))
+            if (!officialImageName.IsEmpty && GlobMatch(pattern, parsed.RepositoryPath, OfficialImagePrefix.Length))
             {
-                reason = $"pinning skipped: image '{parsed.OfficialImageName}' matches fix.images.ignore-images pattern '{pattern}'";
+                reason = $"pinning skipped: image '{officialImageName}' matches fix.images.ignore-images pattern '{pattern}'";
                 return true;
             }
         }
@@ -488,7 +493,7 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
                     RegistryHost: string.Empty,
                     RepositoryPath: string.Empty,
                     MatchName: string.Empty,
-                    OfficialImageName: string.Empty,
+                    HasOfficialImageName: false,
                     Reference: string.Empty,
                     CacheKey: string.Empty,
                     AlreadyPinned: true);
@@ -536,7 +541,7 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
 
         if (!hasExplicitRegistry && !namedReference.Contains('/'))
         {
-            namedReference = "library/" + namedReference;
+            namedReference = OfficialImagePrefix + namedReference;
         }
 
         var normalizedNamedReference = NormalizeValue(namedReference);
@@ -545,20 +550,16 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
             ? NormalizeValue(registryHost) + "/" + normalizedNamedReference
             : NormalizeValue(namedReference);
 
-        // Docker Hub stores an official image such as "ubuntu" as "library/ubuntu".
-        // Users write the short name in the skip rules, so keep it for matching.
-        const string LibraryPrefix = "library/";
-        var officialImageName = IsDockerHubHost(NormalizeValue(registryHost))
-            && normalizedNamedReference.StartsWith(LibraryPrefix, StringComparison.Ordinal)
-            && normalizedNamedReference.IndexOf('/', LibraryPrefix.Length) < 0
-                ? normalizedNamedReference[LibraryPrefix.Length..]
-                : string.Empty;
+        // Other registries can have a library namespace without Docker Hub's short names.
+        var hasOfficialImageName = IsDockerHubHost(NormalizeValue(registryHost))
+            && normalizedNamedReference.StartsWith(OfficialImagePrefix, StringComparison.Ordinal)
+            && normalizedNamedReference.IndexOf('/', OfficialImagePrefix.Length) < 0;
 
         parsed = new ParsedImageReference(
             RegistryHost: NormalizeValue(registryHost),
             RepositoryPath: normalizedNamedReference,
             MatchName: matchName,
-            OfficialImageName: officialImageName,
+            HasOfficialImageName: hasOfficialImageName,
             Reference: normalizedReference,
             CacheKey: NormalizeValue(registryHost) + "/" + normalizedNamedReference + ":" + normalizedReference,
             AlreadyPinned: false);
@@ -682,7 +683,7 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
         string RegistryHost,
         string RepositoryPath,
         string MatchName,
-        string OfficialImageName,
+        bool HasOfficialImageName,
         string Reference,
         string CacheKey,
         bool AlreadyPinned);

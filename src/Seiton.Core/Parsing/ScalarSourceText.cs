@@ -169,7 +169,7 @@ internal static class ScalarSourceText
         var pos = headerEnd + LineBreakLength(source, headerEnd);
 
         // The header does not always give the indentation, and an indentation in it is relative to the parent node.
-        var indent = CountFirstLineSpaces(source[pos..]) - CountFirstLineSpaces(decoded);
+        var indent = GetBlockIndent(source[pos..], decoded);
         start = SkipSpaces(source, pos, indent);
         pos = start;
         var j = 0;
@@ -268,6 +268,43 @@ internal static class ScalarSourceText
         }
 
         return count;
+    }
+
+    private static int GetBlockIndent(ReadOnlySpan<byte> source, ReadOnlySpan<byte> decoded)
+    {
+        var first = decoded.IndexOfAnyExcept(" \r\n"u8);
+        if (first >= 0)
+        {
+            var decodedIndent = first - (decoded[..first].LastIndexOfAny((byte)'\r', (byte)'\n') + 1);
+            return CountFirstLineSpaces(source) - decodedIndent;
+        }
+
+        // Explicit indentation can leave spaces on a line with no other text.
+        var leadingBreaks = CountLineBreaks(decoded, int.MaxValue, out var decodedStart);
+        if (decodedStart == decoded.Length)
+        {
+            // All spaces in a block that decodes to line breaks belong to its indentation.
+            var indent = 0;
+            for (var pos = 0; pos < source.Length;)
+            {
+                var lineEnd = FindLineEnd(source, pos);
+                indent = Math.Max(indent, lineEnd - pos);
+                pos = lineEnd + LineBreakLength(source, lineEnd);
+            }
+
+            return indent;
+        }
+
+        var sourceStart = 0;
+        for (var i = 0; i < leadingBreaks; i++)
+        {
+            var lineEnd = FindLineEnd(source, sourceStart);
+            sourceStart = lineEnd + LineBreakLength(source, lineEnd);
+        }
+
+        var sourceWidth = FindLineEnd(source, sourceStart) - sourceStart;
+        var decodedWidth = FindLineEnd(decoded, decodedStart) - decodedStart;
+        return Math.Max(0, sourceWidth - decodedWidth);
     }
 
     private static int CountFirstLineSpaces(ReadOnlySpan<byte> text)

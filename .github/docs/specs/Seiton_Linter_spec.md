@@ -1640,11 +1640,11 @@ Rationale:
 
 #### 12.3.6 `fix.images.exclude-images` and `fix.images.exclude-tags`
 
-Glob patterns for images and tags to skip during digest resolution.
+Image and tag names to skip during digest resolution. `exclude-images` and `exclude-tags` match complete names after trimming and lowercasing. Use `ignore-images` for glob patterns.
 
 - `scratch` is always excluded regardless of configuration (enforced by resolver, matching frizbee's `MergeUserConfig` safety invariant).
 - `latest` is excluded by default (matches frizbee's default `ExcludeTags`). Rationale: pinning `latest` is semantically vacuous — it will drift immediately.
-- An image name matches with or without its registry host. A Docker Hub official image also matches by its short name: `ubuntu` in `exclude-images` matches `ubuntu:24.04`, `library/ubuntu:24.04`, and `docker.io/library/ubuntu:24.04`. `ignore-images` patterns match the short name too. Reason: Docker Hub stores an official image as `library/<name>`, but users write `<name>`. Without the short name, `exclude-images: [ubuntu]` never matched, and `scratch` was skipped only because its implicit tag is `latest`.
+- An image name matches with or without its registry host. A Docker Hub official image also matches by its short name: `ubuntu` in `exclude-images` matches `ubuntu:24.04`, `library/ubuntu:24.04`, and `docker.io/library/ubuntu:24.04`. `ignore-images` patterns match the short name too. Docker Hub stores official images under `library/`, so the short name lets one entry cover both spellings.
 
 ### 12.4 Resolution Caching
 

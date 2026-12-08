@@ -682,22 +682,21 @@ internal static class ActionRefHelpers
         return true;
     }
 
-    internal static bool GlobMatch(string pattern, string path)
+    internal static bool GlobMatch(string pattern, string path, int pathStart = 0)
     {
         if (pattern.Length == 0)
         {
-            return path.Length == 0;
+            return path.Length == pathStart;
         }
 
         var normalizedPattern = pattern.Replace('\\', '/');
         var normalizedPath = path.Replace('\\', '/');
-        var cache = new Dictionary<(int PatternIndex, int PathIndex), bool>();
-        return GlobMatchCore(normalizedPattern, normalizedPath, 0, 0, cache);
+        return GlobMatchCore(normalizedPattern, normalizedPath.AsSpan(pathStart), 0, 0, null);
     }
 
-    private static bool GlobMatchCore(string pattern, string path, int patternIndex, int pathIndex, Dictionary<(int PatternIndex, int PathIndex), bool> cache)
+    private static bool GlobMatchCore(string pattern, ReadOnlySpan<char> path, int patternIndex, int pathIndex, Dictionary<(int PatternIndex, int PathIndex), bool>? cache)
     {
-        if (cache.TryGetValue((patternIndex, pathIndex), out var cached))
+        if (cache is not null && cache.TryGetValue((patternIndex, pathIndex), out var cached))
         {
             return cached;
         }
@@ -710,6 +709,8 @@ internal static class ActionRefHelpers
             var ch = pattern[patternIndex];
             if (ch == '*')
             {
+                // Only a star can revisit a pair of positions.
+                cache ??= [];
                 var isDoubleStar = patternIndex + 1 < patternLength && pattern[patternIndex + 1] == '*';
                 if (isDoubleStar)
                 {
@@ -770,7 +771,7 @@ internal static class ActionRefHelpers
 
             if (pathIndex >= pathLength)
             {
-                cache[(patternIndex, pathIndex)] = false;
+                cache?[(patternIndex, pathIndex)] = false;
                 return false;
             }
 
@@ -778,7 +779,7 @@ internal static class ActionRefHelpers
             {
                 if (path[pathIndex] == '/')
                 {
-                    cache[(patternIndex, pathIndex)] = false;
+                    cache?[(patternIndex, pathIndex)] = false;
                     return false;
                 }
 
@@ -789,7 +790,7 @@ internal static class ActionRefHelpers
 
             if (ch != path[pathIndex])
             {
-                cache[(patternIndex, pathIndex)] = false;
+                cache?[(patternIndex, pathIndex)] = false;
                 return false;
             }
 
@@ -798,7 +799,7 @@ internal static class ActionRefHelpers
         }
 
         var result = pathIndex == pathLength;
-        cache[(patternIndex, pathIndex)] = result;
+        cache?[(patternIndex, pathIndex)] = result;
         return result;
     }
 

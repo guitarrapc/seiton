@@ -2,12 +2,12 @@
 
 public static class PinRemediationTextHelpers
 {
-    internal static bool ContainsExact(IReadOnlyList<string> values, string target)
+    internal static bool ContainsExact(IReadOnlyList<string> values, ReadOnlySpan<char> target)
     {
         var count = values.Count;
         for (var i = 0; i < count; i++)
         {
-            if (string.Equals(values[i], target, StringComparison.Ordinal))
+            if (values[i] is { } value && target.SequenceEqual(value.AsSpan()))
             {
                 return true;
             }

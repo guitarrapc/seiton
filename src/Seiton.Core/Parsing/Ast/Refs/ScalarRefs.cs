@@ -57,10 +57,9 @@ public readonly struct StringRef : IEquatable<StringRef>
     public ReadOnlySpan<byte> Value => _arena is null ? default : ArenaChecked!.GetStringValue(_id);
 
     /// <summary>
-    /// The YAML value: <see cref="Value"/> with the escapes of a quoted scalar resolved
-    /// (<c>'it''s'</c> is <c>it's</c>). It is the same bytes as <see cref="Value"/> for a scalar
-    /// without escapes, and for a block scalar. Read it to interpret the content, and map an index
-    /// in it back to the document with <see cref="SourceIndexOf"/>.
+    /// The retained decoded bytes of a quoted scalar, which can differ because of escapes or folded line breaks.
+    /// When no decoded value is retained, this returns <see cref="Value"/>.
+    /// Use <see cref="SourceIndexOf"/> to map an index back to the source.
     /// </summary>
     public ReadOnlySpan<byte> UnescapedValue => _arena is null ? default : ArenaChecked!.GetStringUnescapedValue(_id);
 

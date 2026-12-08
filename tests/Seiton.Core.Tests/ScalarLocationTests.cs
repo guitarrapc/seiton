@@ -5,8 +5,7 @@ using Seiton.Core.Parsing;
 
 namespace Seiton.Core.Tests;
 
-// The YAML parser gives the decoded value of a scalar and not its position (parser spec §2.6). These tests are about the
-// scalars whose source text is not the value: the lines of a scalar are joined, and the indentation is removed.
+// A decoded scalar may join lines or remove indentation, so these tests compare slices against the source bytes.
 public sealed class ScalarLocationTests
 {
     // A run of 17 blanks in a plain scalar, or of 33 in a quoted scalar, is the shortest that the YAML parser decodes to NUL
@@ -255,6 +254,12 @@ public sealed class ScalarLocationTests
     [Arguments("a: |-\n  «\n  x»\nb: z\n")]
     [Arguments("a: |-\r\n«\r\n  x»\r\nb: z\r\n")]
     [Arguments("a: |2\n  «  x\n  y\n»b: z\n")]
+    [Arguments("a: |2\n  «  \n»b: z\n")]
+    [Arguments("a: |2-\n  «  »\nb: z\n")]
+    [Arguments("a: |+\n «\n\n»b: z\n")]
+    [Arguments("a: |+\n«\n \n»b: z\n")]
+    [Arguments("a: >2+\r\n  «\r\n \r\n»b: z\r\n")]
+    [Arguments("a: |\r  «x\r  y\r»b: z\r")]
     [Arguments("a: |2\n  «\n    x\n  y\n»b: z\n")]
     [Arguments("a: |\n  «x\n \n  y\n»b: z\n")]
     [Arguments("a: |\n  «x\n     \n  y\n»b: z\n")]

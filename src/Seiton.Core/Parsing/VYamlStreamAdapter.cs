@@ -502,7 +502,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         if (!utf8.IsEmpty
             && start < end
             && source[start] is (byte)'|' or (byte)'>'
-            && ScalarSourceText.TryMatchBlock(source, start, utf8, out var textStart, out var textEnd))
+            && ScalarSourceText.TryMatchBlock(source[..end], start, utf8, out var textStart, out var textEnd))
         {
             _resolvedStart = textStart;
             _resolvedSlice = new Utf8Slice(textStart, textEnd - textStart);
