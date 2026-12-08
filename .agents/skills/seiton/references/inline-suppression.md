@@ -1,139 +1,48 @@
 # Inline Suppression Directives
 
-Use this reference when a workflow still has **inline comment suppressions** from a previous linter, or when the user asks how to silence a single diagnostic without editing `.github/seiton.yaml`.
+Use an inline directive for one line, step, job, or file. When the same suppression is needed in several files, use `exclusions` in `.github/seiton.yaml` (see `references/configuration.md`). Do not suppress a diagnostic that `--fix` can fix, even when the fix needs network access that you do not have.
 
-**Default recommendation:** prefer `.github/seiton.yaml` `exclusions` for file-wide, job-wide, or repeated patterns. Inline directives are for **one-off** cases in a single workflow file.
+seiton reads only `# seiton:` comments. It ignores the suppression comments of other linters. Translate their intent into seiton directives or `exclusions`.
 
-## Decision flow
+## Directives
 
-When helping a user suppress a diagnostic:
+| Directive | Where | Scope |
+|---|---|---|
+| `# seiton: disable-next-line <rule-ids>` | Directly above the line that the diagnostic reports | That line |
+| `# seiton: disable-step <rule-ids>` | Above a step item | That step, including a multi-line `run:` |
+| `# seiton: disable-job <job-id> <rule-ids>` | Above `jobs:` | The job with that `jobs.<job-id>` key |
+| `# seiton: disable-file <rule-ids>` | Top of the file | The whole file |
 
-1. **Can `seiton --fix` resolve it?** → Fix, do not suppress.
-2. **Same rule on many files or jobs?** → `exclusions` in config (see `references/configuration.md`).
-3. **One line in one file?** → `# seiton: disable-next-line <rule-id>`
-4. **One step in one file?** → `# seiton: disable-step <rule-ids>` above the step item
-5. **One job in one file?** → `# seiton: disable-job <job-id> <rule-ids>`
-6. **Entire workflow file (rare)?** → `# seiton: disable-file <rule-ids>` at the top
-
-If the workflow contains **unrecognized inline comments** from another tool, translate the intent into config `exclusions` or seiton directives below — seiton does not read foreign comment syntax.
-
-## Config exclusions (preferred for scope)
-
-```yaml
-# File-wide — all rules for matching paths
-exclusions:
-  - file: ".github/workflows/demo-*.yml"
-
-# File + specific rules
-exclusions:
-  - file: ".github/workflows/legacy-deploy.yml"
-    rules:
-      - unpinned-uses
-
-# File + job + rules
-exclusions:
-  - file: ".github/workflows/ci.yml"
-    jobs:
-      - deploy
-    rules:
-      - job-permissions-required
-```
-
-Omitting `rules` (or `rules: ["*"]`) suppresses **all** rules for the matched scope.
-
-## Inline syntax
-
-All directives use YAML comments: `# seiton: <directive> ...`
-
-### `disable-next-line` — next YAML line only
-
-```yaml
-steps:
-  # seiton: disable-next-line unpinned-uses
-  - uses: actions/checkout@v6
-```
-
-The comment must sit **directly above the key line the rule reports on**, not above a parent node.
-
-**`if-cond` — place above `if:`:**
-
-```yaml
-steps:
-  # ✗ Wrong — comment targets the step line; if-cond reports on if:
-  # seiton: disable-next-line if-cond
-  - run: echo ok
-    if: ${{ true }}
-
-  # ✓ Correct
-  - run: echo ok
-    # seiton: disable-next-line if-cond
-    if: ${{ true }}
-```
-
-**`matrix` — place above the axis key:**
-
-```yaml
-strategy:
-  matrix:
-    # seiton: disable-next-line matrix
-    os: []
-```
-
-Block-scalar `if:` (`|` or `>`): place the comment above the `if:` key; diagnostics are attributed to that line.
-
-### `disable-step` — next step item only
-
-```yaml
-steps:
-  # seiton: disable-step unredacted-secrets
-  - name: Setup Cosign keys
-    run: |
-      echo "${SYNCED_COSIGN_PRIVATE_KEY}" > cosign.key
-```
-
-Use `disable-step` when the diagnostic belongs to a step as a whole or may be reported inside a multi-line `run:` block. It applies to the next step item in the same `steps:` sequence. Blank lines, ordinary comments, and other seiton directives between the directive and the step are allowed.
-
-### `disable-job` — all matching diagnostics in one job
-
-```yaml
-# seiton: disable-job build unpinned-uses,job-permissions-required
-jobs:
-  build:
-    ...
-```
-
-`job-id` is the YAML key under `jobs:` (e.g. `build`). Rule IDs follow and may be separated by commas and/or ASCII whitespace.
-
-### `disable-file` — top of workflow file
-
-```yaml
-# seiton: disable-file dangerous-triggers
-on: push
-jobs:
-  ...
-```
-
-## Multiple rule IDs
-
-Use commas or whitespace between rule IDs:
+Separate rule IDs with commas, spaces, or both:
 
 ```yaml
 # seiton: disable-next-line dangerous-triggers,job-permissions-required
 # seiton: disable-next-line dangerous-triggers job-permissions-required
 ```
 
-## Precedence
+`disable-step` works for workflow steps and composite action steps. Blank lines, comments, and other directives can be between it and the step. Other YAML content between them makes the directive invalid.
 
-Inline directives override config-file `exclusions` for the same diagnostic.
+## Placement of `disable-next-line`
 
-## Agent checklist
+Put the comment directly above the line in the diagnostic location (`file:line:col`). That line is often a key inside a step, not the step line. No other line can be between them, not even a comment. Give the reason in a comment above the directive. A reason comment that is already a few lines above is enough. seiton does not check this comment.
 
-When converting a workflow that has foreign inline suppressions:
+```yaml
+steps:
+  # Wrong: if-cond reports the if: line, not the step line
+  # seiton: disable-next-line if-cond
+  - run: echo ok
+    if: ${{ true }}
 
-1. Run `seiton` and note remaining diagnostics.
-2. For each suppression intent, choose config vs inline using the decision flow above.
-3. Look up rule IDs in `references/rules.md` or `seiton rules`.
-4. Verify placement for `if-cond` / `matrix` (common mistake: comment above the step instead of the reported key).
-5. Re-run `seiton` until the intended diagnostics are gone.
+  # Correct
+  - run: echo ok
+    # seiton: disable-next-line if-cond
+    if: ${{ true }}
+```
 
-For the full config schema see `references/configuration.md`. The public docs site mirrors the same inline-suppression content under **Inline Suppression Directives**.
+- `matrix`: put the comment above the axis key (for example `os:`).
+- Block scalar `if:` (`|` or `>`): put the comment above the `if:` key.
+- A diagnostic inside a multi-line `run:`: use `disable-step`.
+
+## `--ignore`
+
+`seiton --ignore <text>` hides each diagnostic whose message contains `<text>` (case-insensitive). You can give it more than one time. It changes no file and no config.

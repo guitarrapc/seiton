@@ -1,120 +1,84 @@
 ---
 name: seiton
-description: Lint and fix GitHub Actions workflow files and action metadata files using seiton CLI.
+description: Lint and fix GitHub Actions workflow files and action metadata files using seiton CLI. Use when you run seiton, fix its diagnostics, or edit .github/seiton.yaml.
 ---
 
 # seiton
 
-Seiton lints and auto-fixes GitHub Actions workflow files (`.github/workflows/*.yml`) and action metadata (`action.yml`).
+seiton lints GitHub Actions workflow files (`.github/workflows/*.yml`) and action metadata files (`action.yml`). `--fix` fixes some diagnostics automatically.
 
-## Recommended Workflow
+## Commands
 
-1. Initialize and validate config:
-   ```bash
-   seiton init
-   seiton validate-config
-   ```
-2. Lint and fix:
-   ```bash
-   seiton --min-severity error
-   seiton --fix --dry-run
-   seiton --fix
-   seiton
-   ```
-3. Repeat `run -> review -> config tune -> re-run` until only intended findings remain.
-
-### First adoption (many new diagnostics)
-
-More findings than before is normal. Start with errors, then warnings, then opt-in and online rules.
-See `references/adoption-workflow.md` for phased rollout details.
-
-## Best Practices
-
-### Fix first, exclude only when necessary
-
-When diagnostics are reported, use this order:
-
-1. Fix with `--fix` when possible.
-2. Manually fix non-auto-fix diagnostics.
-3. If it is repository policy, tune rule config first:
-   - `rules.<rule-id>.enabled`
-   - `rules.<rule-id>.severity`
-4. Use `exclusions` only for scoped exceptions (specific files/jobs).
-
-Do not use `exclusions` to avoid legitimate fixes.
-
-### Exclude auto-generated and uneditable workflows
-
-Use `exclusions` for generated files, intentional demo fixtures, or temporary legacy constraints.
-
-For gh-aw files, keep this split clear:
-- `discovery.skip-agentic-workflows: true` matches only files with `# gh-aw-metadata:` in the first 10 lines.
-- Files without that metadata (for example, `agentics-maintenance.yml`) need explicit `exclusions`.
-
-```yaml
-discovery:
-  skip-agentic-workflows: true
-
-exclusions:
-  - file: ".github/workflows/agentics-maintenance.yml"
-  - file: ".github/workflows/copilot-*.yml"
+```bash
+seiton                          # lint .github/workflows/ under the current directory
+seiton --include-actions        # also lint .github/actions/
+seiton action.yml path/to/dir   # lint only the files and directories you give
+seiton --fix --dry-run          # show the fixes as a diff, change no file
+seiton --fix                    # apply the fixes
+seiton --fix --check            # change no file. Exit 1 when a fix is pending or a warning or error exists
+seiton rules                    # list rules: severity, fix support, enabled state
+seiton init                     # create .github/seiton.yaml
+seiton validate-config          # check the config
 ```
 
-`file:` is repository-relative glob. Omitting `rules` (or using `rules: ["*"]`) suppresses all rules for matching files.
+Run seiton from the repository root. With no file arguments, seiton reads only `.github/workflows/`. It does not read `.github/actions/` unless you add `--include-actions`. With file or directory arguments, seiton reads only those, so lint a root `action.yml` with `seiton action.yml .github/workflows`. Put options before the file arguments: seiton reads each word after the first file argument as a file. `exclusions` and `discovery.skip-agentic-workflows` also apply to file and directory arguments.
 
-### Use help messages to tune config
+## Workflow
 
-Read each diagnostic `= help:` line; it often gives the exact config key or suppression pattern.
+1. Run `seiton`. Add `--include-actions` when the repository has `.github/actions/`. When it has a root `action.yml`, run `seiton action.yml .github/workflows`.
+2. Run `seiton --fix --dry-run` with the same arguments as step 1. Check the diff. Some fixes need a config value or a network flag, for example `fix.defaults.job-timeout-minutes` or `--enable-pin-network`. The `= help:` line of the diagnostic names it. Set what you can and run the dry run again. Then run `seiton --fix`.
+3. Fix by hand the diagnostics that `--fix` did not fix. If a fix needs something that you cannot supply (for example, network access), leave the diagnostic. Do not suppress it for that reason, also not with an `ignore-actions` entry that a `= help:` line suggests.
+4. Suppress a diagnostic only when the code is intentional. See "Suppress a diagnostic".
+5. Run `seiton` again. Stop when only intended diagnostics and the diagnostics that you left in step 3 remain. Report the ones that you left.
 
-### Enable online rules explicitly in config
+Many diagnostics on a first run are normal. See `references/adoption-workflow.md`.
 
-Online rules are opt-in. Enable them in `.github/seiton.yaml` via `rules.<rule-id>.enabled: true` (not by exclusions).
+## Suppress a diagnostic
 
-```yaml
-rules:
-  known-vulnerable-actions:
-    enabled: true
-  impostor-commit:
-    enabled: true
-  ref-confusion:
-    enabled: true
-  stale-action-refs:
-    enabled: true
-```
+Suppress a diagnostic only when the code is intentional. Otherwise fix it. Pick the narrowest scope that matches the reason:
 
-These rules require `GITHUB_TOKEN` or `SEITON_GITHUB_TOKEN`.
+| Reason | Use |
+|---|---|
+| Repository policy for all files | `rules.<rule-id>.severity` or `rules.<rule-id>.enabled: false` |
+| Several files, or a file that you must not edit | `exclusions` |
+| One line, step, job, or file that you can edit | `# seiton: disable-...` comment (`references/inline-suppression.md`) |
+| Generated gh-aw workflows | `discovery.skip-agentic-workflows: true`. It skips only files with `# gh-aw-metadata:`. Add other generated files to `exclusions` (`references/configuration.md`) |
 
-### Suppressing diagnostics (config vs inline)
+## Exit codes
 
-Prefer `.github/seiton.yaml` for repeated or broad suppressions. Use inline directives only for one-off local cases.
+| Code | Meaning |
+|---|---|
+| `0` | No warning or error |
+| `1` | A warning or error remains |
+| `2` | Invalid command-line options |
+| `3` | Fatal error, for example a file that seiton cannot read |
 
-```yaml
-steps:
-  # seiton: disable-next-line unpinned-uses
-  - uses: actions/checkout@v6
+Warnings-only runs still exit `1` by default. Add `--min-severity error` when warnings must not fail CI. This flag also removes the warnings from the output. To keep them in the CI log, also run `seiton` in a step with `continue-on-error: true`.
 
-  # seiton: disable-step unredacted-secrets
-  - run: |
-      echo "${SECRET_VALUE}"
-```
+## CI
+
+`seiton install --ci` writes a workflow template to `.github/workflows/seiton.yml`. The template runs `seiton --include-actions`. To fail only on errors, use its commented `--min-severity error` line instead. Set each seiton version in it (`seiton-version:` and the Docker image tags) to the one that `seiton version` prints. Then lint and fix the new file like the other workflows. When online rules are enabled, give the seiton step `GITHUB_TOKEN: ${{ github.token }}` in `env:`. A Docker run also needs `-e GITHUB_TOKEN`.
+
+## Online rules
+
+`impostor-commit`, `ref-confusion`, and `stale-action-refs` check remote `uses:` refs through the GitHub API. They are off by default. Enable each one with `rules.<rule-id>.enabled: true`, and set `SEITON_GITHUB_TOKEN` or `GITHUB_TOKEN`. To keep refs out of the lookup (for example, private repositories), use `fix.pinning.ignore-actions`. `known-vulnerable-actions` reports nothing yet. See `references/rules.md`.
+
+## Output
+
+- `--format text|json|sarif|github-actions|flow-json|flow-mermaid`. The default is `text`. When `GITHUB_ACTIONS` is set, the default is `github-actions`.
+- `flow-json` and `flow-mermaid` print the workflow structure. They do not lint.
+- Diagnostics go to stdout. The summary and notices go to stderr, so `seiton --format sarif > results.sarif` writes only SARIF.
+- `--oneline` prints one line for each diagnostic.
+- `--verbose` prints the config path, the discovered files, and the suppression counts to stderr.
 
 ## Configuration
 
-Config is auto-discovered from `<cwd>/.github/seiton.yaml` (or `.yml`, plus `seiton.yaml/.yml` under cwd).
-Use `--config`/`-c` or `SEITON_CONFIG` for custom paths.
-
-## Troubleshooting
-
-- Config errors: run `seiton validate-config`.
-- Too many findings: start with `--min-severity error`.
-- Warnings-only runs still exit `1` by default; use `--min-severity error` in CI if warnings should not fail the job.
-- More findings than expected: see `references/adoption-workflow.md`.
-- CI output format and SARIF usage: see `references/fix-mode.md` and `references/configuration.md`.
+seiton reads the first of `.github/seiton.yaml`, `.github/seiton.yml`, `seiton.yaml`, `seiton.yml` under the current directory. `--config` (`-c`) or `SEITON_CONFIG` sets a different path. Run `seiton validate-config` after each change.
 
 ## References
 
-- `references/rules.md` — rule IDs, defaults, severity, opt-in/online notes
-- `references/fix-mode.md` — fix commands, network flags, output formats
-- `references/configuration.md` — full `seiton.yaml` schema and examples
-- `references/inline-suppression.md` — inline directive syntax and placement pitfalls
-- `references/adoption-workflow.md` — first-adoption rollout and common high-count rules
+- `references/rules.md`: rule IDs, severity, fix support, online rules
+- `references/fix-mode.md`: fix flags, exit codes, what each fix changes
+- `references/configuration.md`: `seiton.yaml` schema
+- `references/inline-suppression.md`: `# seiton:` directives and placement
+- `references/adoption-workflow.md`: first run on a repository

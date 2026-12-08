@@ -273,12 +273,12 @@ rules:
       - workflow_dispatch
       - workflow_call
 
-  # Deny specific uses references.
+  # Deny specific uses references. allow lists exceptions to deny.
   forbidden-uses:
     deny:
       - "deprecated-org/*"
     allow:
-      - "approved-org/*"
+      - "deprecated-org/still-supported-action"
 
   # Ignore specific actions from unpinned-uses checks.
   unpinned-uses:
@@ -782,7 +782,7 @@ fix:
     job-timeout-minutes: 15
 ```
 
-If this is `null` or omitted, `job-timeout-minutes-required` does not apply an auto-fix.
+If this is omitted, `job-timeout-minutes-required` does not apply an auto-fix. The value must be an integer: `null` is a configuration error.
 
 ---
 
@@ -917,7 +917,7 @@ This is useful when batch-fixing all instances of a single rule at a time.
 | `rules.<rule-id>.enabled` | `true` for default-on local rules; `false` for online rules and opt-in local rules |
 | `rules.<rule-id>.severity` | Rule-defined default |
 | `exclusions` | (empty) |
-| `fix.defaults.job-timeout-minutes` | `null` (auto-fix disabled) |
+| `fix.defaults.job-timeout-minutes` | Not set (auto-fix disabled) |
 | `fix.pinning.enable-network` | `false` |
 | `fix.pinning.min-age-days` | `14` |
 | `fix.pinning.exclude-branches` | `main`, `master` |
