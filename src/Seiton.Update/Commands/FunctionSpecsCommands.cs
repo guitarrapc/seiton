@@ -88,7 +88,7 @@ internal static class FunctionSpecsCommands
         if (!syncService.IsUpToDate(repoRoot))
         {
             UpdateLogger.Error("[verify:function-specs] generated file is stale against source. run sync first.");
-            return 1;
+            return 4;
         }
 
         UpdateLogger.Info("[verify:function-specs] generated file is up to date.");

@@ -40,9 +40,9 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
         _httpClient = httpClient;
         _config = config;
         _dockerConfigPath = dockerConfigPath;
-        _normalizedExcludeImages = NormalizeEntries(config.ExcludeImages);
+        _normalizedExcludeImages = NormalizeImageEntries(config.ExcludeImages);
         _normalizedExcludeTags = NormalizeEntries(config.ExcludeTags);
-        _normalizedIgnoreImages = NormalizeEntries(config.IgnoreImages);
+        _normalizedIgnoreImages = NormalizeImageEntries(config.IgnoreImages);
     }
 
     /// <summary>
@@ -108,9 +108,9 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
     internal static StaticSkipRules CreateStaticSkipRules(FixImagesConfig config)
     {
         return new StaticSkipRules(
-            NormalizeEntries(config.ExcludeImages),
+            NormalizeImageEntries(config.ExcludeImages),
             NormalizeEntries(config.ExcludeTags),
-            NormalizeEntries(config.IgnoreImages));
+            NormalizeImageEntries(config.IgnoreImages));
     }
 
     internal static bool TryGetSkipReason(string imageRef, in StaticSkipRules staticRules, out string reason)
@@ -355,6 +355,9 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
         return new Uri(realmStr + query);
     }
 
+    private const string OfficialImagePrefix = "library/";
+    private const string DockerHubHost = "docker.io";
+
     private static bool TryGetSkipReason(
         ParsedImageReference parsed,
         string[] normalizedExcludeImages,
@@ -371,6 +374,16 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
         if (PinRemediationTextHelpers.ContainsExact(normalizedExcludeImages, parsed.RepositoryPath))
         {
             reason = $"pinning skipped: image '{parsed.RepositoryPath}' matches fix.images.exclude-images";
+            return true;
+        }
+
+        var officialImageName = parsed.HasOfficialImageName
+            ? parsed.RepositoryPath.AsSpan(OfficialImagePrefix.Length)
+            : default;
+        if (!officialImageName.IsEmpty
+            && PinRemediationTextHelpers.ContainsExact(normalizedExcludeImages, officialImageName))
+        {
+            reason = $"pinning skipped: image '{officialImageName}' matches fix.images.exclude-images";
             return true;
         }
 
@@ -392,6 +405,12 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
             if (GlobMatch(pattern, parsed.RepositoryPath))
             {
                 reason = $"pinning skipped: image '{parsed.RepositoryPath}' matches fix.images.ignore-images pattern '{pattern}'";
+                return true;
+            }
+
+            if (!officialImageName.IsEmpty && GlobMatch(pattern, parsed.RepositoryPath, OfficialImagePrefix.Length))
+            {
+                reason = $"pinning skipped: image '{officialImageName}' matches fix.images.ignore-images pattern '{pattern}'";
                 return true;
             }
         }
@@ -442,6 +461,38 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
         return [.. list];
     }
 
+    private static string[] NormalizeImageEntries(IReadOnlyList<string> values)
+    {
+        var entries = NormalizeEntries(values);
+        for (var i = 0; i < entries.Length; i++)
+        {
+            entries[i] = ToDockerHubName(entries[i]);
+        }
+
+        return entries;
+    }
+
+    /// <summary>
+    /// Writes a name on a Docker Hub host as Docker reads it: the host is <c>docker.io</c>, and a name with one segment is
+    /// an official image under <c>library/</c>. <c>**</c> spans segments, so a pattern with it is not one segment.
+    /// </summary>
+    private static string ToDockerHubName(string entry)
+    {
+        var slash = entry.IndexOf('/');
+        if (slash < 0 || !IsDockerHubHost(entry[..slash]))
+        {
+            return entry;
+        }
+
+        var path = entry[(slash + 1)..];
+        if (path.Length > 0 && !path.Contains('/') && !path.Contains("**", StringComparison.Ordinal))
+        {
+            path = OfficialImagePrefix + path;
+        }
+
+        return DockerHubHost + "/" + path;
+    }
+
     private static string NormalizeValue(string value)
     {
         return value.Trim().ToLowerInvariant();
@@ -475,6 +526,7 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
                     RegistryHost: string.Empty,
                     RepositoryPath: string.Empty,
                     MatchName: string.Empty,
+                    HasOfficialImageName: false,
                     Reference: string.Empty,
                     CacheKey: string.Empty,
                     AlreadyPinned: true);
@@ -520,26 +572,35 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
             namedReference = repositoryPath;
         }
 
-        if (!hasExplicitRegistry && !namedReference.Contains('/'))
+        // A name without a host is on Docker Hub. Docker reads a Docker Hub name with one segment as an official image.
+        var isDockerHub = IsDockerHubHost(NormalizeValue(registryHost));
+        if (isDockerHub && !namedReference.Contains('/'))
         {
-            namedReference = "library/" + namedReference;
+            namedReference = OfficialImagePrefix + namedReference;
         }
 
         var normalizedNamedReference = NormalizeValue(namedReference);
         var normalizedReference = NormalizeValue(reference);
-        var matchName = hasExplicitRegistry
-            ? NormalizeValue(registryHost) + "/" + normalizedNamedReference
-            : NormalizeValue(namedReference);
+        var matchName = (isDockerHub ? DockerHubHost : NormalizeValue(registryHost)) + "/" + normalizedNamedReference;
+
+        // Other registries can have a library namespace without Docker Hub's short names.
+        var hasOfficialImageName = isDockerHub
+            && normalizedNamedReference.StartsWith(OfficialImagePrefix, StringComparison.Ordinal)
+            && normalizedNamedReference.IndexOf('/', OfficialImagePrefix.Length) < 0;
 
         parsed = new ParsedImageReference(
             RegistryHost: NormalizeValue(registryHost),
             RepositoryPath: normalizedNamedReference,
             MatchName: matchName,
+            HasOfficialImageName: hasOfficialImageName,
             Reference: normalizedReference,
             CacheKey: NormalizeValue(registryHost) + "/" + normalizedNamedReference + ":" + normalizedReference,
             AlreadyPinned: false);
         return true;
     }
+
+    private static bool IsDockerHubHost(string normalizedHost)
+        => normalizedHost is "registry-1.docker.io" or "docker.io" or "index.docker.io";
 
     private static bool IsSha256Digest(string? digest)
     {
@@ -655,6 +716,7 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
         string RegistryHost,
         string RepositoryPath,
         string MatchName,
+        bool HasOfficialImageName,
         string Reference,
         string CacheKey,
         bool AlreadyPinned);

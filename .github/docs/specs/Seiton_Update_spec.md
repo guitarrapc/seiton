@@ -157,10 +157,10 @@ Profiles explain datasets that do not use a literal `parsed/` directory or full 
 
 | Profile | Stage 2 on disk | Canonical / codegen input | Examples (current) |
 |---|---|---|---|
-| **Standard** | `raw/` → `parsed/` → merge → `{snapshot}.json` | Merged snapshot | `availability`, `context-types`, `expected-keys`, `permissions`, `runner-labels`, `shells`, `webhooks`, `popular-actions`, `iana-timezones` |
+| **Standard** | `raw/` → `parsed/` → merge → `{snapshot}.json` | Merged snapshot | `availability`, `context-types`, `expected-keys`, `permissions`, `runner-labels`, `shells`, `webhooks`, `popular-actions`, `iana-timezones`, `unpinned-tools` |
 | **Collapsed Stage 2** | `raw/` → **`{snapshot}.json` directly** (no `parsed/` subtree) | Same file | *(none — prefer Standard + `parsed/`)*; reserved for narrow exceptions |
 | **Composite primary** | Maintained canonical JSON **plus** fetched raw and optional `parsed/` supplements | Hand-written base merged or validated against parses | `function-specs` (`function-specs.json` primary; `parsed/docs-function-names.json` from Docs) |
-| **Hand-authored snapshot** | No automated fetch | Maintainers edit JSON; optional `schemaVersion` / `source` for consistency | `bot-actors`, `unpinned-tools` |
+| **Hand-authored snapshot** | No automated fetch | Maintainers edit JSON; optional `schemaVersion` / `source` for consistency | `bot-actors` |
 | **Satellite manifest dataset** | Own manifest `dataset` key; files may live under another tree | Snapshot path defined by that tool | `event-payload-types` (manifest + raw/parsed under `webhooks/github/...`; codegen reads `event_payload_types.json`) |
 | **Reports** | — | — | `data/sources/reports/*.md` (diff / parity narrative only) |
 
@@ -209,7 +209,7 @@ Cross-walk of maintainer-facing datasets (including satellite **`event-payload-t
 | bot-actors | — | Hand-authored snapshot | — | — | `bot-actors.json` |
 | webhooks | `webhooks` | Standard | SchemaStore schema JSON + Docs `*.md` + `actions/languageservices` schema JSON (drift report only) | multiple under `parsed/` | `webhook_types.json` (+ optional `supplemental-activity-types.json`) |
 | event-payload-types | `event-payload-types` | Satellite | `webhooks/github/raw/webhook-events-and-payloads.html` | `webhooks/github/parsed/parsed-event-payload-types.json` | `webhooks/github/event_payload_types.json` |
-| unpinned-tools | — | Hand-authored (sync/verify only) | — | — | `unpinned_tools.json` |
+| unpinned-tools | `unpinned-tools` | Standard | `.../raw/*.action.yaml` (from `targets.json`) | `.../parsed/unpinned-tools-metadata.json` | `unpinned_tools.json` |
 | reports | — | Reports | — | — | `data/sources/reports/*.md` |
 
 `context-types` and `function-specs` combine fetched material with **repository-managed** JSON; the table shows the main codegen inputs.
@@ -415,7 +415,7 @@ Per-dataset commands follow this naming pattern:
 | `verify --dataset {name\|all}` | Run verify for specified dataset or all datasets |
 | `update` | Run **`fetch --dataset all`**, then **`sync --dataset all`**, then **`verify --dataset all`**; optional `--exclude-schema-only` applies to the webhooks fetch step |
 
-`fetch --dataset all` processes fetched datasets in a fixed internal order: webhooks → availability → popular-actions → runner-labels → context-types → function-specs → permissions → iana-timezones → shells → step-schema → expected-keys → event-payload-types. `sync --dataset all` / `verify --dataset all` run the same sequence and additionally include the hand-authored `bot-actors` dataset before `event-payload-types`.
+`fetch --dataset all` processes fetched datasets in a fixed internal order: webhooks → availability → popular-actions → runner-labels → context-types → function-specs → permissions → iana-timezones → shells → step-schema → expected-keys → unpinned-tools → event-payload-types. `sync --dataset all` / `verify --dataset all` run the same sequence and additionally include the hand-authored `bot-actors` dataset before `event-payload-types`.
 
 ### 5.4 Exit Codes
 
@@ -423,7 +423,7 @@ Per-dataset commands follow this naming pattern:
 |---|---|
 | `0` | Success |
 | `1` | General failure / unsupported dataset |
-| `4` | Parity check detected differences |
+| `4` | A check found a difference: a `verify` command found a generated file that is stale against its source (for example `verify-context-types` and `verify-function-specs`), a parity check found differences, or `validate-popular-actions-versions` found a newer major or a version that it cannot resolve |
 
 ---
 

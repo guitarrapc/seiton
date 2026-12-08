@@ -888,8 +888,7 @@ internal sealed class AstArena : IDisposable
         id.HasValue && _unescapedStringTable.Count != 0 && TryFindUnescapedString(id.Index, out _);
 
     /// <summary>
-    /// Resolves a string node's YAML value: the source text with the escapes of a quoted scalar
-    /// resolved. It is the same bytes as <see cref="GetStringValue"/> for every other scalar.
+    /// Returns the retained decoded bytes of a quoted scalar, or <see cref="GetStringValue"/> otherwise.
     /// </summary>
     public ReadOnlySpan<byte> GetStringUnescapedValue(StringNodeId id)
     {
@@ -1622,7 +1621,7 @@ internal sealed class AstArena : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal ref readonly JobOutputData GetJobOutputAt(NodeRange range, int index) => ref _jobOutputTable[range.First + index];
 
-    // Debug helpers (§6.2 debugging experience)
+    // Debug helpers
 
     /// <summary>
     /// Returns a human-readable representation of the string value for a handle.

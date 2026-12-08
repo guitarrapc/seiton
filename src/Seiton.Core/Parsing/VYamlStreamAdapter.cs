@@ -12,14 +12,13 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     private readonly Memory<byte> _source;
     private readonly bool _keysOnly;
     private int _scalarSliceCursor;
-    private int _unquotedScalarEnd; // the end of the scalar TryFindNext found last, or -1 when it is quoted or there is none
     private int _propertyCursor; // the end of the last anchor or alias that was found in the source
     private int _aliasOffset; // the alias of the current event, or -1
     private TextPositionCursor _positionCursor;
     private TextPositionCursor _replayPositionCursor; // a replayed scalar is at its anchor, which can be far before the alias
 
     // What was found for the scalar of the current event. The parser may ask for its slice, quoting
-    // and start in any order and more than once, and a second search would start behind the scalar.
+    // and start in any order and more than once, and the text is read only once.
     // Cleared when the reader moves to another event.
     private bool _sliceResolved;
     private Utf8Slice _resolvedSlice;
@@ -68,7 +67,6 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         _source = bytes;
         _keysOnly = keysOnly;
         _scalarSliceCursor = 0;
-        _unquotedScalarEnd = -1;
         _aliasOffset = -1;
         _parser = YamlParser.FromBytes(bytes);
     }
@@ -130,23 +128,13 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
                 return _virtualCurrent.Start;
 
             var mark = _parser.CurrentMark;
-            // VYaml's CurrentMark for scalars advances past the token to the next token's
-            // position rather than staying at the scalar itself. For empty/null scalars, use
-            // the backward-scan helper. A non-empty scalar is found in the source, and starts at
-            // its opening quote when it has one.
             if (_parser.CurrentEventType == ParseEventType.Scalar)
             {
-                if (_parser.IsNullScalar())
+                // A scalar with text has a range in the YAML parser, also a null word, an empty quoted scalar and a block
+                // scalar without lines. An empty scalar without text has none, and the mark is behind the next token.
+                if (!_parser.TryGetScalarAsSpan(out _))
                 {
-                    // Implicit null ? backward-scan from next token.
-                    var correctedOffset = ResolveEmptyScalarStart(mark.Position);
-                    return ComputePositionFromOffset(correctedOffset);
-                }
-
-                if (_parser.GetScalarAsUtf8().Length == 0)
-                {
-                    var correctedOffset = ResolveEmptyScalarStart(mark.Position);
-                    return ComputePositionFromOffset(correctedOffset);
+                    return ComputePositionFromOffset(ResolveEmptyScalarStart(mark.Position));
                 }
 
                 ResolveCurrentScalar();
@@ -165,59 +153,16 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     public TextPosition CurrentEnd => CurrentStart;
 
     /// <summary>
-    /// Moves the search position behind the scalar of the current event before the reader leaves
-    /// it. The parser matches a known key by its value and does not read its slice. Without this
-    /// step, the scalar after the key is looked for at the key.
+    /// Moves the search position behind the scalar of the current event before the reader leaves it. An empty scalar and
+    /// the search for an anchor start at that position. A scalar without text in the source does not move it.
     /// </summary>
     private void LeaveCurrentScalar()
     {
-        if (_sliceResolved)
-        {
-            _scalarSliceCursor = _resolvedCursorAfter;
-            _sliceResolved = false;
-            return;
-        }
-
-        if (_isReplaying || _parser.CurrentEventType != ParseEventType.Scalar)
-        {
-            return;
-        }
-
-        // A null word and the header of a block scalar without lines are text of the source too. Otherwise
-        // the next scalar is first tried at that text, and that text with the text after it can spell its
-        // value. An implicit null has no text.
-        if (!_parser.TryGetScalarAsSpan(out var value))
-        {
-            return;
-        }
-
-        // A block scalar without lines has an empty value, and so has a plain scalar that the YAML parser starts at a tab
-        // and ends before any text. An empty value cannot be searched, so the search position moves by the mark of the
-        // tokenizer, which is behind the next token. The mark can be behind the text of a key, so the position moves to the
-        // start of the mark's line. For an empty key at a tab, the mark is behind its colon on the line of the tab, and a
-        // search from the start of that line would try the tab again. So when the colon in front of the mark has white space
-        // behind it and only blanks and indicators in front of it on its line, the position moves to the mark. A colon
-        // without white space behind it is text, such as a key ':' that the mark is behind. For an empty quoted scalar, the
-        // search position does not move this way, because many of them can be on one long line and each move would read
-        // that line back to the search position. The search skips their text instead.
-        if (value.IsEmpty && _parser.IsNullScalar())
-        {
-            var source = _source.Span;
-            var mark = Math.Clamp(_parser.CurrentMark.Position, _scalarSliceCursor, source.Length);
-            var keyStart = mark > 0 && source[mark - 1] == (byte)':' && ScalarSourceText.IsWhiteSpaceOrEnd(source, mark)
-                ? source[..(mark - 1)].LastIndexOfAnyExcept(" \t"u8) + 1
-                : -1;
-            _scalarSliceCursor = keyStart >= 0 && ScalarSourceText.FollowsIndicatorsOnly(source, keyStart)
-                ? mark
-                : _scalarSliceCursor + source[_scalarSliceCursor..mark].LastIndexOfAny((byte)'\r', (byte)'\n') + 1;
-            return;
-        }
-
-        // The word of a null is found like any other scalar. When it is not the next token, its bytes are searched, so a
-        // later null word does not read the same text again.
-        ResolveCurrentScalar();
-        _scalarSliceCursor = _resolvedCursorAfter;
         _sliceResolved = false;
+        if (!_isReplaying && _parser.CurrentEventType == ParseEventType.Scalar && _parser.TryGetScalarAsSpan(out _))
+        {
+            _scalarSliceCursor = _parser.CurrentEventEnd.Position;
+        }
     }
 
     public bool Read()
@@ -317,8 +262,9 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         // VYaml throws for an alias without an anchor.
         _parser.TryGetCurrentAnchor(out var anchor);
 
-        // The mark can be behind the alias, so it is found from the cursor. The alias starts at the mark at the latest.
-        _aliasOffset = FindNodeProperty((byte)'*', anchor.Name, _parser.CurrentMark.Position + 1 + anchor.Name.Length);
+        // An anchor behind the alias is searched from its end.
+        _aliasOffset = _parser.CurrentEventStart.Position;
+        _propertyCursor = _parser.CurrentEventEnd.Position;
         var isInAnchor = _openAnchors is { Count: > 0 };
         if (_anchorStarts is not null && _anchorStarts.TryGetValue(anchor.Id, out var start))
         {
@@ -528,49 +474,48 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         _sliceResolved = true;
         _valueRestored = false;
         var utf8 = _parser.GetScalarAsUtf8();
-        var cursor = _scalarSliceCursor;
-        if (cursor == _unquotedScalarEnd)
-        {
-            // The YAML parser reads the blanks and line breaks behind a plain or block scalar as a part of it, or fails on a
-            // tab in them, so no plain scalar starts at such a tab. The search would try some of these tabs as the start of a
-            // plain scalar.
-            var next = _source.Span[cursor..].IndexOfAnyExcept(" \t\r\n"u8);
-            cursor = next < 0 ? _source.Length : cursor + next;
-        }
+        var source = _source.Span;
+        var start = _parser.CurrentEventStart.Position;
+        var end = _parser.CurrentEventEnd.Position;
+        _resolvedStart = start;
+        _resolvedCursorAfter = end;
 
-        var blanks = utf8.Contains((byte)0) ? CopyToRestoredValue(utf8) : default;
-        if (ScalarSourceText.TryFindNext(_source.Span, cursor, utf8, blanks, out var textStart, out var textLength, out _resolvedQuoted))
+        // The text is read only inside the range: for the blanks that the YAML parser writes as NUL bytes, for the first line
+        // of a block scalar, and in SliceQuotedText for the part of a quoted scalar's text that is its decoded value, when an
+        // escape or a folded line break makes the text and the value different in length. When the text does not decode to
+        // the value, the YAML parser decoded a spelling in its own way, and the range still gives the slice.
+        _resolvedQuoted = start < end && source[start] is (byte)'"' or (byte)'\'';
+        if (_resolvedQuoted)
         {
-            if (!blanks.IsEmpty)
+            if (utf8.Contains((byte)0) && QuotedScalarText.TryMatch(source, start, utf8, out _))
             {
-                utf8 = blanks;
+                var value = CopyToRestoredValue(utf8);
+                QuotedScalarText.RestoreBlanks(source, start, value);
+                utf8 = value;
                 _valueRestored = true;
             }
 
-            _resolvedStart = _resolvedQuoted ? textStart - 1 : textStart;
-            _resolvedSlice = _resolvedQuoted ? SliceQuotedText(textStart, textLength, utf8) : new Utf8Slice(textStart, textLength);
-            _resolvedCursorAfter = _resolvedQuoted ? textStart + textLength + 1 : textStart + textLength;
-            _unquotedScalarEnd = _resolvedQuoted ? -1 : _resolvedCursorAfter;
+            _resolvedSlice = SliceQuotedText(start + 1, end - start - 2, utf8);
             return;
         }
 
-        // The bytes of the value are searched when its spelling is not understood. The mark of the tokenizer is never
-        // before the end of the scalar.
-        var source = _source.Span;
-        var mark = Math.Clamp(_parser.CurrentMark.Position, cursor, source.Length);
-        var index = source[cursor..mark].IndexOf(utf8);
-        if (index >= 0)
+        // In a flow collection, the YAML parser reads '|' and '>' as the start of a plain scalar, and the lines do not match.
+        if (!utf8.IsEmpty
+            && start < end
+            && source[start] is (byte)'|' or (byte)'>'
+            && ScalarSourceText.TryMatchBlock(source[..end], start, utf8, out var textStart, out var textEnd))
         {
-            _resolvedStart = cursor + index;
-            _resolvedSlice = new Utf8Slice(_resolvedStart, utf8.Length);
-            _resolvedCursorAfter = _resolvedStart + utf8.Length;
+            _resolvedStart = textStart;
+            _resolvedSlice = new Utf8Slice(textStart, textEnd - textStart);
             return;
         }
 
-        // This is a guess. The next scalar is not before the line of the mark in most documents.
-        _resolvedStart = Math.Min(mark, Math.Max(0, source.Length - utf8.Length));
-        _resolvedSlice = new Utf8Slice(_resolvedStart, Math.Min(utf8.Length, source.Length));
-        _resolvedCursorAfter = Math.Max(cursor, source[..mark].LastIndexOfAny((byte)'\r', (byte)'\n') + 1);
+        if (utf8.Contains((byte)0))
+        {
+            _valueRestored = ScalarSourceText.TryRestorePlainBlanks(source, start, end, CopyToRestoredValue(utf8));
+        }
+
+        _resolvedSlice = new Utf8Slice(start, end - start);
     }
 
     private Span<byte> CopyToRestoredValue(ReadOnlySpan<byte> utf8)
@@ -785,9 +730,8 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         return offset < 0 ? CurrentStart : ComputePositionFromOffset(offset);
     }
 
-    /// <summary>The position of the alias of the current event.</summary>
-    private TextPosition AliasStart() =>
-        _aliasOffset >= 0 ? ComputePositionFromOffset(_aliasOffset) : ResolveAliasStart(_parser.CurrentMark.Position);
+    /// <summary>The position of the alias that the reader read last.</summary>
+    private TextPosition AliasStart() => ComputePositionFromOffset(_aliasOffset);
 
     /// <summary>
     /// Finds the anchor or alias <paramref name="name"/> behind <paramref name="indicator"/> in the source, from the last
@@ -842,37 +786,10 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     }
 
     /// <summary>
-    /// VYaml may advance its scanner past a <c>*alias</c> token, so <see cref="YamlParser.CurrentMark"/>
-    /// points at the next token instead of the alias indicator. This helper scans backward for the
-    /// <c>*</c> character that starts the alias reference and returns the corrected position.
-    /// </summary>
-    private TextPosition ResolveAliasStart(int markPosition)
-    {
-        var source = _source.Span;
-        if (markPosition <= 0 || markPosition > source.Length)
-            return ComputePositionFromOffset(Math.Max(0, Math.Min(markPosition, source.Length - 1)));
-
-        // If already at '*', position is correct.
-        if (markPosition < source.Length && source[markPosition] == (byte)'*')
-            return ComputePositionFromOffset(markPosition);
-
-        // Scan backward for '*' (alias indicator), limiting to 120 bytes.
-        for (var i = markPosition - 1; i >= 0 && i > markPosition - 120; i--)
-        {
-            if (source[i] == (byte)'*')
-                return ComputePositionFromOffset(i);
-        }
-
-        // Fallback: use the original mark position.
-        return ComputePositionFromOffset(markPosition);
-    }
-
-    /// <summary>
-    /// VYaml advances its scanner past an empty scalar to the next meaningful token, so
-    /// <see cref="YamlParser.CurrentMark"/> for an empty-scalar event points at that next token.
-    /// This helper walks backward through <see cref="_source"/> from <paramref name="nextTokenPosition"/>,
-    /// skips whitespace/newlines, and ? if it finds an adjacent pair of matching quotes ('''' or &quot;&quot;) ?
-    /// returns the offset of the opening quote.  Otherwise it returns the backward-walked position.
+    /// Places an empty scalar without text, which has no range in VYaml. VYaml advances its scanner past an empty scalar
+    /// to the next meaningful token, so <see cref="YamlParser.CurrentMark"/> for an empty-scalar event points at that next
+    /// token. This helper walks backward through <see cref="_source"/> from <paramref name="nextTokenPosition"/> and skips
+    /// whitespace/newlines.
     /// <para>
     /// When VYaml's mark has advanced past the next key's <c>key:</c> separator (common for null
     /// scalars like <c>permissions:\n    runs-on: value</c>), the initial whitespace scan stops at
@@ -967,58 +884,6 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
                 while (pos > 0 && source[pos - 1] is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r')
                     pos--;
             }
-        }
-
-        // If we stopped at a '-' (YAML block sequence indicator), speculatively skip over it
-        // to look for quotes (e.g. - '' or - ""). If no quotes are found, the '-' is the
-        // sequence indicator for this null entry ? return the position right after it.
-        if (pos > 0 && source[pos - 1] == (byte)'-')
-        {
-            var afterDash = pos;
-            pos--;
-            while (pos > 0 && source[pos - 1] is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r')
-            {
-                pos--;
-            }
-
-            // Check for '' or "" before the dash
-            if (pos >= 2
-                && source[pos - 1] == source[pos - 2]
-                && source[pos - 1] is (byte)'\'' or (byte)'"')
-            {
-                return pos - 2;
-            }
-
-            // No quotes found; return position right after the '-'.
-            return afterDash;
-        }
-
-        // Check for '' (two single-quotes) or "" (two double-quotes) immediately before pos.
-        if (pos >= 2
-            && source[pos - 1] == source[pos - 2]
-            && source[pos - 1] is (byte)'\'' or (byte)'"')
-        {
-            return pos - 2;  // offset of the opening quote
-        }
-
-        // Check for explicit YAML null text ("null", "~", "Null", "NULL") that the backward
-        // scan stopped right after. Return the start of the null keyword instead of the end.
-        if (pos >= 4)
-        {
-            var s = source.Slice(pos - 4, 4);
-            if ((s[0] == (byte)'n' && s[1] == (byte)'u' && s[2] == (byte)'l' && s[3] == (byte)'l')
-                || (s[0] == (byte)'N' && s[1] == (byte)'u' && s[2] == (byte)'l' && s[3] == (byte)'l')
-                || (s[0] == (byte)'N' && s[1] == (byte)'U' && s[2] == (byte)'L' && s[3] == (byte)'L'))
-            {
-                if (pos - 4 == 0 || source[pos - 5] is (byte)' ' or (byte)'\t' or (byte)'-')
-                    return pos - 4;
-            }
-        }
-
-        if (pos >= 1 && source[pos - 1] == (byte)'~'
-            && (pos - 1 == 0 || source[pos - 2] is (byte)' ' or (byte)'\t' or (byte)'-'))
-        {
-            return pos - 1;
         }
 
         return pos;

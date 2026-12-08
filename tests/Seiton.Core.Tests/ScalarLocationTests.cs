@@ -5,8 +5,7 @@ using Seiton.Core.Parsing;
 
 namespace Seiton.Core.Tests;
 
-// The YAML parser gives the decoded value of a scalar and not its position (parser spec §2.6). These tests are about the
-// scalars whose source text is not the value: the lines of a scalar are joined, and the indentation is removed.
+// A decoded scalar may join lines or remove indentation, so these tests compare slices against the source bytes.
 public sealed class ScalarLocationTests
 {
     // A run of 17 blanks in a plain scalar, or of 33 in a quoted scalar, is the shortest that the YAML parser decodes to NUL
@@ -255,6 +254,12 @@ public sealed class ScalarLocationTests
     [Arguments("a: |-\n  «\n  x»\nb: z\n")]
     [Arguments("a: |-\r\n«\r\n  x»\r\nb: z\r\n")]
     [Arguments("a: |2\n  «  x\n  y\n»b: z\n")]
+    [Arguments("a: |2\n  «  \n»b: z\n")]
+    [Arguments("a: |2-\n  «  »\nb: z\n")]
+    [Arguments("a: |+\n «\n\n»b: z\n")]
+    [Arguments("a: |+\n«\n \n»b: z\n")]
+    [Arguments("a: >2+\r\n  «\r\n \r\n»b: z\r\n")]
+    [Arguments("a: |\r  «x\r  y\r»b: z\r")]
     [Arguments("a: |2\n  «\n    x\n  y\n»b: z\n")]
     [Arguments("a: |\n  «x\n \n  y\n»b: z\n")]
     [Arguments("a: |\n  «x\n     \n  y\n»b: z\n")]
@@ -306,6 +311,29 @@ public sealed class ScalarLocationTests
     [Arguments("a: \"\\UFFFFFF41\"\nb: «x\n  y»\n")]
     [Arguments("a: \"\\UFFFFFF41\"\nb: '«z»'\n")]
     public async Task GetScalarSlice_ValueOfAnotherSpelling_IsSearchedAndDoesNotMoveTheScalarsAfterIt(string marked)
+    {
+        await GetScalarSlice_CoversScalarInSource(marked);
+    }
+
+    // The text in front of the scalar spells its value. Only the position of the event in the YAML parser tells that the
+    // scalar starts later: a tab is white space in a flow collection, and a colon in front of a flow indicator is a value
+    // indicator there.
+    [Test]
+    [Arguments("[ \"x\"\n\t\n  , \"« ,»\"]\n")]
+    [Arguments("- [a:]\n- \"«:]»\"\n")]
+    [Arguments("- [&a:]\n- \"«:]»\"\n")]
+    // The YAML parser decodes this escape in its own way, so only its position finds the scalar.
+    [Arguments("a: \"«\\UFFFFFF41»\"\nb: z\n")]
+    public async Task GetScalarSlice_TextInFrontSpellsTheValue_CoversTheScalarAtTheParserPosition(string marked)
+    {
+        await GetScalarSlice_CoversScalarInSource(marked);
+    }
+
+    // In a flow collection, a colon directly behind a quoted scalar is a value indicator. Here it starts the key '::', and
+    // only the position of the event in the YAML parser tells which.
+    [Test]
+    [Arguments(" a: \"\\\n\"«::»: y\n")]
+    public async Task GetScalarSlice_ColonBehindQuotedScalar_CoversTheKeyThatStartsWithIt(string marked)
     {
         await GetScalarSlice_CoversScalarInSource(marked);
     }
@@ -411,20 +439,6 @@ public sealed class ScalarLocationTests
         await Assert.That(slices).Count().IsEqualTo(2);
     }
 
-    // A verbatim tag has no white space, so the search leaves the tag at the white space and stops at the text behind it. A
-    // search that went on to the '>' would find the quoted scalar.
-    [Test]
-    [Arguments("!<a b>\"x\"")]
-    [Arguments("!<a\t>\"x\"")]
-    [Arguments("!<a\r>\"x\"")]
-    [Arguments("!<a\n>\"x\"")]
-    public async Task TryFindNext_VerbatimTagIndicatorInFrontOfWhiteSpace_EndsTheTagAtTheWhiteSpace(string text)
-    {
-        var found = ScalarSourceText.TryFindNext(Encoding.UTF8.GetBytes(text), 0, "x"u8, default, out _, out _, out _);
-
-        await Assert.That(found).IsFalse();
-    }
-
     // The value is read before the slice too, because a parser can read a value first. The alias is replayed from the event
     // of its anchor.
     [Test]
@@ -482,28 +496,6 @@ public sealed class ScalarLocationTests
         var length = ScalarSourceText.MatchedLength(Encoding.UTF8.GetBytes(text), Encoding.UTF8.GetBytes(decoded), default);
 
         await Assert.That(length).IsEqualTo(expected);
-    }
-
-    // The reader moves behind each null word, so these searches are started in front of one directly. In the first rows,
-    // the word and the text after it spell the value as plain text, but a plain scalar ends before a comment. In the last
-    // row, the 16 NUL bytes match the blanks after the word before the try fails, and the copy of the value keeps them.
-    [Test]
-    [Arguments("~ #x\n- \"~ #x\"\n", "~ #x", 8)]
-    [Arguments("~\t#x\n- \"~\t#x\"\n", "~\t#x", 8)]
-    [Arguments("~\n\n#x\n- \"~\n\n#x\"\n", "~\n#x", 9)]
-    [Arguments("~\r\r#x\n- \"~\r\r#x\"\n", "~\r#x", 9)]
-    [Arguments("~" + Blanks17 + ", \"~" + EscapedNul16 + " z\"", "~" + Nul16 + " z", 21)]
-    public async Task TryFindNext_SearchThatStartsInFrontOfANullWord_FindsTheScalarBehindIt(string text, string decoded, int expectedStart)
-    {
-        var value = Encoding.UTF8.GetBytes(decoded);
-        byte[] blanks = [.. value];
-
-        var found = ScalarSourceText.TryFindNext(Encoding.UTF8.GetBytes(text), 0, value, blanks, out var start, out _, out var quoted);
-
-        await Assert.That(found).IsTrue();
-        await Assert.That(start).IsEqualTo(expectedStart);
-        await Assert.That(quoted).IsTrue();
-        await Assert.That(Encoding.UTF8.GetString(blanks)).IsEqualTo(decoded);
     }
 
     // The scalars are not read, so the reader leaves each one. If it moved the search position to the line of the mark for
@@ -681,6 +673,42 @@ public sealed class ScalarLocationTests
         var column = offset - source.AsSpan(0, offset).LastIndexOf((byte)'\n');
         await Assert.That(found.Count).IsEqualTo(3);
         await Assert.That(found.Distinct()).IsEquivalentTo([(isQuoted, offset, line, column)]);
+    }
+
+    // These values have text, so the YAML parser gives their place. The mark of the tokenizer is behind the comment, and
+    // the text in front of the comment does not tell where the value starts.
+    [Test]
+    [Arguments("a: «'' # c\nb: x\n")]
+    [Arguments("a: «\"\" # c\nb: x\n")]
+    [Arguments("a: «null # c\nb: x\n")]
+    [Arguments("a: «~ # c\nb: x\n")]
+    [Arguments("a: «|- # c\nb: x\n")]
+    // An empty entry without text is behind its dash, and not at the empty quoted scalar of the entry in front of it.
+    [Arguments("- ''\n-«\n- x\n")]
+    [Arguments("- \"\"\n-«\n- x\n")]
+    public async Task Reader_EmptyValue_StartsAtItsText(string marked)
+    {
+        var expected = marked.IndexOf('«');
+        var source = Encoding.UTF8.GetBytes(marked.Replace("«", "", StringComparison.Ordinal));
+        var starts = new List<int>();
+        var reader = new VYamlStreamAdapter(source);
+        try
+        {
+            while (reader.Read())
+            {
+                if (reader.CurrentKind == YamlEventKind.Scalar)
+                {
+                    starts.Add(reader.CurrentStart.Position);
+                }
+            }
+        }
+        finally
+        {
+            reader.Dispose();
+        }
+
+        // In every case the value is the second scalar.
+        await Assert.That(starts[1]).IsEqualTo(expected);
     }
 
     // The search position is behind the null key, so the colon in front of the empty value is taken for the colon of that

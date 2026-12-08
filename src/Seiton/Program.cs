@@ -18,11 +18,11 @@ app.Run(frameworkArgs);
 internal class SeitonCli
 {
     /// <summary>Lint workflow files by default, or apply fixes when --fix is specified.</summary>
-    /// <param name="config">-c, Path to config file. Auto-discovered from &lt;cwd&gt;/.github/seiton.yaml if omitted.</param>
+    /// <param name="config">-c, Path to config file. Auto-discovered from .github/seiton.yaml in the current directory if omitted.</param>
     /// <param name="stdinFilename">Filename used when reading from stdin (-).</param>
     /// <param name="ignore">Substring patterns for messages to ignore (case-insensitive).</param>
     /// <param name="minSeverity">Minimum severity to report: error | warning | info.</param>
-    /// <param name="format">Output format: text | json | sarif | github-actions | flow-json | flow-mermaid (flow formats are check-only).</param>
+    /// <param name="format">Output format: text | json | sarif | github-actions | flow-json | flow-mermaid (flow formats are check-only). Defaults to text outside GitHub Actions when SEITON_FORMAT is unset.</param>
     /// <param name="oneline">Print each diagnostic on a single line.</param>
     /// <param name="color">Color mode: auto | always | never.</param>
     /// <param name="noColor">Disable color output (overrides --color).</param>
@@ -42,7 +42,7 @@ internal class SeitonCli
         string stdinFilename = "<stdin>",
         string[]? ignore = null,
         string? minSeverity = null,
-        string format = "text",
+        string? format = null,
         bool oneline = false,
         ColorMode color = ColorMode.Auto,
         bool noColor = false,
@@ -64,7 +64,7 @@ internal class SeitonCli
             return;
         }
 
-        if (!OutputFormatParser.TryParse(format, out var outputFormat))
+        if (!OutputFormatParser.TryParse(format ?? "text", out var outputFormat))
         {
             Console.Error.WriteLine("Invalid --format. Valid values: text, json, sarif, github-actions, flow-json, flow-mermaid");
             Environment.ExitCode = ExitCode.InvalidOptions;
@@ -72,7 +72,7 @@ internal class SeitonCli
         }
 
         var verboseLevel = CliVerboseParser.Resolve(verbose);
-        var formatExplicitlySet = CliFormatArgs.WasFormatSpecified(CliVerboseParser.GetRawArgs());
+        var formatExplicitlySet = format is not null;
         var code = fix
             ? await FixCommand.RunAsync(files, config, stdinFilename, ignore ?? [], minSeverity, outputFormat, oneline, color, noColor, verboseLevel, dryRun, check, enablePinNetwork, enableImageNetwork, includeActions, skipAgenticWorkflows, showDiff, formatExplicitlySet)
             : CheckCommand.Run(files, config, stdinFilename, ignore ?? [], minSeverity, outputFormat, oneline, color, noColor, verboseLevel, includeActions, skipAgenticWorkflows, formatExplicitlySet);
@@ -81,11 +81,11 @@ internal class SeitonCli
     }
 
     /// <summary>Lint workflow files.</summary>
-    /// <param name="config">-c, Path to config file. Auto-discovered from &lt;cwd&gt;/.github/seiton.yaml if omitted.</param>
+    /// <param name="config">-c, Path to config file. Auto-discovered from .github/seiton.yaml in the current directory if omitted.</param>
     /// <param name="stdinFilename">Filename used when reading from stdin (-).</param>
     /// <param name="ignore">Substring patterns for messages to ignore (case-insensitive).</param>
     /// <param name="minSeverity">Minimum severity to report: error | warning | info.</param>
-    /// <param name="format">Output format: text | json | sarif | github-actions | flow-json | flow-mermaid.</param>
+    /// <param name="format">Output format: text | json | sarif | github-actions | flow-json | flow-mermaid. Defaults to text outside GitHub Actions when SEITON_FORMAT is unset.</param>
     /// <param name="oneline">Print each diagnostic on a single line.</param>
     /// <param name="color">Color mode: auto | always | never.</param>
     /// <param name="noColor">Disable color output (overrides --color).</param>
@@ -98,7 +98,7 @@ internal class SeitonCli
         string stdinFilename = "<stdin>",
         string[]? ignore = null,
         string? minSeverity = null,
-        string format = "text",
+        string? format = null,
         bool oneline = false,
         ColorMode color = ColorMode.Auto,
         bool noColor = false,
@@ -107,7 +107,7 @@ internal class SeitonCli
         bool includeActions = false,
         [Argument] params string[] files)
     {
-        if (!OutputFormatParser.TryParse(format, out var outputFormat))
+        if (!OutputFormatParser.TryParse(format ?? "text", out var outputFormat))
         {
             Console.Error.WriteLine("Invalid --format. Valid values: text, json, sarif, github-actions, flow-json, flow-mermaid");
             Environment.ExitCode = ExitCode.InvalidOptions;
@@ -115,7 +115,7 @@ internal class SeitonCli
         }
 
         var verboseLevel = CliVerboseParser.Resolve(verbose);
-        var formatExplicitlySet = CliFormatArgs.WasFormatSpecified(CliVerboseParser.GetRawArgs());
+        var formatExplicitlySet = format is not null;
         var code = CheckCommand.Run(files, config, stdinFilename, ignore ?? [], minSeverity, outputFormat, oneline, color, noColor, verboseLevel, includeActions, skipAgenticWorkflows, formatExplicitlySet);
         if (code != 0) Environment.ExitCode = code;
     }
@@ -142,7 +142,7 @@ internal class SeitonCli
     }
 
     /// <summary>List all available lint rules and their effective status.</summary>
-    /// <param name="config">-c, Path to config file. Auto-discovered from &lt;cwd&gt;/.github/seiton.yaml if omitted.</param>
+    /// <param name="config">-c, Path to config file. Auto-discovered from .github/seiton.yaml in the current directory if omitted.</param>
     /// <param name="format">Output format: text | json.</param>
     public void Rules(string? config = null, string format = "text")
     {

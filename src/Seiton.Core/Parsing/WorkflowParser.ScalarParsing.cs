@@ -83,8 +83,7 @@ public static partial class WorkflowParser
 
         // Use GetScalarSlice().Offset to derive position for non-empty scalars: the slice starts at the
         // text, whereas reader.CurrentStart is the opening quote of a quoted scalar.
-        // For empty scalars, CurrentStart uses a backward-scan heuristic that is more accurate than
-        // the cursor-based Slice.Offset GetScalarSlice() returns for the empty case.
+        // For an empty value, CurrentStart supplies a location even when there is no scalar text to slice.
         var isQuoted = reader.IsScalarQuoted();
         var slice = reader.GetScalarSlice();
         var valueUtf8 = reader.GetScalarUtf8();

@@ -115,7 +115,7 @@ internal static class ContextTypesCommands
         if (!syncService.IsUpToDate(repoRoot))
         {
             UpdateLogger.Error("[verify:context-types] generated file is stale against source. run sync first.");
-            return 1;
+            return 4;
         }
 
         UpdateLogger.Info("[verify:context-types] generated file is up to date.");

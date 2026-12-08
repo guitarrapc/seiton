@@ -17,7 +17,8 @@ app.Add("sync", (string dataset = "all") =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync failed with code {code}");
+        UpdateLogger.Error($"sync failed with code {code}");
+        return;
     }
 });
 
@@ -27,7 +28,8 @@ app.Add("verify", (string dataset = "all") =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify failed with code {code}");
+        UpdateLogger.Error($"verify failed with code {code}");
+        return;
     }
 });
 
@@ -37,7 +39,8 @@ app.Add("fetch", async (string dataset = "all", bool excludeSchemaOnly = false) 
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch failed with code {code}");
+        UpdateLogger.Error($"fetch failed with code {code}");
+        return;
     }
 });
 
@@ -48,21 +51,24 @@ app.Add("update", async (bool excludeSchemaOnly = false) =>
     if (fetchCode != 0)
     {
         Environment.ExitCode = fetchCode;
-        throw new InvalidOperationException($"update failed at fetch with code {fetchCode}");
+        UpdateLogger.Error($"update failed at fetch with code {fetchCode}");
+        return;
     }
 
     var syncCode = RunSync(repoRoot, "all");
     if (syncCode != 0)
     {
         Environment.ExitCode = syncCode;
-        throw new InvalidOperationException($"update failed at sync with code {syncCode}");
+        UpdateLogger.Error($"update failed at sync with code {syncCode}");
+        return;
     }
 
     var verifyCode = RunVerify(repoRoot, "all");
     if (verifyCode != 0)
     {
         Environment.ExitCode = verifyCode;
-        throw new InvalidOperationException($"update failed at verify with code {verifyCode}");
+        UpdateLogger.Error($"update failed at verify with code {verifyCode}");
+        return;
     }
 });
 
@@ -73,7 +79,8 @@ app.Add("sync-webhooks", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync-webhooks failed with code {code}");
+        UpdateLogger.Error($"sync-webhooks failed with code {code}");
+        return;
     }
 });
 
@@ -83,7 +90,8 @@ app.Add("verify-webhooks", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify-webhooks failed with code {code}");
+        UpdateLogger.Error($"verify-webhooks failed with code {code}");
+        return;
     }
 });
 
@@ -93,7 +101,8 @@ app.Add("sync-availability", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync-availability failed with code {code}");
+        UpdateLogger.Error($"sync-availability failed with code {code}");
+        return;
     }
 });
 
@@ -103,7 +112,8 @@ app.Add("verify-availability", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify-availability failed with code {code}");
+        UpdateLogger.Error($"verify-availability failed with code {code}");
+        return;
     }
 });
 
@@ -113,7 +123,8 @@ app.Add("sync-popular-actions", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync-popular-actions failed with code {code}");
+        UpdateLogger.Error($"sync-popular-actions failed with code {code}");
+        return;
     }
 });
 
@@ -123,7 +134,8 @@ app.Add("verify-popular-actions", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify-popular-actions failed with code {code}");
+        UpdateLogger.Error($"verify-popular-actions failed with code {code}");
+        return;
     }
 });
 
@@ -133,7 +145,8 @@ app.Add("sync-runner-labels", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync-runner-labels failed with code {code}");
+        UpdateLogger.Error($"sync-runner-labels failed with code {code}");
+        return;
     }
 });
 
@@ -143,7 +156,8 @@ app.Add("verify-runner-labels", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify-runner-labels failed with code {code}");
+        UpdateLogger.Error($"verify-runner-labels failed with code {code}");
+        return;
     }
 });
 
@@ -153,7 +167,8 @@ app.Add("sync-context-types", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync-context-types failed with code {code}");
+        UpdateLogger.Error($"sync-context-types failed with code {code}");
+        return;
     }
 });
 
@@ -163,7 +178,8 @@ app.Add("verify-context-types", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify-context-types failed with code {code}");
+        UpdateLogger.Error($"verify-context-types failed with code {code}");
+        return;
     }
 });
 
@@ -173,7 +189,8 @@ app.Add("fetch-event-payload-types", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-event-payload-types failed with code {code}");
+        UpdateLogger.Error($"fetch-event-payload-types failed with code {code}");
+        return;
     }
 });
 
@@ -183,7 +200,8 @@ app.Add("fetch-event-payload-types-sources", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-event-payload-types-sources failed with code {code}");
+        UpdateLogger.Error($"fetch-event-payload-types-sources failed with code {code}");
+        return;
     }
 });
 
@@ -193,7 +211,8 @@ app.Add("parse-event-payload-types-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"parse-event-payload-types-sources failed with code {code}");
+        UpdateLogger.Error($"parse-event-payload-types-sources failed with code {code}");
+        return;
     }
 });
 
@@ -203,7 +222,8 @@ app.Add("sync-event-payload-types", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync-event-payload-types failed with code {code}");
+        UpdateLogger.Error($"sync-event-payload-types failed with code {code}");
+        return;
     }
 });
 
@@ -213,7 +233,8 @@ app.Add("verify-event-payload-types", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify-event-payload-types failed with code {code}");
+        UpdateLogger.Error($"verify-event-payload-types failed with code {code}");
+        return;
     }
 });
 
@@ -223,7 +244,8 @@ app.Add("sync-function-specs", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync-function-specs failed with code {code}");
+        UpdateLogger.Error($"sync-function-specs failed with code {code}");
+        return;
     }
 });
 
@@ -233,7 +255,8 @@ app.Add("verify-function-specs", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify-function-specs failed with code {code}");
+        UpdateLogger.Error($"verify-function-specs failed with code {code}");
+        return;
     }
 });
 
@@ -243,7 +266,8 @@ app.Add("sync-permissions", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync-permissions failed with code {code}");
+        UpdateLogger.Error($"sync-permissions failed with code {code}");
+        return;
     }
 });
 
@@ -253,7 +277,8 @@ app.Add("verify-permissions", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify-permissions failed with code {code}");
+        UpdateLogger.Error($"verify-permissions failed with code {code}");
+        return;
     }
 });
 
@@ -263,7 +288,8 @@ app.Add("fetch-permissions", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-permissions failed with code {code}");
+        UpdateLogger.Error($"fetch-permissions failed with code {code}");
+        return;
     }
 });
 
@@ -273,7 +299,8 @@ app.Add("fetch-permissions-sources", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-permissions-sources failed with code {code}");
+        UpdateLogger.Error($"fetch-permissions-sources failed with code {code}");
+        return;
     }
 });
 
@@ -283,7 +310,8 @@ app.Add("parse-permissions-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"parse-permissions-sources failed with code {code}");
+        UpdateLogger.Error($"parse-permissions-sources failed with code {code}");
+        return;
     }
 });
 
@@ -293,7 +321,8 @@ app.Add("merge-permissions-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"merge-permissions-sources failed with code {code}");
+        UpdateLogger.Error($"merge-permissions-sources failed with code {code}");
+        return;
     }
 });
 
@@ -303,7 +332,8 @@ app.Add("fetch-function-specs", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-function-specs failed with code {code}");
+        UpdateLogger.Error($"fetch-function-specs failed with code {code}");
+        return;
     }
 });
 
@@ -313,7 +343,8 @@ app.Add("fetch-function-specs-sources", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-function-specs-sources failed with code {code}");
+        UpdateLogger.Error($"fetch-function-specs-sources failed with code {code}");
+        return;
     }
 });
 
@@ -323,7 +354,8 @@ app.Add("parse-function-specs-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"parse-function-specs-sources failed with code {code}");
+        UpdateLogger.Error($"parse-function-specs-sources failed with code {code}");
+        return;
     }
 });
 
@@ -333,7 +365,8 @@ app.Add("validate-function-specs", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"validate-function-specs failed with code {code}");
+        UpdateLogger.Error($"validate-function-specs failed with code {code}");
+        return;
     }
 });
 
@@ -343,7 +376,8 @@ app.Add("fetch-context-types", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-context-types failed with code {code}");
+        UpdateLogger.Error($"fetch-context-types failed with code {code}");
+        return;
     }
 });
 
@@ -353,7 +387,8 @@ app.Add("fetch-context-types-sources", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-context-types-sources failed with code {code}");
+        UpdateLogger.Error($"fetch-context-types-sources failed with code {code}");
+        return;
     }
 });
 
@@ -363,7 +398,8 @@ app.Add("parse-context-types-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"parse-context-types-sources failed with code {code}");
+        UpdateLogger.Error($"parse-context-types-sources failed with code {code}");
+        return;
     }
 });
 
@@ -373,7 +409,8 @@ app.Add("merge-context-types-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"merge-context-types-sources failed with code {code}");
+        UpdateLogger.Error($"merge-context-types-sources failed with code {code}");
+        return;
     }
 });
 
@@ -383,7 +420,8 @@ app.Add("validate-context-types", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"validate-context-types failed with code {code}");
+        UpdateLogger.Error($"validate-context-types failed with code {code}");
+        return;
     }
 });
 
@@ -394,7 +432,8 @@ app.Add("fetch-webhooks", async (bool excludeSchemaOnly = false) =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-webhooks failed with code {code}");
+        UpdateLogger.Error($"fetch-webhooks failed with code {code}");
+        return;
     }
 });
 
@@ -405,7 +444,8 @@ app.Add("fetch-webhooks-sources", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-webhooks-sources failed with code {code}");
+        UpdateLogger.Error($"fetch-webhooks-sources failed with code {code}");
+        return;
     }
 });
 
@@ -416,7 +456,8 @@ app.Add("parse-webhooks-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"parse-webhooks-sources failed with code {code}");
+        UpdateLogger.Error($"parse-webhooks-sources failed with code {code}");
+        return;
     }
 });
 
@@ -427,7 +468,8 @@ app.Add("merge-webhooks-sources", (bool excludeSchemaOnly = false) =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"merge-webhooks-sources failed with code {code}");
+        UpdateLogger.Error($"merge-webhooks-sources failed with code {code}");
+        return;
     }
 });
 
@@ -437,7 +479,8 @@ app.Add("fetch-availability", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-availability failed with code {code}");
+        UpdateLogger.Error($"fetch-availability failed with code {code}");
+        return;
     }
 });
 
@@ -447,7 +490,8 @@ app.Add("fetch-availability-sources", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-availability-sources failed with code {code}");
+        UpdateLogger.Error($"fetch-availability-sources failed with code {code}");
+        return;
     }
 });
 
@@ -457,7 +501,8 @@ app.Add("parse-availability-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"parse-availability-sources failed with code {code}");
+        UpdateLogger.Error($"parse-availability-sources failed with code {code}");
+        return;
     }
 });
 
@@ -467,7 +512,8 @@ app.Add("merge-availability-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"merge-availability-sources failed with code {code}");
+        UpdateLogger.Error($"merge-availability-sources failed with code {code}");
+        return;
     }
 });
 
@@ -477,7 +523,8 @@ app.Add("fetch-popular-actions", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-popular-actions failed with code {code}");
+        UpdateLogger.Error($"fetch-popular-actions failed with code {code}");
+        return;
     }
 });
 
@@ -487,7 +534,8 @@ app.Add("validate-popular-actions-targets", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"validate-popular-actions-targets failed with code {code}");
+        UpdateLogger.Error($"validate-popular-actions-targets failed with code {code}");
+        return;
     }
 });
 
@@ -497,7 +545,8 @@ app.Add("validate-popular-actions-versions", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"validate-popular-actions-versions failed with code {code}");
+        UpdateLogger.Error($"validate-popular-actions-versions failed with code {code}");
+        return;
     }
 });
 
@@ -507,7 +556,8 @@ app.Add("fetch-popular-actions-sources", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-popular-actions-sources failed with code {code}");
+        UpdateLogger.Error($"fetch-popular-actions-sources failed with code {code}");
+        return;
     }
 });
 
@@ -517,7 +567,8 @@ app.Add("parse-popular-actions-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"parse-popular-actions-sources failed with code {code}");
+        UpdateLogger.Error($"parse-popular-actions-sources failed with code {code}");
+        return;
     }
 });
 
@@ -527,7 +578,8 @@ app.Add("merge-popular-actions-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"merge-popular-actions-sources failed with code {code}");
+        UpdateLogger.Error($"merge-popular-actions-sources failed with code {code}");
+        return;
     }
 });
 
@@ -537,7 +589,8 @@ app.Add("sync-iana-timezones", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync-iana-timezones failed with code {code}");
+        UpdateLogger.Error($"sync-iana-timezones failed with code {code}");
+        return;
     }
 });
 
@@ -547,7 +600,8 @@ app.Add("verify-iana-timezones", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify-iana-timezones failed with code {code}");
+        UpdateLogger.Error($"verify-iana-timezones failed with code {code}");
+        return;
     }
 });
 
@@ -557,7 +611,8 @@ app.Add("sync-shells", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync-shells failed with code {code}");
+        UpdateLogger.Error($"sync-shells failed with code {code}");
+        return;
     }
 });
 
@@ -567,7 +622,8 @@ app.Add("verify-shells", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify-shells failed with code {code}");
+        UpdateLogger.Error($"verify-shells failed with code {code}");
+        return;
     }
 });
 
@@ -577,7 +633,8 @@ app.Add("fetch-shells", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-shells failed with code {code}");
+        UpdateLogger.Error($"fetch-shells failed with code {code}");
+        return;
     }
 });
 
@@ -587,7 +644,8 @@ app.Add("fetch-shells-sources", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-shells-sources failed with code {code}");
+        UpdateLogger.Error($"fetch-shells-sources failed with code {code}");
+        return;
     }
 });
 
@@ -597,7 +655,8 @@ app.Add("parse-shells-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"parse-shells-sources failed with code {code}");
+        UpdateLogger.Error($"parse-shells-sources failed with code {code}");
+        return;
     }
 });
 
@@ -607,7 +666,8 @@ app.Add("merge-shells-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"merge-shells-sources failed with code {code}");
+        UpdateLogger.Error($"merge-shells-sources failed with code {code}");
+        return;
     }
 });
 
@@ -617,7 +677,8 @@ app.Add("fetch-unpinned-tools", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-unpinned-tools failed with code {code}");
+        UpdateLogger.Error($"fetch-unpinned-tools failed with code {code}");
+        return;
     }
 });
 
@@ -627,7 +688,8 @@ app.Add("fetch-unpinned-tools-sources", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-unpinned-tools-sources failed with code {code}");
+        UpdateLogger.Error($"fetch-unpinned-tools-sources failed with code {code}");
+        return;
     }
 });
 
@@ -637,7 +699,8 @@ app.Add("parse-unpinned-tools-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"parse-unpinned-tools-sources failed with code {code}");
+        UpdateLogger.Error($"parse-unpinned-tools-sources failed with code {code}");
+        return;
     }
 });
 
@@ -647,7 +710,8 @@ app.Add("merge-unpinned-tools-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"merge-unpinned-tools-sources failed with code {code}");
+        UpdateLogger.Error($"merge-unpinned-tools-sources failed with code {code}");
+        return;
     }
 });
 
@@ -657,7 +721,8 @@ app.Add("sync-unpinned-tools", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync-unpinned-tools failed with code {code}");
+        UpdateLogger.Error($"sync-unpinned-tools failed with code {code}");
+        return;
     }
 });
 
@@ -667,7 +732,8 @@ app.Add("verify-unpinned-tools", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify-unpinned-tools failed with code {code}");
+        UpdateLogger.Error($"verify-unpinned-tools failed with code {code}");
+        return;
     }
 });
 
@@ -677,7 +743,8 @@ app.Add("sync-bot-actors", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync-bot-actors failed with code {code}");
+        UpdateLogger.Error($"sync-bot-actors failed with code {code}");
+        return;
     }
 });
 
@@ -687,7 +754,8 @@ app.Add("verify-bot-actors", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify-bot-actors failed with code {code}");
+        UpdateLogger.Error($"verify-bot-actors failed with code {code}");
+        return;
     }
 });
 
@@ -697,7 +765,8 @@ app.Add("fetch-step-schema", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-step-schema failed with code {code}");
+        UpdateLogger.Error($"fetch-step-schema failed with code {code}");
+        return;
     }
 });
 
@@ -707,7 +776,8 @@ app.Add("fetch-step-schema-sources", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-step-schema-sources failed with code {code}");
+        UpdateLogger.Error($"fetch-step-schema-sources failed with code {code}");
+        return;
     }
 });
 
@@ -717,7 +787,8 @@ app.Add("parse-step-schema-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"parse-step-schema-sources failed with code {code}");
+        UpdateLogger.Error($"parse-step-schema-sources failed with code {code}");
+        return;
     }
 });
 
@@ -727,7 +798,8 @@ app.Add("merge-step-schema-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"merge-step-schema-sources failed with code {code}");
+        UpdateLogger.Error($"merge-step-schema-sources failed with code {code}");
+        return;
     }
 });
 
@@ -737,7 +809,8 @@ app.Add("sync-step-schema", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync-step-schema failed with code {code}");
+        UpdateLogger.Error($"sync-step-schema failed with code {code}");
+        return;
     }
 });
 
@@ -747,7 +820,8 @@ app.Add("verify-step-schema", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify-step-schema failed with code {code}");
+        UpdateLogger.Error($"verify-step-schema failed with code {code}");
+        return;
     }
 });
 
@@ -757,7 +831,8 @@ app.Add("fetch-expected-keys", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-expected-keys failed with code {code}");
+        UpdateLogger.Error($"fetch-expected-keys failed with code {code}");
+        return;
     }
 });
 
@@ -767,7 +842,8 @@ app.Add("fetch-expected-keys-sources", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-expected-keys-sources failed with code {code}");
+        UpdateLogger.Error($"fetch-expected-keys-sources failed with code {code}");
+        return;
     }
 });
 
@@ -777,7 +853,8 @@ app.Add("parse-expected-keys-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"parse-expected-keys-sources failed with code {code}");
+        UpdateLogger.Error($"parse-expected-keys-sources failed with code {code}");
+        return;
     }
 });
 
@@ -787,7 +864,8 @@ app.Add("merge-expected-keys-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"merge-expected-keys-sources failed with code {code}");
+        UpdateLogger.Error($"merge-expected-keys-sources failed with code {code}");
+        return;
     }
 });
 
@@ -797,7 +875,8 @@ app.Add("sync-expected-keys", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"sync-expected-keys failed with code {code}");
+        UpdateLogger.Error($"sync-expected-keys failed with code {code}");
+        return;
     }
 });
 
@@ -807,7 +886,8 @@ app.Add("verify-expected-keys", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"verify-expected-keys failed with code {code}");
+        UpdateLogger.Error($"verify-expected-keys failed with code {code}");
+        return;
     }
 });
 
@@ -817,7 +897,8 @@ app.Add("fetch-iana-timezones", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-iana-timezones failed with code {code}");
+        UpdateLogger.Error($"fetch-iana-timezones failed with code {code}");
+        return;
     }
 });
 
@@ -827,7 +908,8 @@ app.Add("fetch-iana-timezones-sources", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-iana-timezones-sources failed with code {code}");
+        UpdateLogger.Error($"fetch-iana-timezones-sources failed with code {code}");
+        return;
     }
 });
 
@@ -837,7 +919,8 @@ app.Add("parse-iana-timezones-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"parse-iana-timezones-sources failed with code {code}");
+        UpdateLogger.Error($"parse-iana-timezones-sources failed with code {code}");
+        return;
     }
 });
 
@@ -847,7 +930,8 @@ app.Add("merge-iana-timezones-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"merge-iana-timezones-sources failed with code {code}");
+        UpdateLogger.Error($"merge-iana-timezones-sources failed with code {code}");
+        return;
     }
 });
 
@@ -857,7 +941,8 @@ app.Add("fetch-runner-labels", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-runner-labels failed with code {code}");
+        UpdateLogger.Error($"fetch-runner-labels failed with code {code}");
+        return;
     }
 });
 
@@ -867,7 +952,8 @@ app.Add("fetch-runner-labels-sources", async () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"fetch-runner-labels-sources failed with code {code}");
+        UpdateLogger.Error($"fetch-runner-labels-sources failed with code {code}");
+        return;
     }
 });
 
@@ -877,7 +963,8 @@ app.Add("parse-runner-labels-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"parse-runner-labels-sources failed with code {code}");
+        UpdateLogger.Error($"parse-runner-labels-sources failed with code {code}");
+        return;
     }
 });
 
@@ -887,7 +974,8 @@ app.Add("merge-runner-labels-sources", () =>
     if (code != 0)
     {
         Environment.ExitCode = code;
-        throw new InvalidOperationException($"merge-runner-labels-sources failed with code {code}");
+        UpdateLogger.Error($"merge-runner-labels-sources failed with code {code}");
+        return;
     }
 });
 

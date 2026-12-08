@@ -767,9 +767,10 @@ An effective `cache-mode` of `read` or `none` does **not** suppress the write-ca
 
 #### 5.8.6 `forbidden-uses` — `allow` / `deny`
 
-- `allow` lists exceptions to `deny`. It does not report a reference that matches no `deny` pattern. There are no built-in allow patterns.
-- `deny` defines deny patterns for `forbidden-uses` policy evaluation. A non-empty `deny` replaces the built-in deny list (`bad-org/*`). When `deny` is omitted or empty, the built-in list is used.
-- Matching and precedence are runtime-defined by the `forbidden-uses` rule implementation; this contract requires deterministic matching for identical input and config.
+- `deny` defines the patterns that the rule reports. A non-empty `deny` replaces the built-in list (`bad-org/*`). When `deny` is omitted or empty, the built-in list applies.
+- `allow` defines exceptions to `deny`. A reference that matches both is not reported (an info diagnostic with `--verbose`). There are no built-in allow patterns.
+- `allow` is not an allow-list. A reference that matches no `deny` pattern is not reported, also when it matches no `allow` pattern.
+- Matching is deterministic for identical input and config.
 
 #### 5.8.7 `expr-undefined-var` — `assume-events`
 
@@ -1645,10 +1646,13 @@ Rationale:
 
 #### 12.3.6 `fix.images.exclude-images` and `fix.images.exclude-tags`
 
-Glob patterns for images and tags to skip during digest resolution.
+Image and tag names to skip during digest resolution. `exclude-images` and `exclude-tags` match complete names after trimming and lowercasing. Use `ignore-images` for glob patterns.
 
 - `scratch` is always excluded regardless of configuration (enforced by resolver, matching frizbee's `MergeUserConfig` safety invariant).
 - `latest` is excluded by default (matches frizbee's default `ExcludeTags`). Rationale: pinning `latest` is semantically vacuous — it will drift immediately.
+- An entry without a registry host matches the repository path on any registry. An entry with a host matches only that registry.
+- Docker Hub names are compared as Docker reads them, in the entries and in the image references: no host, `index.docker.io`, and `registry-1.docker.io` all mean `docker.io`, and a Docker Hub name with one segment is an official image under `library/`. So `library/ubuntu`, `docker.io/ubuntu`, and `docker.io/library/ubuntu` in `exclude-images` each match `ubuntu:24.04`, `docker.io/ubuntu:24.04`, and `index.docker.io/library/ubuntu:24.04`. An official image also matches by its short name (`ubuntu`), in `exclude-images` and in `ignore-images`. In an `ignore-images` pattern, a one-segment path behind a Docker Hub host gets `library/` unless it holds `**`: `docker.io/ubu*` covers official images, and `docker.io/**` covers all of Docker Hub.
+- Why: an entry keeps seiton from asking the registry about an image. Before, an entry matched only references in its own spelling, so `docker.io/library/ubuntu` did not skip `ubuntu:24.04`, and seiton sent the request that the entry was meant to stop.
 
 ### 12.4 Resolution Caching
 

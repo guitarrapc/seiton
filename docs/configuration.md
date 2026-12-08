@@ -320,7 +320,7 @@ fix:
 
   images:
     enable-network: false      # Set true to allow network-assisted digest pinning.
-    exclude-images:            # Skip pinning for these image names.
+    exclude-images:            # Skip pinning for these image names. Docker Hub names match in any spelling (ubuntu, library/ubuntu, docker.io/library/ubuntu).
       - scratch
     exclude-tags:              # Skip pinning for images with these tags (default: latest).
       - latest                # Tagless refs (e.g. image: redis) resolve to latest and are skipped.
@@ -562,13 +562,16 @@ rules:
 
 Wildcard policy patterns controlling denied and explicitly allowed `uses:` references for `forbidden-uses`.
 
+- `deny` lists the references that the rule reports. Without `deny`, the default `bad-org/*` applies.
+- `allow` lists exceptions to `deny`. It is not an allow-list: a reference that matches no `deny` pattern is not reported.
+
 ```yaml
 rules:
   forbidden-uses:
     deny:
       - "deprecated-org/*"
     allow:
-      - "approved-org/*"
+      - "deprecated-org/still-supported-action"
 ```
 
 ---
