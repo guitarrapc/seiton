@@ -255,7 +255,7 @@ This policy applies only to cycle diagnostics. Other `needs-graph` diagnostics (
 
 #### 4.5.2 Local Reference Path Resolution
 
-**Design decision**: A local `uses:` reference that begins with `./` resolves from the repository root (DP-GITHUB-TRUTH). GitHub reads a step's `./` from the workspace, which is the checked-out repository, also in a composite action. It reads a reusable workflow's `./` from the caller's repository at the caller's commit. This applies wherever the analyzed file lives: `.github/workflows/`, `.github/actions/`, or an action directory outside `.github/`. When another repository uses a composite action, GitHub reads the action's `./` from what that caller checked out in its workspace. Seiton cannot see that workspace, so it assumes that a composite action runs in its own repository.
+**Design decision**: A local `uses:` reference that begins with `./` resolves from the repository root (DP-GITHUB-TRUTH). GitHub reads a step's `./` from the workspace, which is the checked-out repository, also in a composite action. It reads the `./` of a job's reusable workflow call from the caller's repository at the caller's commit. This applies wherever the analyzed file lives: `.github/workflows/`, `.github/actions/`, or an action directory outside `.github/`. A step's `./` in a composite action or a reusable workflow that another repository uses reads what that caller checked out. Seiton does not know the caller, so the base directory below applies to every file.
 
 The base directory is the directory immediately above the last `/.github/` in the analyzed file path. A nested copy of a repository, for example a test fixture, keeps its own root. A file whose path has no `/.github/` uses the repository root that `$/` uses (below). A standalone file with neither uses its own directory.
 
@@ -273,7 +273,7 @@ Repository-escaping paths are diagnosed rather than silently ignored. Filesystem
 
 Rules that perform filesystem-backed local resolution (`unpinned-uses`, `reusable-workflow`, `local-action-inputs`, and resolvers that depend on the same helper) share this base-directory policy.
 
-**Still open**: the directory above `/.github/` wins over a nearer `.git` even when no repository contains that directory. Two layouts reach this. One is a submodule in an organization's `.github` checkout, for a file outside the submodule's own `.github/`. The other is a repository cloned into a directory named `.github` that is not a repository. Seiton then resolves `./` from outside any repository, so it can report an existing path as missing. The layouts are rare, so this is not fixed.
+**Still open**: `./` resolves from the directory above the last `/.github/` even when no repository contains that directory. A file reaches this when it is in a repository nested inside that `.github` directory, for example a submodule at `vendor/lib` in an organization's `.github` checkout, or a clone at `.github/repo` under a directory that is not a repository. Seiton can then report an existing path as missing. The layouts are rare, so this is not fixed.
 
 **Still open**: the output resolver for local actions checks a resolved `$/` path against the base of `./`. In a nested copy of a repository, such as a test fixture, that base is the copy. The outputs of a `$/` action outside the copy are then not read, so `expr-undefined-var` does not report a read of an output that the action does not define. The input is rare, so it is not fixed.
 

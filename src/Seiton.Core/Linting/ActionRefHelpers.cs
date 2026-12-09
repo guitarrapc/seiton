@@ -544,8 +544,7 @@ internal static class ActionRefHelpers
             return string.Empty;
         }
 
-        // GitHub reads ./ from the repository root, also in a composite action.
-        // A composite action is taken to run in its own repository, because the workspace of another caller is not known.
+        // ./ starts at the repository root and not at this file's directory, also in a composite action.
         if (normalizedLocalPath.StartsWith("./", StringComparison.Ordinal))
         {
             var githubDirectoryRoot = TryGetGithubDirectoryRoot(workflowFilePath, out var markerRoot) ? markerRoot : null;
