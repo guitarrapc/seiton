@@ -10,7 +10,7 @@ public sealed class ActionRefHelpersTests
         var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var workflowPath = Path.Combine(repositoryRoot, ".github", "workflows", "caller.yml");
 
-        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, "$/.github/actions/sample");
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, "$/.github/actions/sample", ActionRefHelpers.NormalizePath(repositoryRoot));
         var resolved = ActionRefHelpers.NormalizeFullPath(baseDirectory, "$/.github/actions/sample");
         var expected = ActionRefHelpers.NormalizePath(Path.Combine(repositoryRoot, ".github", "actions", "sample"));
 
@@ -42,10 +42,156 @@ public sealed class ActionRefHelpersTests
         var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var workflowPath = Path.Combine(repositoryRoot, ".github", "workflows", "caller.yml");
 
-        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, "./.github/actions/sample");
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, "./.github/actions/sample", null);
 
         await Assert.That(baseDirectory).IsEqualTo(ActionRefHelpers.NormalizePath(repositoryRoot));
         await Assert.That(baseDirectory).DoesNotContain("\\");
+    }
+
+    // Every ./ path resolves from the repository root, also in a composite action.
+    // No root is given, so the directory above .github/ alone must give it.
+    [Test]
+    [Arguments("./")]
+    [Arguments("./sub")]
+    [Arguments("./.github/actions/sample")]
+    public async Task ResolveLocalReferenceBaseDirectory_DotSlashPath_UsesRepositoryRoot(string localPath)
+    {
+        var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var workflowPath = Path.Combine(repositoryRoot, ".github", "workflows", "caller.yml");
+        var actionPath = Path.Combine(repositoryRoot, ".github", "actions", "outer", "action.yml");
+
+        await Assert.That(ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, localPath, null)).IsEqualTo(ActionRefHelpers.NormalizePath(repositoryRoot));
+        await Assert.That(ActionRefHelpers.ResolveLocalReferenceBaseDirectory(actionPath, localPath, null)).IsEqualTo(ActionRefHelpers.NormalizePath(repositoryRoot));
+    }
+
+    // Outside .github/, the root comes from the caller. Without one, the directory of the file is the base.
+    [Test]
+    public async Task ResolveLocalReferenceBaseDirectory_DotSlashPathOutsideGithubDirectory_UsesGivenRepositoryRoot()
+    {
+        var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var actionPath = Path.Combine(repositoryRoot, "actions", "outer", "action.yml");
+        var fileDirectory = ActionRefHelpers.NormalizePath(Path.Combine(repositoryRoot, "actions", "outer"));
+
+        var withRoot = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(actionPath, "./sub", ActionRefHelpers.NormalizePath(repositoryRoot));
+        var emptyRoot = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(actionPath, "./sub", string.Empty);
+        var nullRoot = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(actionPath, "./sub", null);
+
+        await Assert.That(withRoot).IsEqualTo(ActionRefHelpers.NormalizePath(repositoryRoot));
+        await Assert.That(emptyRoot).IsEqualTo(fileDirectory);
+        await Assert.That(nullRoot).IsEqualTo(fileDirectory);
+    }
+
+    // The checkout directory of an organization's .github repository is named .github.
+    // For a file outside the inner .github/ folder, the directory above the last .github/ is the parent of the checkout.
+    // The workflow in the inner folder is the control: the directory above its last .github/ is the checkout.
+    [Test]
+    [Arguments("action.yml")]
+    [Arguments("actions/a/action.yml")]
+    [Arguments(".github/workflows/ci.yml")]
+    public async Task ResolveLocalReferenceBaseDirectory_CheckoutDirectoryNamedGithub_UsesRepositoryRoot(string relativeFilePath)
+    {
+        var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), ".github");
+        var filePath = Path.Combine(repositoryRoot, relativeFilePath);
+
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(filePath, "./sub", ActionRefHelpers.NormalizePath(repositoryRoot));
+
+        await Assert.That(baseDirectory).IsEqualTo(ActionRefHelpers.NormalizePath(repositoryRoot));
+    }
+
+    // A copy of another repository inside this one has its own .github/ folder, which is nearer to the file than the .git root.
+    [Test]
+    public async Task ResolveLocalReferenceBaseDirectory_NestedGithubDirectory_UsesDirectoryAboveGithub()
+    {
+        var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var copyRoot = Path.Combine(repositoryRoot, "fixtures", "copy");
+        var workflowPath = Path.Combine(copyRoot, ".github", "workflows", "ci.yml");
+
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, "./.github/actions/sample", ActionRefHelpers.NormalizePath(repositoryRoot));
+
+        await Assert.That(baseDirectory).IsEqualTo(ActionRefHelpers.NormalizePath(copyRoot));
+    }
+
+    // A repository checked out under .github/, or a submodule there, has a .git nearer to the file than the .github/ folder.
+    // GitHub reads ./ from the outer workspace.
+    [Test]
+    public async Task ResolveLocalReferenceBaseDirectory_RepositoryInsideGithubDirectory_UsesDirectoryAboveGithub()
+    {
+        var outerRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var nestedRoot = Path.Combine(outerRoot, ".github", "actions", "private");
+        var actionPath = Path.Combine(nestedRoot, "setup", "action.yml");
+
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(actionPath, "./.github/actions/private/common", ActionRefHelpers.NormalizePath(nestedRoot));
+
+        await Assert.That(baseDirectory).IsEqualTo(ActionRefHelpers.NormalizePath(outerRoot));
+    }
+
+    // The file path keeps a .. segment, and the repository root does not.
+    // The checkout's parent and the directory above the last .github/ are equal only after the .. is removed.
+    [Test]
+    public async Task ResolveLocalReferenceBaseDirectory_CheckoutDirectoryNamedGithubWithDotDotSegment_UsesRepositoryRoot()
+    {
+        var parent = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var repositoryRoot = ActionRefHelpers.NormalizePath(Path.GetFullPath(Path.Combine(parent, ".github")));
+        var actionPath = Path.Combine(parent, "a-long-directory-name-to-remove", "..", ".github", "action.yml");
+
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(actionPath, "./sub", repositoryRoot);
+
+        await Assert.That(baseDirectory).IsEqualTo(repositoryRoot);
+    }
+
+    // The file path repeats the separator before .github/, so the directory above it ends in a separator.
+    // The checkout's parent has no ending separator, and the two are equal only without it.
+    [Test]
+    public async Task ResolveLocalReferenceBaseDirectory_CheckoutDirectoryNamedGithubWithRepeatedSeparator_UsesRepositoryRoot()
+    {
+        var parent = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var repositoryRoot = ActionRefHelpers.NormalizePath(Path.GetFullPath(Path.Combine(parent, ".github")));
+        var actionPath = parent + "//.github/action.yml";
+
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(actionPath, "./sub", repositoryRoot);
+
+        await Assert.That(baseDirectory).IsEqualTo(repositoryRoot);
+    }
+
+    // The checkout is named .github, and a fixture inside it has its own .github/ folder.
+    // The repository root ends in .github, but its parent is not the directory above the fixture's .github/.
+    [Test]
+    public async Task ResolveLocalReferenceBaseDirectory_NestedGithubDirectoryInCheckoutNamedGithub_UsesDirectoryAboveGithub()
+    {
+        var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), ".github");
+        var fixtureRoot = Path.Combine(repositoryRoot, "fx");
+        var workflowPath = Path.Combine(fixtureRoot, ".github", "workflows", "ci.yml");
+
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, "./sub", ActionRefHelpers.NormalizePath(repositoryRoot));
+
+        await Assert.That(baseDirectory).IsEqualTo(ActionRefHelpers.NormalizePath(fixtureRoot));
+    }
+
+    [Test]
+    public async Task SelectLocalReferenceRoot_NeitherRoot_ReturnsNull()
+    {
+        await Assert.That(ActionRefHelpers.SelectLocalReferenceRoot(string.Empty, null)).IsNull();
+        await Assert.That(ActionRefHelpers.SelectLocalReferenceRoot(null, string.Empty)).IsNull();
+    }
+
+    [Test]
+    public async Task ResolveLocalReferenceBaseDirectory_DotDotPath_UsesFileDirectory()
+    {
+        var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var workflowPath = Path.Combine(repositoryRoot, ".github", "workflows", "caller.yml");
+
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, "../shared", ActionRefHelpers.NormalizePath(repositoryRoot));
+
+        await Assert.That(baseDirectory).IsEqualTo(ActionRefHelpers.NormalizePath(Path.Combine(repositoryRoot, ".github", "workflows")));
+    }
+
+    [Test]
+    public async Task ResolveLocalReferenceBaseDirectory_SelfRepositoryReferenceWithoutRoot_ReturnsEmpty()
+    {
+        var workflowPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"), ".github", "workflows", "caller.yml");
+
+        await Assert.That(ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, "$/.github/actions/sample", null)).IsEmpty();
+        await Assert.That(ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, "$/.github/actions/sample", string.Empty)).IsEmpty();
     }
 
     [Test]
@@ -200,7 +346,7 @@ public sealed class ActionRefHelpersTests
         var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var actionPath = Path.Combine(repositoryRoot, ".github", "actions", "git-push", "action.yaml");
 
-        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(actionPath, "./.github/actions/signed-commit");
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(actionPath, "./.github/actions/signed-commit", null);
 
         await Assert.That(baseDirectory).IsEqualTo(ActionRefHelpers.NormalizePath(repositoryRoot));
     }
@@ -210,23 +356,12 @@ public sealed class ActionRefHelpersTests
     {
         var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var actionPath = Path.Combine(repositoryRoot, ".github", "actions", "git-push", "action.yaml");
-        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(actionPath, "./.github/actions/signed-commit");
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(actionPath, "./.github/actions/signed-commit", null);
 
         var resolved = ActionRefHelpers.NormalizeFullPath(baseDirectory, "./.github/actions/signed-commit");
         var expected = ActionRefHelpers.NormalizePath(Path.GetFullPath(Path.Combine(repositoryRoot, ".github", "actions", "signed-commit")));
 
         await Assert.That(resolved).IsEqualTo(expected);
-    }
-
-    [Test]
-    public async Task ResolveLocalReferenceBaseDirectory_NonGithubRelativePath_UsesFileDirectory()
-    {
-        var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        var actionPath = Path.Combine(repositoryRoot, ".github", "actions", "git-push", "action.yaml");
-
-        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(actionPath, "./signed-commit");
-
-        await Assert.That(baseDirectory).IsEqualTo(ActionRefHelpers.NormalizePath(Path.GetDirectoryName(actionPath)!));
     }
 
     [Test]
@@ -236,7 +371,7 @@ public sealed class ActionRefHelpersTests
         var sourceFilePath = Path.Combine(root, "scripts", "lint-target.yaml");
         var fileDirectory = ActionRefHelpers.NormalizePath(Path.GetDirectoryName(sourceFilePath)!);
 
-        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(sourceFilePath, "./.github/actions/signed-commit");
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(sourceFilePath, "./.github/actions/signed-commit", null);
 
         await Assert.That(baseDirectory).IsEqualTo(fileDirectory);
     }

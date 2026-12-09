@@ -4,6 +4,140 @@ namespace Seiton.Core.Tests;
 
 public sealed class LocalActionOutputResolverUnitTests
 {
+    // GitHub resolves a ./ path from the repository root, and not from the directory of the workflow file.
+    [Test]
+    [Arguments("./", "root_output")]
+    [Arguments("./sub", "sub_output")]
+    public async Task ResolveOutputNames_DotSlashPathOutsideGithubDirectory_ResolvesFromRepositoryRoot(string uses, string expected)
+    {
+        var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(repositoryRoot, "sub"));
+            Directory.CreateDirectory(Path.Combine(repositoryRoot, ".github", "workflows", "sub"));
+            File.WriteAllText(Path.Combine(repositoryRoot, "action.yml"), BuildActionYaml("root_output"));
+            File.WriteAllText(Path.Combine(repositoryRoot, "sub", "action.yml"), BuildActionYaml("sub_output"));
+            File.WriteAllText(Path.Combine(repositoryRoot, ".github", "workflows", "sub", "action.yml"), BuildActionYaml("beside_workflow_output"));
+
+            var workflowPath = Path.Combine(repositoryRoot, ".github", "workflows", "caller.yml");
+            var resolver = new LocalActionOutputResolver(workflowPath);
+
+            var resolved = resolver.ResolveOutputNames(System.Text.Encoding.UTF8.GetBytes(uses));
+
+            await Assert.That(resolved).IsNotNull();
+            await Assert.That(resolved!).IsEquivalentTo([expected]);
+        }
+        finally
+        {
+            TryDeleteDirectory(repositoryRoot);
+        }
+    }
+
+    // The action is outside .github/, so only the given repository root can give the base.
+    [Test]
+    public async Task ResolveOutputNames_DotSlashPathInActionOutsideGithubDirectory_ResolvesFromGivenRepositoryRoot()
+    {
+        var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(repositoryRoot, "sub"));
+            Directory.CreateDirectory(Path.Combine(repositoryRoot, "actions", "outer", "sub"));
+            File.WriteAllText(Path.Combine(repositoryRoot, "sub", "action.yml"), BuildActionYaml("sub_output"));
+            File.WriteAllText(Path.Combine(repositoryRoot, "actions", "outer", "sub", "action.yml"), BuildActionYaml("beside_action_output"));
+
+            var actionPath = Path.Combine(repositoryRoot, "actions", "outer", "action.yml");
+            var resolver = new LocalActionOutputResolver(actionPath, ActionRefHelpers.NormalizePath(repositoryRoot));
+
+            var resolved = resolver.ResolveOutputNames("./sub"u8);
+
+            await Assert.That(resolved).IsNotNull();
+            await Assert.That(resolved!).IsEquivalentTo(["sub_output"]);
+        }
+        finally
+        {
+            TryDeleteDirectory(repositoryRoot);
+        }
+    }
+
+    // The checkout directory of an organization's .github repository is named .github.
+    // The parent of the checkout has a sub/action.yml too, so a wrong base gives a wrong output.
+    [Test]
+    public async Task ResolveOutputNames_CheckoutDirectoryNamedGithub_ResolvesFromRepositoryRoot()
+    {
+        var parent = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var repositoryRoot = Path.Combine(parent, ".github");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(parent, "sub"));
+            Directory.CreateDirectory(Path.Combine(repositoryRoot, "sub"));
+            File.WriteAllText(Path.Combine(parent, "sub", "action.yml"), BuildActionYaml("parent_output"));
+            File.WriteAllText(Path.Combine(repositoryRoot, "sub", "action.yml"), BuildActionYaml("sub_output"));
+
+            var actionPath = Path.Combine(repositoryRoot, "actions", "a", "action.yml");
+            var resolver = new LocalActionOutputResolver(actionPath, ActionRefHelpers.NormalizePath(repositoryRoot));
+
+            var resolved = resolver.ResolveOutputNames("./sub"u8);
+
+            await Assert.That(resolved).IsNotNull();
+            await Assert.That(resolved!).IsEquivalentTo(["sub_output"]);
+        }
+        finally
+        {
+            TryDeleteDirectory(parent);
+        }
+    }
+
+    // The action is in a repository checked out under .github/, which has its own .git.
+    // GitHub reads ./ from the outer workspace, so the nested root would double the path.
+    [Test]
+    public async Task ResolveOutputNames_RepositoryInsideGithubDirectory_ResolvesFromOuterRoot()
+    {
+        var outerRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var nestedRoot = Path.Combine(outerRoot, ".github", "actions", "private");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(nestedRoot, "common"));
+            File.WriteAllText(Path.Combine(nestedRoot, "common", "action.yml"), BuildActionYaml("common_output"));
+
+            var actionPath = Path.Combine(nestedRoot, "setup", "action.yml");
+            var resolver = new LocalActionOutputResolver(actionPath, ActionRefHelpers.NormalizePath(nestedRoot));
+
+            var resolved = resolver.ResolveOutputNames("./.github/actions/private/common"u8);
+
+            await Assert.That(resolved).IsNotNull();
+            await Assert.That(resolved!).IsEquivalentTo(["common_output"]);
+        }
+        finally
+        {
+            TryDeleteDirectory(outerRoot);
+        }
+    }
+
+    // The parent of a checkout named .github is not in the repository.
+    // The guard must stop ./.. at the root that ./ starts from, not at that parent.
+    [Test]
+    public async Task ResolveOutputNames_CheckoutDirectoryNamedGithub_RejectsPathAboveRepositoryRoot()
+    {
+        var parent = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var repositoryRoot = Path.Combine(parent, ".github");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(parent, "outside"));
+            File.WriteAllText(Path.Combine(parent, "outside", "action.yml"), BuildActionYaml("outside_output"));
+
+            var actionPath = Path.Combine(repositoryRoot, "actions", "a", "action.yml");
+            var resolver = new LocalActionOutputResolver(actionPath, ActionRefHelpers.NormalizePath(repositoryRoot));
+
+            var resolved = resolver.ResolveOutputNames("./../outside"u8);
+
+            await Assert.That(resolved).IsNull();
+        }
+        finally
+        {
+            TryDeleteDirectory(parent);
+        }
+    }
+
     [Test]
     public async Task ResolveOutputNames_SelfRepositoryReference_ResolvesFromRepositoryRoot()
     {

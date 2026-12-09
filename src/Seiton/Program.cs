@@ -34,7 +34,7 @@ internal class SeitonCli
     /// <param name="check">Exit non-zero if fixable diagnostics remain after filtering, without applying fixes (requires --fix).</param>
     /// <param name="enablePinNetwork">Allow network requests to resolve action SHA pins (requires --fix).</param>
     /// <param name="enableImageNetwork">Allow network requests to resolve container image digests (requires --fix).</param>
-    /// <param name="includeActions">When no FILES are provided, include .github/actions/ in auto-discovery.</param>
+    /// <param name="includeActions">When no FILES are provided, include .github/actions/ and a root action.yml or action.yaml in auto-discovery.</param>
     /// <param name="files">Workflow files or directories to lint. Auto-discovers .github/workflows/ if omitted.</param>
     [Command("")]
     public async Task Root(
@@ -91,7 +91,7 @@ internal class SeitonCli
     /// <param name="noColor">Disable color output (overrides --color).</param>
     /// <param name="verbose">-v, Print progress information to stderr (-v / --verbose).</param>
     /// <param name="skipAgenticWorkflows">Skip Agentic Workflow files (with # gh-aw-metadata: header).</param>
-    /// <param name="includeActions">When no FILES are provided, include .github/actions/ in auto-discovery.</param>
+    /// <param name="includeActions">When no FILES are provided, include .github/actions/ and a root action.yml or action.yaml in auto-discovery.</param>
     /// <param name="files">Workflow files or directories to lint. Auto-discovers .github/workflows/ if omitted.</param>
     public void Check(
         string? config = null,

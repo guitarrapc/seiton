@@ -3204,9 +3204,9 @@ jobs:
 |---|---|---|
 | ✓ | — | ✗ |
 
-Errors or warns (per policy) when `uses:` references violate configured allow/deny patterns.
+Warns when a `uses:` reference matches a `deny` pattern and no `allow` pattern.
 
-**Why:** Policy-driven allow/deny enforcement is a primary control against risky or unapproved third-party actions.
+**Why:** A deny policy is a primary control against risky or unapproved third-party actions.
 
 **Example trigger:**
 
@@ -3215,10 +3215,10 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: bad-org/unsafe-action@v1   # ERROR: denied by policy
+      - uses: bad-org/unsafe-action@v1   # WARNING: matches the default deny pattern bad-org/*
 ```
 
-**Remediation:** Replace with an allowed action, or add an explicit exception:
+**Remediation:** Replace the action with one that matches no `deny` pattern:
 
 ```yaml
 jobs:
@@ -3228,9 +3228,21 @@ jobs:
       - uses: approved-org/safe-action@v1
 ```
 
+To keep one action of a denied owner, add it to `allow`:
+
+```yaml
+rules:
+  forbidden-uses:
+    deny:
+      - "deprecated-org/*"
+    allow:
+      - "deprecated-org/still-supported-action"
+```
+
 **Configuration:**
 
-- `deny` / `allow`: Define wildcard policy patterns for disallowed and explicitly allowed `uses:` references.
+- `deny`: wildcard patterns for the references to report. A pattern matches the `owner/repo` of a reference, without a sub-path or `@ref`. A non-empty `deny` replaces the default `bad-org/*`. It does not add to it.
+- `allow`: exceptions to `deny`. It is not an allow-list: a reference that matches no `deny` pattern is not reported.
 - See: [configuration.md#forbidden-usesdeny--allow](configuration.md#forbidden-usesdeny--allow)
 
 ---

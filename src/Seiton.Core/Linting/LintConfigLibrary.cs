@@ -66,12 +66,13 @@ public static class LintConfigLibrary
           #   output-commands:
           #     - tee
 
-          # Define allow/deny patterns for uses references.
+          # Report uses references that match deny. A non-empty deny list replaces the default (bad-org/*).
+          # Patterns in allow are exceptions to deny, not an allow-list.
           # forbidden-uses:
-          #   allow:
-          #     - actions/*
           #   deny:
           #     - some-untrusted-org/*
+          #   allow:
+          #     - some-untrusted-org/approved-action
 
           # Ignore selected actions from SHA pin checks.
           # unpinned-uses:

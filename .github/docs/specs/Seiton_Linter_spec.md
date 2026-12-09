@@ -224,7 +224,7 @@ Column definitions:
 | `archived-uses` | ✓ | — | Warn when `uses:` references archived repositories. |
 | `insecure-commands` | ✓ | — | Warn on unsafe command construction patterns in `run` scripts. |
 | `overprovisioned-secrets` | ✓ | — | Warn when secret distribution scope is broader than required. |
-| `forbidden-uses` | ✓ | — | Warn/Error when `uses:` references violate configured allow/deny patterns. |
+| `forbidden-uses` | ✓ | — | Warn when a `uses:` reference matches a `deny` pattern and no `allow` pattern (§5.8.6). |
 | `ref-version-mismatch` | ✓ | — | Warn when symbolic ref/version intent mismatches resolved commit lineage. |
 | `use-trusted-publishing` | ✓ | — | Warn when publishing flows do not use trusted publishing/OIDC-based provenance. |
 | `if-expr-wrapper` | ✓ | — | Warn when `if:` is missing `${{ }}` wrapper; auto-fix for single-line scalars. |
@@ -255,15 +255,27 @@ This policy applies only to cycle diagnostics. Other `needs-graph` diagnostics (
 
 #### 4.5.2 Local Reference Path Resolution
 
-**Design decision**: When a linted file path contains `/.github/` and a local `uses:` reference begins with `./.github/`, path resolution uses the repository root (the directory immediately above `/.github/`) as the base directory.
+**Design decision**: A local `uses:` reference that begins with `./` resolves from the repository root (DP-GITHUB-TRUTH). GitHub reads a step's `./` from the workspace, which is the checked-out repository, also in a composite action. It reads the `./` of a job's reusable workflow call from the caller's repository at the caller's commit. This applies wherever the analyzed file lives: `.github/workflows/`, `.github/actions/`, or an action directory outside `.github/`. A step's `./` in a composite action or a reusable workflow that another repository uses reads what that caller checked out. Seiton does not know the caller, so the base directory below applies to every file.
 
-This applies regardless of whether the analyzed file lives under `.github/workflows/` or `.github/actions/` (composite action metadata). References that do not start with `./.github/` resolve relative to the analyzed file's directory (standard relative-path semantics).
+The base directory is the directory immediately above the last `/.github/` in the analyzed file path. A nested copy of a repository, for example a test fixture, keeps its own root. A file whose path has no `/.github/` uses the repository root that `$/` uses (below). A standalone file with neither uses its own directory.
+
+The directory above `/.github/` wins over a nearer `.git`. A repository checked out or added as a submodule under `.github/` has its own `.git`, but GitHub reads `./` from the outer workspace. The exception is a checkout directory named `.github`, such as an organization's `.github` repository. There the last `/.github/` of the path is the checkout itself, so the repository root is the base.
+
+The cost is that `./` and `$/` differ for a file under a nested `.github` directory: `./` resolves from the directory above that `.github`, and `$/` from the repository root.
+
+A reference that begins with `../` resolves relative to the analyzed file's directory.
+
+Lesson learned: earlier versions resolved only `./.github/` from the repository root, and every other `./` path from the analyzed file's directory. They reported `uses: ./` and `uses: ./sub` in a workflow although GitHub runs them.
 
 A `uses:` reference beginning with `$/` resolves from the repository root on GitHub.com. The prefix is removed before filesystem lookup. Repository root discovery prefers the nearest Git worktree marker (`.git` directory or file), then falls back to the directory above `/.github/` for standalone workflow inputs. This supports composite actions stored outside `.github/` and avoids treating an unrelated nested `.github` directory as the repository boundary.
 
 Repository-escaping paths are diagnosed rather than silently ignored. Filesystem-backed resolution also rejects a `$/` path that traverses a symbolic link, junction, or other reparse point, because lexical path normalization alone cannot prove containment. Filesystem path caches use the host filesystem's case semantics. Because GitHub.com binds valid `$/` syntax to the exact running commit, it is not subject to remote SHA-pinning diagnostics. When `network.github.ghes-api-url` targets GitHub Enterprise Server, rules report `$/` as unsupported instead.
 
 Rules that perform filesystem-backed local resolution (`unpinned-uses`, `reusable-workflow`, `local-action-inputs`, and resolvers that depend on the same helper) share this base-directory policy.
+
+**Still open**: `./` resolves from the directory above the last `/.github/` even when no repository contains that directory. A file reaches this when it is in a repository nested inside that `.github` directory, for example a submodule at `vendor/lib` in an organization's `.github` checkout, or a clone at `.github/repo` under a directory that is not a repository. Seiton can then report an existing path as missing. The layouts are rare, so this is not fixed.
+
+**Still open**: the output resolver for local actions checks a resolved `$/` path against the base of `./`. In a nested copy of a repository, such as a test fixture, that base is the copy. The outputs of a `$/` action outside the copy are then not read, so `expr-undefined-var` does not report a read of an output that the action does not define. The input is rare, so it is not fixed.
 
 #### 4.5.3 Expressions in Quoted Scalars
 
@@ -290,7 +302,7 @@ Limits that remain are listed in parser spec §2.6 ("Still open"). The shell con
 
 A step is **covered** when all of these hold:
 
-- The file is directly in `.github/workflows/` of its repository, and the lockfile is at `.github/workflows/actions.lock` of the same repository. Repository root discovery is that of §4.5.2.
+- The file is directly in `.github/workflows/` of its repository, and the lockfile is at `.github/workflows/actions.lock` of the same repository. Repository root discovery is that of `$/` (§4.5.2).
 - The lockfile lists the workflow under its repository-relative path (case-sensitive). Such a workflow is **onboarded**. The path has the names on disk, also when the file was given in another case on a file system that ignores case.
 - The workflow's entry lists `owner/repo@ref` for the step, and `dependencies` has an entry for that key. The lookup uses the source slice and skips references whose decoded value differs from that slice (§4.5.5). For example, `github/codeql-action/init@v4` is looked up as `github/codeql-action@v4`. Owner and repository ignore ASCII case. The ref is case-sensitive.
 - The value is exactly `owner/repo[/path]@ref`. A second `@`, `${`, surrounding white space, an empty, `.`, or `..` segment, a segment with a character outside ASCII letters, digits, `.`, `_`, and `-`, and the path of a workflow file are never covered. Without this condition, some of these values would match the entry of another action, because the lookup ignores the path.
@@ -554,7 +566,7 @@ Each rule's default diagnostic severity is determined by the following criteria.
 - `concurrency-limits` is Warning, and opt-in. Whether a run can be cancelled or must wait depends on what the workflow does. Seiton cannot decide this from the document, so it cannot state that a missing `concurrency` is a problem.
 - `insecure-commands` and `overprovisioned-secrets` are Warning. A user can write these constructs on purpose, and the construct alone does not weaken security.
 
-**Mixed-severity rules**: Some rules emit diagnostics at different severities depending on the specific condition detected within a single rule. For example, `permissions` emits Error for invalid values but Warning for overly-broad valid scalars. When a user overrides severity via config, the override applies uniformly to all diagnostics from that rule.
+**Mixed-severity rules**: Some rules emit diagnostics at different severities depending on the specific condition detected within a single rule. For example, `permissions` emits Error for invalid values but Warning for overly-broad valid scalars. When a user overrides severity via config, the override applies uniformly to all diagnostics from that rule. An info diagnostic that only `--verbose` emits does not make a rule mixed. For this reason, `forbidden-uses` is Warning.
 
 ### 5.7.2 Per-Rule Default Severity
 
@@ -620,7 +632,7 @@ The following table defines the normative default severity for each rule. Implem
 | `archived-uses` | warning | |
 | `insecure-commands` | warning | |
 | `overprovisioned-secrets` | warning | |
-| `forbidden-uses` | mixed | warning (policy violation), info (allow-pattern overrides deny, verbose only) |
+| `forbidden-uses` | warning | |
 | `ref-version-mismatch` | warning | |
 | `use-trusted-publishing` | warning | |
 | `if-expr-wrapper` | warning | |
@@ -636,7 +648,7 @@ Selected rules accept rule-specific configuration keys within the `rules.<rule-i
 - Where a rule accepts an additive list, merge behavior is set union (`effective = built-in U user-provided`) with deterministic deduplication.
 - Duplicate entries after normalization are ignored.
 - Invalid entries must produce configuration error with enough location/context for users to fix input.
-- Extension never removes built-in defaults.
+- Extension never removes built-in defaults. The exception is `forbidden-uses` `deny`: a non-empty list replaces the built-in list (§5.8.6).
 
 Non-normative example configuration shape:
 
@@ -672,10 +684,10 @@ rules:
         refs: [main, master]
 
   forbidden-uses:
-    allow:
-      - actions/*
     deny:
       - some-org/*
+    allow:
+      - some-org/approved-action
 
   expr-undefined-var:
     assume-events:
@@ -767,6 +779,7 @@ An effective `cache-mode` of `read` or `none` does **not** suppress the write-ca
 
 #### 5.8.6 `forbidden-uses` — `allow` / `deny`
 
+- A pattern matches the `owner/repo` of a remote `uses:` reference, without a sub-path or `@ref`. Both are compared in ASCII lower case.
 - `deny` defines the patterns that the rule reports. A non-empty `deny` replaces the built-in list (`bad-org/*`). When `deny` is omitted or empty, the built-in list applies.
 - `allow` defines exceptions to `deny`. A reference that matches both is not reported (an info diagnostic with `--verbose`). There are no built-in allow patterns.
 - `allow` is not an allow-list. A reference that matches no `deny` pattern is not reported, also when it matches no `allow` pattern.

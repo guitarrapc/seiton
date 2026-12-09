@@ -214,11 +214,10 @@ internal sealed class LocalReusableWorkflowOutputResolver
             return _repositoryRoot ?? string.Empty;
         }
 
-        var trimmedLocalPath = ActionRefHelpers.TrimCurrentDirectoryPrefix(localPath);
-        if (_githubDirectoryRoot is not null
-            && trimmedLocalPath.StartsWith(".github/", StringComparison.Ordinal))
+        // GitHub reads ./ from the root of the caller's repository.
+        if (localPath.StartsWith("./", StringComparison.Ordinal))
         {
-            return _githubDirectoryRoot;
+            return ActionRefHelpers.SelectLocalReferenceRoot(_githubDirectoryRoot, _repositoryRoot) ?? _workflowDirectory;
         }
 
         return _workflowDirectory;

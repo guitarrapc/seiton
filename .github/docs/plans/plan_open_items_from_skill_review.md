@@ -2,20 +2,20 @@
 
 ## Goal
 
-Fix the problems that the review of the `seiton` skill references found outside its scope. The review checked `src/Seiton/Skills/references/` against the code. This branch fixes what the review found in the references and in the code that they describe. The items below are the rest. Each item says what Seiton does today, how to change it, and how to test the change.
+Fix the problems that the review of the `seiton` skill references found outside its scope. The review checked `src/Seiton/Skills/references/` against the code. #249 fixed what the review found in the references and in the code that they describe. The items below are the rest. Each item says what Seiton does today, how to change it, and how to test the change.
 
 ## Status
 
-Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of this branch (`worktree-skill-review-fixes`). No item is started.
+Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of `worktree-skill-review-fixes`, which #249 merged into `main` (`32e9f5c6`). "This branch" in the text below is that branch. R1 is done: #250 merged `claude/fix-spec-cleanup-findings` into `main` on 2026-12-09 (`9f8ceee4`). R6 is done on the branch `claude/skill-eval-followups`, which is not merged yet. No other item is started.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
-| R1 | High | Merge `claude/fix-spec-cleanup-findings` | Found during the review | **Yes** (whether and when to merge) |
+| R1 | High | **Done** (#250). Merge `claude/fix-spec-cleanup-findings` | Found during the review | No (merged) |
 | R2 | Medium | The `checkout-persist-credentials` fix breaks a workflow when a `with:` value is an alias | CLI run on 2026-12-09 | No |
 | R3 | Medium | `disable-step` fails when the range of the step starts on a line with `-` | Linter spec §5.5 "Still open", CLI run on 2026-12-09 | No |
 | R4 | Medium | `docs/usage.md` shows `--ignore` with rule IDs, which hides nothing | Review | No for the docs. **Yes** to make `--ignore` match rule IDs |
 | R5 | Medium | Arguments after `--` are ignored without a message | Review | **Yes** (read them as files, or reject them) |
-| R6 | Low | `forbidden-uses` examples and wording that R1 does not fix | Review | No |
+| R6 | Low | **Done** (`claude/skill-eval-followups`). `forbidden-uses` examples and wording that R1 does not fix | Review | No |
 | R7 | Low | An anchored step reused under different shells gets the fix for one shell | Linter spec §5.8.13 "Still open" | No |
 | R8 | Low | CLI tests that change the working directory use different parallel keys | Review | No |
 
@@ -24,6 +24,8 @@ A related item is in another plan: O3 in `plan_follow_github_actions_spec_open_i
 ## 1. Work items
 
 ### 1.1 R1: Merge `claude/fix-spec-cleanup-findings`
+
+**Done.** #250 merged the branch into `main` on 2026-12-09 (`9f8ceee4`), after `main` was merged into it. The §5.8.6 conflict was resolved as "Overlap with this branch" says, and the result also keeps "there are no built-in allow patterns" from this branch. `docs/configuration.md` and `src/Seiton/Program.cs` merged without a conflict, and their merged text agrees. Before the merge, the pull request also added the fixes of its own review: `exclude-images` and `ignore-images` match every Docker Hub spelling of an image, and the `--config` help text no longer shows `&lt;cwd&gt;`. The text below describes the branch before the merge.
 
 **Seiton today.** The local branch `claude/fix-spec-cleanup-findings` has 4 commits that are not on `main`, and it has no pull request (checked 2026-12-09). It starts from `44b7c8fb`, two commits behind `main`. Its last commit (`9cd491a2`) fixes the findings of its own adversarial review. It contains:
 
@@ -114,6 +116,8 @@ If `--ignore` should also match the rule ID, that is a behavior change that hide
 
 ### 1.6 R6: `forbidden-uses` docs that R1 does not fix
 
+**Done** on `claude/skill-eval-followups`. The examples use an `allow` pattern inside a `deny` pattern, `docs/rules.md` says "warning", and the docs say that a non-empty `deny` replaces the default. The text below describes the docs before the change.
+
 **Seiton today.** `allow` lists exceptions to `deny` (Linter spec §5.8.6). These places still show `allow` as an allow-list, or the rule as an error:
 
 - The example in `Seiton_Configuration_spec.md` has `deny: "deprecated-org/*"` and `allow: "approved-org/*"`. The `allow` pattern matches nothing that `deny` matches, so it does nothing.
@@ -150,11 +154,11 @@ Two of them can run at the same time, and a test can then find the config file o
 
 | Step | Content | Why here |
 |---|---|---|
-| 1 | R1 | Removes the conflicts before other work changes the same files |
+| 1 | R1 (done, #250) | Removes the conflicts before other work changes the same files |
 | 2 | R2 | The fix writes an invalid workflow |
 | 3 | R3 | A documented directive fails on an ordinary form |
 | 4 | R4 | The docs show commands that do nothing |
-| 5 | R6 | After R1 |
+| 5 | R6 (done, `claude/skill-eval-followups`) | After R1 |
 | 6 | R5 | After the owner decides |
 | 7 | R7, R8 | Rare input, or no failure seen |
 

@@ -529,16 +529,13 @@ internal static class ActionRefHelpers
             : TrimCurrentDirectoryPrefix(normalized);
     }
 
-    internal static string ResolveLocalReferenceBaseDirectory(string workflowFilePath, string localPath, string? selfRepositoryRoot = null)
+    /// <param name="repositoryRoot">The repository root of the linted file, from <see cref="TryGetRepositoryRoot(string, out string)"/>. Null or empty when the file has none.</param>
+    internal static string ResolveLocalReferenceBaseDirectory(string workflowFilePath, string localPath, string? repositoryRoot)
     {
         var normalizedLocalPath = NormalizePath(localPath);
         if (normalizedLocalPath.StartsWith("$/", StringComparison.Ordinal))
         {
-            return selfRepositoryRoot is not null
-                ? selfRepositoryRoot
-                : TryGetRepositoryRoot(workflowFilePath, out var discoveredRepositoryRoot)
-                    ? discoveredRepositoryRoot
-                : string.Empty;
+            return repositoryRoot ?? string.Empty;
         }
 
         var workflowDirectory = Path.GetDirectoryName(workflowFilePath);
@@ -547,13 +544,54 @@ internal static class ActionRefHelpers
             return string.Empty;
         }
 
-        if (TrimCurrentDirectoryPrefix(normalizedLocalPath).StartsWith(".github/", StringComparison.Ordinal)
-            && TryGetGithubDirectoryRoot(workflowFilePath, out var repositoryRoot))
+        // ./ starts at the repository root and not at this file's directory, also in a composite action.
+        if (normalizedLocalPath.StartsWith("./", StringComparison.Ordinal))
         {
-            return repositoryRoot;
+            var githubDirectoryRoot = TryGetGithubDirectoryRoot(workflowFilePath, out var markerRoot) ? markerRoot : null;
+            var root = SelectLocalReferenceRoot(githubDirectoryRoot, repositoryRoot);
+            if (root is not null)
+            {
+                return root;
+            }
         }
 
         return NormalizePath(workflowDirectory);
+    }
+
+    /// <summary>
+    /// Picks the root that <c>./</c> starts from: the directory above the last <c>.github/</c> of the file path, else the repository root.
+    /// The directory above <c>.github/</c> wins over a nearer <c>.git</c>, so a repository checked out or added as a submodule under <c>.github/</c> resolves from the outer workspace, as GitHub does.
+    /// The exception is a checkout directory named <c>.github</c>, such as an organization's <c>.github</c> repository: there the last <c>.github/</c> of the path is the checkout itself.
+    /// </summary>
+    /// <param name="githubDirectoryRoot">The directory above the last <c>.github/</c> of the file path, or null or empty when the path has none.</param>
+    /// <param name="repositoryRoot">The repository root of the file, or null or empty when it has none.</param>
+    internal static string? SelectLocalReferenceRoot(string? githubDirectoryRoot, string? repositoryRoot)
+    {
+        if (string.IsNullOrEmpty(githubDirectoryRoot))
+        {
+            return string.IsNullOrEmpty(repositoryRoot) ? null : repositoryRoot;
+        }
+
+        return !string.IsNullOrEmpty(repositoryRoot) && IsGithubDirectoryOf(repositoryRoot, githubDirectoryRoot)
+            ? repositoryRoot
+            : githubDirectoryRoot;
+    }
+
+    /// <summary>Whether <paramref name="repositoryRoot"/> is the <c>.github</c> directory right below <paramref name="githubDirectoryRoot"/>.</summary>
+    private static bool IsGithubDirectoryOf(string repositoryRoot, string githubDirectoryRoot)
+    {
+        const string githubDirectory = "/.github";
+        if (!repositoryRoot.EndsWith(githubDirectory, StringComparison.OrdinalIgnoreCase)
+            || !Path.IsPathFullyQualified(repositoryRoot)
+            || !Path.IsPathFullyQualified(githubDirectoryRoot))
+        {
+            return false;
+        }
+
+        // The file path can keep a .. segment, a short name or a repeated separator, which the repository root does not have.
+        var parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(NormalizeRootPrefix(repositoryRoot[..^githubDirectory.Length])));
+        var directoryAboveGithub = Path.TrimEndingDirectorySeparator(Path.GetFullPath(githubDirectoryRoot));
+        return FileSystemPathComparer.Equals(NormalizePath(parent), NormalizePath(directoryAboveGithub));
     }
 
     internal static bool TryGetRepositoryRoot(string filePath, out string repositoryRoot)

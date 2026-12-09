@@ -30,7 +30,7 @@ Options:
   --check                      Exit non-zero if fixable diagnostics remain after filtering, without applying fixes (requires --fix).
   --enable-pin-network         Allow network requests to resolve action SHA pins (requires --fix).
   --enable-image-network       Allow network requests to resolve container image digests (requires --fix).
-  --include-actions            When no FILES are provided, include .github/actions/ in auto-discovery.
+  --include-actions            When no FILES are provided, include .github/actions/ and a root action.yml or action.yaml in auto-discovery.
 
 Commands:
   check              Lint workflow files.
@@ -50,16 +50,16 @@ With no arguments, `seiton` discovers and lints all `*.yml` / `*.yaml` files und
 seiton
 ```
 
-To lint composite actions under `.github/actions/` as well, pass `--include-actions` explicitly:
+To lint the actions under `.github/actions/` and a root `action.yml` / `action.yaml` as well, pass `--include-actions` explicitly:
 
 ```sh
 seiton --include-actions
 ```
 
-When `.github/actions/` exists and you run `seiton` without `--include-actions`, seiton prints an early notice before discovery:
+When `.github/actions/` or a root `action.yml` / `action.yaml` exists and you run `seiton` without file arguments and without `--include-actions`, seiton prints an early notice before discovery:
 
 ```text
-notice: composite actions are not included; re-run with --include-actions
+notice: action metadata files are not included; re-run with --include-actions
 ```
 
 Pass explicit file paths to lint specific files:
@@ -166,7 +166,7 @@ seiton --verbose                 # 3. lint and confirm config on stderr
 
 In a **nested clone** inside a monorepo, run `seiton` from the nested repo directory (or pass `--config`, `-c` / `SEITON_CONFIG` for a config outside cwd) — see [Configuration: Nested repositories](configuration.md#nested-repositories-and-monorepos).
 
-`seiton` with no file arguments discovers workflows only under `<cwd>/.github/workflows/` (and actions under `<cwd>/.github/actions/` when `--include-actions` is set). Run from the repository root, or pass explicit paths (for example `seiton .github/workflows`).
+`seiton` with no file arguments discovers workflows only under `<cwd>/.github/workflows/` (and actions under `<cwd>/.github/actions/` and in `<cwd>/action.yml` / `<cwd>/action.yaml` when `--include-actions` is set). Run from the repository root, or pass explicit paths (for example `seiton .github/workflows`).
 
 Specify a custom output path:
 
@@ -311,7 +311,7 @@ Install both skill files and CI workflow at once:
 seiton install --skills --ci
 ```
 
-Installed skill files include a `SKILL.md` (agent instruction manifest) and `references/` directory with detailed rule, fix-mode, and configuration documentation that agents can consult. The CI workflow template runs Seiton in Docker on pull requests and pushes with the default **`github-actions`** output (job log + job summary). A commented optional job shows how to enable SARIF upload for GitHub Code Scanning.
+Installed skill files include a `SKILL.md` (agent instruction manifest) and `references/` directory with detailed rule, fix-mode, and configuration documentation that agents can consult. The CI workflow template installs Seiton with `guitarrapc/setup-seiton` and runs it on pull requests and pushes with the default **`github-actions`** output (job log + job summary). A commented step shows the Docker alternative, and a commented optional job shows how to enable SARIF upload for GitHub Code Scanning. The template passes Seiton's own lint.
 
 ---
 
@@ -323,7 +323,7 @@ Installed skill files include a `SKILL.md` (agent instruction manifest) and `ref
 |---|---|---|---|
 | `--config`, `-c` | `string` | (auto-discover) | Explicit config file path. |
 | `--stdin-filename` | `string` | `<stdin>` | Filename used for diagnostics when reading from stdin. |
-| `--include-actions` | `bool` | `false` | Expand no-arg discovery to also include `.github/actions/`. |
+| `--include-actions` | `bool` | `false` | Expand no-arg discovery to also include `.github/actions/` and a root `action.yml` / `action.yaml`. |
 
 ### Lint Flags
 
@@ -630,7 +630,7 @@ Multiple rule IDs can be comma-separated or whitespace-separated. See [Configura
 
 ## Including Action Metadata Files
 
-By default, no-arg discovery covers only `.github/workflows/`. To also include `.github/actions/`:
+By default, no-arg discovery covers only `.github/workflows/`. To also include `.github/actions/` and a root `action.yml` / `action.yaml`:
 
 ```sh
 seiton --include-actions
@@ -655,31 +655,31 @@ Official container images are published to GHCR for `linux/amd64` and `linux/arm
 Available tags include:
 
 - `ghcr.io/guitarrapc/seiton:latest`
-- `ghcr.io/guitarrapc/seiton:1.6.1`
-- `ghcr.io/guitarrapc/seiton:v1.6.1`
+- `ghcr.io/guitarrapc/seiton:1.9.0`
+- `ghcr.io/guitarrapc/seiton:v1.9.0`
 
 To confirm the image works:
 
 ```sh
-docker run --rm ghcr.io/guitarrapc/seiton:v1.6.1 version
+docker run --rm ghcr.io/guitarrapc/seiton:v1.9.0 version
 ```
 
 Lint all workflow files (read-only mount):
 
 ```sh
-docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.6.1
+docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.9.0
 ```
 
 Lint a specific file:
 
 ```sh
-docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.6.1 .github/workflows/ci.yml
+docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.9.0 .github/workflows/ci.yml
 ```
 
 Apply fixes (omit `:ro` — writable mount is required):
 
 ```sh
-docker run --rm -v "$PWD:/repo" ghcr.io/guitarrapc/seiton:v1.6.1 --fix
+docker run --rm -v "$PWD:/repo" ghcr.io/guitarrapc/seiton:v1.9.0 --fix
 ```
 
 > `--fix --dry-run` and `--fix --check` do not write files, so `:ro` is fine for those.
@@ -695,17 +695,19 @@ The simplest native setup is [`guitarrapc/setup-seiton`](https://github.com/guit
 ### Simplest setup: setup-seiton (job summary + GHA default format)
 
 ```yaml
-- uses: actions/checkout@v6
-- uses: guitarrapc/setup-seiton@v1
+- uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+  with:
+    persist-credentials: false
+- uses: guitarrapc/setup-seiton@92f424f8dae8130d8f6299c74716356437d746ba # v1.0.2
 - run: seiton
 ```
 
 Pin a specific version:
 
 ```yaml
-- uses: guitarrapc/setup-seiton@v1
+- uses: guitarrapc/setup-seiton@92f424f8dae8130d8f6299c74716356437d746ba # v1.0.2
   with:
-    seiton-version: 1.6.1
+    seiton-version: 1.9.0
 ```
 
 ### .NET tool (dnx)
@@ -713,8 +715,10 @@ Pin a specific version:
 Use this when the .NET SDK 10.0 or later is available and you do not want to add another action. `--yes` accepts the confirmation prompt.
 
 ```yaml
-- uses: actions/checkout@v6
-- uses: actions/setup-dotnet@v5
+- uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+  with:
+    persist-credentials: false
+- uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
   with:
     dotnet-version: 10.0.x
 - run: dnx --yes seiton@1.9.0 -- --include-actions
@@ -724,11 +728,11 @@ On Windows runners, use `dotnet tool exec --yes seiton@1.9.0` instead of `dnx`. 
 
 ### Docker
 
-Docker on a hosted runner also picks up `GITHUB_ACTIONS` when the job sets it (default for `runs-on: ubuntu-latest`). Pass `-e GITHUB_STEP_SUMMARY` to write the job summary.
+The command passes `--format github-actions`, because a container sees a variable of the runner, such as `GITHUB_ACTIONS`, only when `docker run` passes it with `-e`. This command does not write the job summary. Seiton prints the summary to stderr, in the step log, instead. To get the job summary, use setup-seiton or the .NET tool.
 
 ```yaml
 - name: Run seiton in Docker
-  run: docker run --rm -v "$PWD:/repo:ro" -e GITHUB_ACTIONS -e GITHUB_STEP_SUMMARY ghcr.io/guitarrapc/seiton:latest --format github-actions
+  run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:latest --format github-actions
 ```
 
 
@@ -750,22 +754,22 @@ jobs:
     permissions:
       security-events: write
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
 
-      - uses: guitarrapc/setup-seiton@v1
+      - uses: guitarrapc/setup-seiton@92f424f8dae8130d8f6299c74716356437d746ba # v1.0.2
         with:
-          seiton-version: 1.6.1
+          seiton-version: 1.9.0
 
       - name: Run seiton
         run: seiton --format sarif > seiton.sarif
 
       - name: Upload SARIF
-        uses: github/codeql-action/upload-sarif@ce28f5bb42d3534e5d0f3a320ca0b28ee32a72d0 # v3
+        uses: github/codeql-action/upload-sarif@03e4368ac7daa2bd82b3e85262f3bf87ee112f57 # v3.36.0
         if: always()
         with:
           sarif_file: seiton.sarif
@@ -793,18 +797,18 @@ jobs:
     permissions:
       security-events: write
       contents: read
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
 
       - name: Run seiton in Docker
-        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.6.1 --format sarif > seiton.sarif
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.9.0 --format sarif > seiton.sarif
 
       - name: Upload SARIF
-        uses: github/codeql-action/upload-sarif@ce28f5bb42d3534e5d0f3a320ca0b28ee32a72d0 # v3
+        uses: github/codeql-action/upload-sarif@03e4368ac7daa2bd82b3e85262f3bf87ee112f57 # v3.36.0
         if: always()
         with:
           sarif_file: seiton.sarif

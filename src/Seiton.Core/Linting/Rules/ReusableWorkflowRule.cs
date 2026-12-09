@@ -447,7 +447,7 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
         }
 
         relativePath = Encoding.UTF8.GetString(uses); // Keep forward slashes for display in diagnostics
-        var repositoryRoot = ActionRefHelpers.IsSelfRepositoryUses(uses) ? Config.GetRepositoryRoot() ?? string.Empty : null;
+        var repositoryRoot = Config.GetRepositoryRoot();
         var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(Config.FilePath!, relativePath, repositoryRoot);
         if (string.IsNullOrEmpty(baseDirectory))
         {

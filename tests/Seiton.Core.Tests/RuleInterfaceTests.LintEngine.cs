@@ -394,6 +394,107 @@ public sealed partial class RuleInterfaceTests
         }
     }
 
+    // ./sub starts at the repository root. The workflow directory has a sub/ action without required inputs,
+    // so a base of .github/workflows/ would report nothing.
+    [Test]
+    public async Task LintEngine_LocalActionInputsRule_DotSlashPath_ResolvesFromRepositoryRoot()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-local-action-dotslash-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var workflowsDir = Path.Combine(rootDir, ".github", "workflows");
+        var callerPath = Path.Combine(workflowsDir, "caller.yml");
+
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(rootDir, "sub"));
+            Directory.CreateDirectory(Path.Combine(workflowsDir, "sub"));
+            File.WriteAllText(Path.Combine(rootDir, "sub", "action.yml"), NormalizeYaml("""
+            inputs:
+                token:
+                    required: true
+            runs:
+              using: composite
+              steps:
+                - run: echo hi
+                  shell: bash
+            """), Encoding.UTF8);
+            File.WriteAllText(Path.Combine(workflowsDir, "sub", "action.yml"), NormalizeYaml("""
+            runs:
+              using: composite
+              steps:
+                - run: echo hi
+                  shell: bash
+            """), Encoding.UTF8);
+            File.WriteAllText(callerPath, NormalizeYaml("""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - uses: ./sub
+            """), Encoding.UTF8);
+
+            using var result = new LintEngine([new LocalActionInputsRule()])
+                .Check(File.ReadAllBytes(callerPath), callerPath);
+
+            var msgs = result.Diagnostics.Where(x => x.RuleId == "local-action-inputs").Select(x => x.Message).ToArray();
+            await Assert.That(msgs.Any(m => m.Contains("required input 'token' is not set", StringComparison.Ordinal))).IsTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir))
+            {
+                Directory.Delete(rootDir, recursive: true);
+            }
+        }
+    }
+
+    // The caller path has no .github/, so only the .git root can give ./ its base.
+    // The missing input is reported only after the action is found from that root.
+    [Test]
+    public async Task LintEngine_LocalActionInputsRule_CallerOutsideGithubDirectory_ResolvesFromGitRoot()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-local-action-outside-github-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var callerPath = Path.Combine(rootDir, "templates", "ci.yml");
+
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(rootDir, ".git"));
+            Directory.CreateDirectory(Path.Combine(rootDir, "templates"));
+            Directory.CreateDirectory(Path.Combine(rootDir, "actions", "req"));
+            File.WriteAllText(Path.Combine(rootDir, "actions", "req", "action.yml"), NormalizeYaml("""
+            inputs:
+                token:
+                    required: true
+            runs:
+              using: composite
+              steps:
+                - run: echo hi
+                  shell: bash
+            """), Encoding.UTF8);
+            File.WriteAllText(callerPath, NormalizeYaml("""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - uses: ./actions/req
+            """), Encoding.UTF8);
+
+            using var result = new LintEngine([new LocalActionInputsRule()])
+                .Check(File.ReadAllBytes(callerPath), callerPath);
+
+            var msgs = result.Diagnostics.Where(x => x.RuleId == "local-action-inputs").Select(x => x.Message).ToArray();
+            await Assert.That(msgs.Any(m => m.Contains("required input 'token' is not set", StringComparison.Ordinal))).IsTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir))
+            {
+                Directory.Delete(rootDir, recursive: true);
+            }
+        }
+    }
+
     [Test]
     public async Task LintEngine_LocalActionInputsRule_DeprecatedInput_Warns()
     {

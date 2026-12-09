@@ -169,7 +169,7 @@ C# implementation:
   - `--verbose`: count + preview list
   - `-vv`: full excluded path list
 - No-config + high-volume lint output in text mode emits an init hint (`seiton init`) to improve first-run guidance.
-- When `<cwd>/.github/actions/` exists while `--include-actions` is off, `CheckCommand` emits a one-line `notice:` on stderr before file discovery (independent of verbose mode and diagnostic count).
+- When no `FILES` are given and `<cwd>/.github/actions/`, `<cwd>/action.yml`, or `<cwd>/action.yaml` exists while `--include-actions` is off, `CheckCommand` emits a one-line `notice:` on stderr before file discovery (independent of verbose mode and diagnostic count).
 
 ---
 
@@ -316,7 +316,7 @@ The current default rule scope in C# is:
 | `background-steps` | Implemented as `VisitJobPost` via `BackgroundStepFlowAnalyzer`: one-pass job step simulation with forward scan on registry miss. Skips jobs without background flow. Attaches `structure-path` metadata for CLI structure snippets. |
 | `workflow-secrets` | — |
 | `job-secrets` | — |
-| `local-action-inputs` | Local action metadata resolution uses `ActionRefHelpers`; `./`, `../`, and GitHub.com `$/` references are supported. Repository roots prefer `.git` worktree markers, containment rejects links/reparse points, and caches use OS-aware filesystem path comparison. Only a step that uses a local action looks at the disk. The check that the workflow file exists comes after the step kind and the `uses:` form, so in-memory content with a path that is not on disk is still not checked, and the other steps cost no file system call. Measured per file with a fully qualified path (Windows, temporary repository on the system drive, 8 workflows of 3 steps without a local action, minimum of rounds): 165 → 55 µs without a lockfile and 215 → 100 µs with one, the same as with the rule off. Allocation does not change. |
+| `local-action-inputs` | Local action metadata resolution uses `ActionRefHelpers`; `./`, `../`, and GitHub.com `$/` references are supported. The `$/` repository root prefers `.git` worktree markers, and `./` uses the base directory of `Seiton_Linter_spec.md` §4.5.2. Containment rejects links/reparse points, and caches use OS-aware filesystem path comparison. Only a step that uses a local action looks at the disk. The check that the workflow file exists comes after the step kind and the `uses:` form, so in-memory content with a path that is not on disk is still not checked, and the other steps cost no file system call. Measured per file with a fully qualified path (Windows, temporary repository on the system drive, 8 workflows of 3 steps without a local action, minimum of rounds): 165 → 55 µs without a lockfile and 215 → 100 µs with one, the same as with the rule off. Allocation does not change. |
 | `action-shell-is-required` | Scoped to action-metadata documents. |
 
 Scope notes:

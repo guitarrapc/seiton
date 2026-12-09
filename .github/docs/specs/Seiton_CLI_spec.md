@@ -50,7 +50,7 @@ When `--fix` is specified, the root command switches to fix mode: runs lint, the
 
 When no `FILES` are given, discovers all `*.yml` / `*.yaml` files under `<cwd>/.github/workflows/` (current working directory only).
 
-When `--include-actions` is specified, no-arg discovery also includes `*.yml` / `*.yaml` files under `<cwd>/.github/actions/`.
+When `--include-actions` is specified, no-arg discovery also includes `*.yml` / `*.yaml` files under `<cwd>/.github/actions/` and the files `<cwd>/action.yml` and `<cwd>/action.yaml`.
 
 Action metadata files are accepted when explicitly passed via `FILES` (for example `action.yml`, `action.yaml`, `.github/actions/<name>/action.yml`, `.github/actions/<name>/action.yaml`).
 
@@ -134,7 +134,7 @@ seiton install --skills [--target claude|copilot|cursor] [--ci] [--output PATH] 
 ```
 
 - `--skills`: Install agent skill files to the workspace.
-- `--ci`: Install a CI workflow template to `.github/workflows/seiton.yml`. The template runs Seiton in Docker on `ubuntu-24.04` with `GITHUB_ACTIONS` and `GITHUB_STEP_SUMMARY` so the default **`github-actions`** output (rich stdout + job summary) applies without an explicit `--format` flag. An optional **commented** `code-scanning` job shows `--format sarif` and `upload-sarif` for GitHub Code Scanning adopters.
+- `--ci`: Install a CI workflow template to `.github/workflows/seiton.yml`. The template installs Seiton with `guitarrapc/setup-seiton` on `ubuntu-24.04` and runs `seiton --include-actions`, so the default **`github-actions`** output (rich stdout + job summary) applies without an explicit `--format` flag. A commented Docker step is the alternative to `setup-seiton`. An optional **commented** `code-scanning` job shows `--format sarif` and `upload-sarif` for GitHub Code Scanning adopters. The template passes Seiton's default rules, also with the `code-scanning` job uncommented: each action is pinned to a commit SHA, and each job sets its permissions. The first run of Seiton must not report the file that Seiton installed (DP-FIRST-COMMAND).
 - `--target`: Target agent platform (`claude`, `copilot`, or `cursor`). Defaults to `claude`. Applies only to `--skills`.
   - `claude` → `.claude/skills/seiton/`
   - `copilot` → `.github/instructions/seiton/`
@@ -165,7 +165,7 @@ All flags apply to the default root command unless otherwise noted.
 |---|---|---|---|---|
 | `--config` | `-c` | `string` | (auto-discovery) | Explicit config file path. If specified, that file is used exclusively. If omitted, Seiton auto-discovers `.github/seiton.yaml`, `.github/seiton.yml`, `seiton.yaml`, `seiton.yml` under `cwd` only. |
 | `--stdin-filename` | | `string` | `<stdin>` | Filename used for diagnostics when reading from stdin (`-`). |
-| `--include-actions` | | `bool` | `false` | Expand no-arg discovery scope to include `.github/actions/` in addition to `.github/workflows/`. |
+| `--include-actions` | | `bool` | `false` | Expand no-arg discovery scope to include `.github/actions/` and a root `action.yml` / `action.yaml` in addition to `.github/workflows/`. |
 
 ### 2.2 Lint Flags (root check/fix)
 
@@ -350,14 +350,17 @@ When no `FILES` arguments are given to `check` / `fix`:
 1. Resolve the current working directory (`cwd`) to an absolute path.
 2. If `<cwd>/.github/workflows/` exists, collect all files matching `*.yml` and `*.yaml` under that directory recursively.
 3. When `--include-actions` is enabled and `<cwd>/.github/actions/` exists, collect all matching files under that directory recursively as well.
-4. Sort collected paths deterministically (lexicographic, ordinal comparison) before passing to the lint engine.
+4. When `--include-actions` is enabled, also collect `<cwd>/action.yml` and `<cwd>/action.yaml` when they exist. No other file directly in `cwd` is collected.
+5. Sort collected paths deterministically (lexicographic, ordinal comparison) before passing to the lint engine.
 
-Only `<cwd>/.github/workflows/` and `<cwd>/.github/actions/` are considered. To lint files outside `cwd`, pass explicit `FILES` paths or run `seiton` from the intended repository root.
+Only `<cwd>/.github/workflows/`, `<cwd>/.github/actions/`, and the root action metadata files are considered. To lint files outside `cwd`, pass explicit `FILES` paths or run `seiton` from the intended repository root.
 
-When `<cwd>/.github/actions/` exists and `--include-actions` is not set, `check` emits a one-line stderr notice **before** file discovery begins (regardless of `--verbose` or eventual diagnostic count):
+**Design decision (root action metadata):** A repository that publishes an action keeps its `action.yml` at the root. The `install --ci` template runs `seiton --include-actions` when that file changes. When `--include-actions` did not read the root files, that run could pass with a broken `action.yml`.
+
+When no `FILES` are given, `<cwd>/.github/actions/`, `<cwd>/action.yml`, or `<cwd>/action.yaml` exists, and `--include-actions` is not set, `check` emits a one-line stderr notice **before** file discovery begins (regardless of `--verbose` or eventual diagnostic count):
 
 ```
-notice: composite actions are not included; re-run with --include-actions
+notice: action metadata files are not included; re-run with --include-actions
 ```
 
 `notice:` lines are informational only; they do not affect exit code. They are not written to the job summary.
@@ -899,7 +902,7 @@ seiton validate-config --config .github/seiton.yaml
 ### 8.1 Migration Note (Action Metadata Support)
 
 - Default no-arg discovery behavior is unchanged: `seiton` auto-discovers only under `.github/workflows/` unless `--include-actions` is set.
-- `--include-actions` opt-in expands no-arg discovery to include `.github/actions/`.
+- `--include-actions` opt-in expands no-arg discovery to include `.github/actions/` and a root `action.yml` / `action.yaml`.
 - Action metadata files are supported when explicitly passed via `FILES`.
 - This compatibility policy prevents existing CI behavior regressions while expanding explicit input support.
 

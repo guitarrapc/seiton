@@ -933,4 +933,170 @@ public sealed partial class RuleInterfaceTests
             }
         }
     }
+
+    // GitHub resolves a ./ path from the workspace, which is the repository root after checkout, and not from the
+    // directory of the workflow file.
+    [Test]
+    public async Task RuleRegression_UnpinnedUsesRule_DotSlashPathInWorkflow_ResolvesFromRepositoryRoot()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-unpinned-dotslash-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var workflowsDir = Path.Combine(rootDir, ".github", "workflows");
+        Directory.CreateDirectory(workflowsDir);
+        Directory.CreateDirectory(Path.Combine(rootDir, "sub"));
+        Directory.CreateDirectory(Path.Combine(workflowsDir, "beside-workflow"));
+        const string ActionYaml = "name: A\ndescription: A\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n";
+        File.WriteAllText(Path.Combine(rootDir, "action.yml"), ActionYaml);
+        File.WriteAllText(Path.Combine(rootDir, "sub", "action.yml"), ActionYaml);
+        File.WriteAllText(Path.Combine(workflowsDir, "beside-workflow", "action.yml"), ActionYaml);
+        var workflowPath = Path.Combine(workflowsDir, "ci.yml");
+
+        try
+        {
+            File.WriteAllText(workflowPath, NormalizeYaml("""
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: ./
+                  - uses: ./sub
+                  - uses: ./beside-workflow
+            """), Encoding.UTF8);
+
+            using var result = new LintEngine([new UnpinnedUsesRule()])
+                .Check(File.ReadAllBytes(workflowPath), workflowPath);
+
+            var pathWarnings = result.Diagnostics
+                .Where(static x => x.RuleId == "unpinned-uses" && x.Message.Contains("local action path", StringComparison.Ordinal))
+                .Select(static x => x.Message)
+                .ToArray();
+
+            await Assert.That(pathWarnings).IsEquivalentTo(["local action path './beside-workflow' does not exist"]);
+        }
+        finally
+        {
+            Directory.Delete(rootDir, recursive: true);
+        }
+    }
+
+    // A ./ path in a composite action also resolves from the repository root, and not from the directory of the action.
+    // The action is outside .github/, so the root comes from the .git entry.
+    [Test]
+    public async Task RuleRegression_UnpinnedUsesRule_DotSlashPathInActionOutsideGithubDirectory_ResolvesFromGitRoot()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-unpinned-dotslash-action-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var actionDir = Path.Combine(rootDir, "actions", "outer");
+        Directory.CreateDirectory(Path.Combine(rootDir, ".git"));
+        Directory.CreateDirectory(actionDir);
+        Directory.CreateDirectory(Path.Combine(rootDir, "sub"));
+        File.WriteAllText(Path.Combine(rootDir, "sub", "action.yml"), "name: A\ndescription: A\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n");
+        var actionPath = Path.Combine(actionDir, "action.yml");
+
+        try
+        {
+            File.WriteAllText(actionPath, NormalizeYaml("""
+            name: Outer
+            description: Outer action
+            runs:
+              using: composite
+              steps:
+                - uses: ./sub
+            """), Encoding.UTF8);
+
+            using var result = new LintEngine([new UnpinnedUsesRule()])
+                .Check(File.ReadAllBytes(actionPath), actionPath);
+
+            var pathWarnings = result.Diagnostics
+                .Where(static x => x.RuleId == "unpinned-uses" && x.Message.Contains("local action path", StringComparison.Ordinal))
+                .ToArray();
+
+            await Assert.That(pathWarnings).IsEmpty();
+        }
+        finally
+        {
+            Directory.Delete(rootDir, recursive: true);
+        }
+    }
+
+    // The checkout directory of an organization's .github repository is named .github.
+    // The parent of the checkout has no sub/, so taking the checkout name for the .github/ folder reports the path.
+    [Test]
+    public async Task RuleRegression_UnpinnedUsesRule_DotSlashPathInCheckoutDirectoryNamedGithub_ResolvesFromGitRoot()
+    {
+        var parentDir = Path.Combine(Path.GetTempPath(), "seiton-unpinned-dotgithub-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var rootDir = Path.Combine(parentDir, ".github");
+        var actionPath = Path.Combine(rootDir, "action.yml");
+
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(rootDir, ".git"));
+            Directory.CreateDirectory(Path.Combine(rootDir, "sub"));
+            File.WriteAllText(Path.Combine(rootDir, "sub", "action.yml"), "name: A\ndescription: A\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n");
+            File.WriteAllText(actionPath, NormalizeYaml("""
+            name: Root
+            description: Root action
+            runs:
+              using: composite
+              steps:
+                - uses: ./sub
+                - uses: ./missing
+            """), Encoding.UTF8);
+
+            using var result = new LintEngine([new UnpinnedUsesRule()])
+                .Check(File.ReadAllBytes(actionPath), actionPath);
+
+            var pathWarnings = result.Diagnostics
+                .Where(static x => x.RuleId == "unpinned-uses" && x.Message.Contains("local action path", StringComparison.Ordinal))
+                .Select(static x => x.Message)
+                .ToArray();
+
+            await Assert.That(pathWarnings).IsEquivalentTo(["local action path './missing' does not exist"]);
+        }
+        finally
+        {
+            Directory.Delete(parentDir, recursive: true);
+        }
+    }
+
+    // A submodule under .github/ has its own .git, nearer than the outer one, but GitHub reads ./ from the outer workspace.
+    // ./common exists only in the submodule, so it is missing from the workspace.
+    [Test]
+    public async Task RuleRegression_UnpinnedUsesRule_DotSlashPathInRepositoryInsideGithubDirectory_ResolvesFromOuterRoot()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-unpinned-nested-git-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var nestedDir = Path.Combine(rootDir, ".github", "actions", "private");
+        var actionPath = Path.Combine(nestedDir, "setup", "action.yml");
+
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(rootDir, ".git"));
+            Directory.CreateDirectory(Path.Combine(nestedDir, "setup"));
+            Directory.CreateDirectory(Path.Combine(nestedDir, "common"));
+            File.WriteAllText(Path.Combine(nestedDir, ".git"), "gitdir: ../../../.git/modules/private");
+            File.WriteAllText(Path.Combine(nestedDir, "common", "action.yml"), "name: A\ndescription: A\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n");
+            File.WriteAllText(actionPath, NormalizeYaml("""
+            name: Setup
+            description: Setup action
+            runs:
+              using: composite
+              steps:
+                - uses: ./.github/actions/private/common
+                - uses: ./common
+            """), Encoding.UTF8);
+
+            using var result = new LintEngine([new UnpinnedUsesRule()])
+                .Check(File.ReadAllBytes(actionPath), actionPath);
+
+            var pathWarnings = result.Diagnostics
+                .Where(static x => x.RuleId == "unpinned-uses" && x.Message.Contains("local action path", StringComparison.Ordinal))
+                .Select(static x => x.Message)
+                .ToArray();
+
+            await Assert.That(pathWarnings).IsEquivalentTo(["local action path './common' does not exist"]);
+        }
+        finally
+        {
+            Directory.Delete(rootDir, recursive: true);
+        }
+    }
 }

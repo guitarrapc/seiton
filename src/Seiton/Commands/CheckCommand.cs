@@ -70,7 +70,8 @@ internal static class CheckCommand
             verboseLogger.Log("config", configResolution.FormatVerboseMessage());
 
         var discoveryDirectory = configResolution.DiscoveryStartDirectory ?? Environment.CurrentDirectory;
-        if (ShouldSuggestIncludeActions(includeActions, discoveryDirectory))
+        // --include-actions changes only no-argument discovery, so FILES never need it.
+        if (files.Length == 0 && ShouldSuggestIncludeActions(includeActions, discoveryDirectory))
         {
             WriteIncludeActionsNotice(Console.Error);
         }
@@ -1193,7 +1194,7 @@ internal static class CheckCommand
 
     internal static void WriteIncludeActionsNotice(TextWriter writer)
     {
-        writer.WriteLine("notice: composite actions are not included; re-run with --include-actions");
+        writer.WriteLine("notice: action metadata files are not included; re-run with --include-actions");
     }
 
     internal static bool ShouldSuggestIncludeActions(bool includeActions, string? discoveryStartDirectory)
@@ -1203,7 +1204,7 @@ internal static class CheckCommand
             return false;
         }
 
-        return HasGitHubActionsDirectoryUnderCwd(discoveryStartDirectory);
+        return HasActionMetadataUnderCwd(discoveryStartDirectory);
     }
 
     internal static DocumentKind GetSlotDocumentKind(VerboseLogger logger, DocumentKind documentKind)
@@ -1222,9 +1223,23 @@ internal static class CheckCommand
 
     private static bool IsCi() => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI"));
 
-    private static bool HasGitHubActionsDirectoryUnderCwd(string startDirectory)
+    private static bool HasActionMetadataUnderCwd(string startDirectory)
     {
-        return Directory.Exists(Path.Combine(Path.GetFullPath(startDirectory), ".github", "actions"));
+        var fullPath = Path.GetFullPath(startDirectory);
+        if (Directory.Exists(Path.Combine(fullPath, ".github", "actions")))
+        {
+            return true;
+        }
+
+        foreach (var name in InputDiscovery.RootActionFileNames)
+        {
+            if (File.Exists(Path.Combine(fullPath, name)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
 

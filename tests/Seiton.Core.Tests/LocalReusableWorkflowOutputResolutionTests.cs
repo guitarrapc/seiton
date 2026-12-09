@@ -529,16 +529,14 @@ public sealed class LocalReusableWorkflowOutputResolutionTests
         // A directory named "..special" (starts with ".." but is NOT path traversal) must NOT be
         // rejected by the traversal guard. When Path.GetRelativePath returns "..special/..." it
         // starts with ".." but is a valid child, not a parent traversal.
-        // This scenario triggers when the uses path does NOT start with ./.github/ — the
-        // baseDirectory falls back to the workflow directory, and a sibling named "..special" is valid.
         var rootDir = Path.Combine(Path.GetTempPath(), "seiton-resolver-dotdotdir-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
         var workflowsDir = Path.Combine(rootDir, ".github", "workflows");
         Directory.CreateDirectory(workflowsDir);
 
-        // Create a subdirectory named "..special" directly under the workflows dir (the base).
-        // When uses = "./..special/reusable.yml" (no .github prefix), base = workflowsDir,
+        // Create a subdirectory named "..special" directly under the repository root (the base).
+        // When uses = "./..special/reusable.yml", base = rootDir,
         // and relative path from base = "..special/reusable.yml" which starts with "..".
-        var specialDir = Path.Combine(workflowsDir, "..special");
+        var specialDir = Path.Combine(rootDir, "..special");
         Directory.CreateDirectory(specialDir);
 
         var reusablePath = Path.Combine(specialDir, "reusable.yml");
@@ -563,9 +561,8 @@ public sealed class LocalReusableWorkflowOutputResolutionTests
                     run: echo "ver=1.0.0" >> "$GITHUB_OUTPUT"
             """;
 
-            // Reference via a path that does NOT start with "./.github/" so the base is
-            // the workflow directory. The resolver should see "..special/reusable.yml" as a
-            // valid child, not as parent traversal.
+            // The resolver should see "..special/reusable.yml" as a valid child of the
+            // repository root, not as parent traversal.
             var callerYaml = """
             on: push
             jobs:
