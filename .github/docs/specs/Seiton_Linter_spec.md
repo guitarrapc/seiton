@@ -566,7 +566,7 @@ Each rule's default diagnostic severity is determined by the following criteria.
 - `concurrency-limits` is Warning, and opt-in. Whether a run can be cancelled or must wait depends on what the workflow does. Seiton cannot decide this from the document, so it cannot state that a missing `concurrency` is a problem.
 - `insecure-commands` and `overprovisioned-secrets` are Warning. A user can write these constructs on purpose, and the construct alone does not weaken security.
 
-**Mixed-severity rules**: Some rules emit diagnostics at different severities depending on the specific condition detected within a single rule. For example, `permissions` emits Error for invalid values but Warning for overly-broad valid scalars. When a user overrides severity via config, the override applies uniformly to all diagnostics from that rule.
+**Mixed-severity rules**: Some rules emit diagnostics at different severities depending on the specific condition detected within a single rule. For example, `permissions` emits Error for invalid values but Warning for overly-broad valid scalars. When a user overrides severity via config, the override applies uniformly to all diagnostics from that rule. An info diagnostic that only `--verbose` emits does not make a rule mixed. For this reason, `forbidden-uses` is Warning.
 
 ### 5.7.2 Per-Rule Default Severity
 
@@ -632,7 +632,7 @@ The following table defines the normative default severity for each rule. Implem
 | `archived-uses` | warning | |
 | `insecure-commands` | warning | |
 | `overprovisioned-secrets` | warning | |
-| `forbidden-uses` | mixed | warning (policy violation), info (allow-pattern overrides deny, verbose only) |
+| `forbidden-uses` | warning | |
 | `ref-version-mismatch` | warning | |
 | `use-trusted-publishing` | warning | |
 | `if-expr-wrapper` | warning | |
