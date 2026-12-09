@@ -273,6 +273,10 @@ Repository-escaping paths are diagnosed rather than silently ignored. Filesystem
 
 Rules that perform filesystem-backed local resolution (`unpinned-uses`, `reusable-workflow`, `local-action-inputs`, and resolvers that depend on the same helper) share this base-directory policy.
 
+**Still open**: the directory above `/.github/` wins over a nearer `.git` even when no repository contains that directory. Two layouts reach this. One is a submodule in an organization's `.github` checkout, for a file outside the submodule's own `.github/`. The other is a repository cloned into a directory named `.github` that is not a repository. Seiton then resolves `./` from outside any repository, so it can report an existing path as missing. The layouts are rare, so this is not fixed.
+
+**Still open**: the output resolver for local actions checks a resolved `$/` path against the base of `./`. In a nested copy of a repository, such as a test fixture, that base is the copy. The outputs of a `$/` action outside the copy are then not read, so `expr-undefined-var` does not report a read of an output that the action does not define. The input is rare, so it is not fixed.
+
 #### 4.5.3 Expressions in Quoted Scalars
 
 **Design decision**: a rule that parses an expression reads the decoded YAML value of the scalar, and reports the position where the text is written in the document (parser spec §2.6).
