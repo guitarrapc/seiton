@@ -197,8 +197,8 @@ seiton version
 Example output:
 
 ```text
-seiton 1.6.1
-built with .NET 10.0.8, win-x64
+seiton 1.9.0
+built with .NET 10.0.15, win-x64
 ```
 
 ---
