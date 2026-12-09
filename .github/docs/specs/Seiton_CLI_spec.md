@@ -357,7 +357,7 @@ Only `<cwd>/.github/workflows/`, `<cwd>/.github/actions/`, and the root action m
 
 **Design decision (root action metadata):** A repository that publishes an action keeps its `action.yml` at the root. The `install --ci` template runs `seiton --include-actions` when that file changes. When `--include-actions` did not read the root files, that run could pass with a broken `action.yml`.
 
-When `<cwd>/.github/actions/`, `<cwd>/action.yml`, or `<cwd>/action.yaml` exists and `--include-actions` is not set, `check` emits a one-line stderr notice **before** file discovery begins (regardless of `--verbose` or eventual diagnostic count):
+When no `FILES` are given, `<cwd>/.github/actions/`, `<cwd>/action.yml`, or `<cwd>/action.yaml` exists, and `--include-actions` is not set, `check` emits a one-line stderr notice **before** file discovery begins (regardless of `--verbose` or eventual diagnostic count):
 
 ```
 notice: action metadata files are not included; re-run with --include-actions

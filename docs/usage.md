@@ -56,7 +56,7 @@ To lint the actions under `.github/actions/` and a root `action.yml` / `action.y
 seiton --include-actions
 ```
 
-When `.github/actions/` or a root `action.yml` / `action.yaml` exists and you run `seiton` without `--include-actions`, seiton prints an early notice before discovery:
+When `.github/actions/` or a root `action.yml` / `action.yaml` exists and you run `seiton` without file arguments and without `--include-actions`, seiton prints an early notice before discovery:
 
 ```text
 notice: action metadata files are not included; re-run with --include-actions

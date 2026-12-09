@@ -70,7 +70,8 @@ internal static class CheckCommand
             verboseLogger.Log("config", configResolution.FormatVerboseMessage());
 
         var discoveryDirectory = configResolution.DiscoveryStartDirectory ?? Environment.CurrentDirectory;
-        if (ShouldSuggestIncludeActions(includeActions, discoveryDirectory))
+        // --include-actions changes only no-argument discovery, so FILES never need it.
+        if (files.Length == 0 && ShouldSuggestIncludeActions(includeActions, discoveryDirectory))
         {
             WriteIncludeActionsNotice(Console.Error);
         }

@@ -434,6 +434,67 @@ public sealed class CheckCommandTests
 
     [Test]
     [NotInParallel("Console")]
+    public async Task Check_IncludeActionsNotice_WhenFilesGiven_DoesNotWriteNotice()
+    {
+        // The root action.yml alone would make no-argument discovery print the notice.
+        var root = Path.Combine(Path.GetTempPath(), "Seiton.Tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        File.WriteAllText(
+            Path.Combine(root, "action.yml"),
+            """
+            name: my-action
+            description: demo
+            runs:
+              using: composite
+              steps:
+                - run: echo ok
+                  shell: bash
+            """);
+
+        var originalCwd = Environment.CurrentDirectory;
+        var originalOut = Console.Out;
+        var originalErr = Console.Error;
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+
+        try
+        {
+            Environment.CurrentDirectory = root;
+#pragma warning disable TUnit0055
+            Console.SetOut(stdout);
+            Console.SetError(stderr);
+#pragma warning restore TUnit0055
+
+            var code = CheckCommand.Run(
+                ["action.yml"],
+                config: null,
+                stdinFilename: "stdin.yml",
+                ignore: [],
+                minSeverity: null,
+                format: OutputFormat.Text,
+                oneline: false,
+                color: ColorMode.Never,
+                noColor: true,
+                verboseLevel: VerboseLevel.Off,
+                includeActions: false);
+
+            await Assert.That(code).IsEqualTo(ExitCode.Success);
+            await Assert.That(stderr.ToString()).DoesNotContain("action metadata files are not included");
+        }
+        finally
+        {
+            Environment.CurrentDirectory = originalCwd;
+#pragma warning disable TUnit0055
+            Console.SetOut(originalOut);
+            Console.SetError(originalErr);
+#pragma warning restore TUnit0055
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    [NotInParallel("Console")]
     public async Task Check_TextMode_EmitsStaticHelp_ForImplicitLatestServiceImage()
     {
         var configPath = CreateConfigFile(
