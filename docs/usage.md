@@ -30,7 +30,7 @@ Options:
   --check                      Exit non-zero if fixable diagnostics remain after filtering, without applying fixes (requires --fix).
   --enable-pin-network         Allow network requests to resolve action SHA pins (requires --fix).
   --enable-image-network       Allow network requests to resolve container image digests (requires --fix).
-  --include-actions            When no FILES are provided, include .github/actions/ in auto-discovery.
+  --include-actions            When no FILES are provided, include .github/actions/ and a root action.yml or action.yaml in auto-discovery.
 
 Commands:
   check              Lint workflow files.
@@ -50,16 +50,16 @@ With no arguments, `seiton` discovers and lints all `*.yml` / `*.yaml` files und
 seiton
 ```
 
-To lint composite actions under `.github/actions/` as well, pass `--include-actions` explicitly:
+To lint the actions under `.github/actions/` and a root `action.yml` / `action.yaml` as well, pass `--include-actions` explicitly:
 
 ```sh
 seiton --include-actions
 ```
 
-When `.github/actions/` exists and you run `seiton` without `--include-actions`, seiton prints an early notice before discovery:
+When `.github/actions/` or a root `action.yml` / `action.yaml` exists and you run `seiton` without `--include-actions`, seiton prints an early notice before discovery:
 
 ```text
-notice: composite actions are not included; re-run with --include-actions
+notice: action metadata files are not included; re-run with --include-actions
 ```
 
 Pass explicit file paths to lint specific files:
@@ -166,7 +166,7 @@ seiton --verbose                 # 3. lint and confirm config on stderr
 
 In a **nested clone** inside a monorepo, run `seiton` from the nested repo directory (or pass `--config`, `-c` / `SEITON_CONFIG` for a config outside cwd) — see [Configuration: Nested repositories](configuration.md#nested-repositories-and-monorepos).
 
-`seiton` with no file arguments discovers workflows only under `<cwd>/.github/workflows/` (and actions under `<cwd>/.github/actions/` when `--include-actions` is set). Run from the repository root, or pass explicit paths (for example `seiton .github/workflows`).
+`seiton` with no file arguments discovers workflows only under `<cwd>/.github/workflows/` (and actions under `<cwd>/.github/actions/` and in `<cwd>/action.yml` / `<cwd>/action.yaml` when `--include-actions` is set). Run from the repository root, or pass explicit paths (for example `seiton .github/workflows`).
 
 Specify a custom output path:
 
@@ -323,7 +323,7 @@ Installed skill files include a `SKILL.md` (agent instruction manifest) and `ref
 |---|---|---|---|
 | `--config`, `-c` | `string` | (auto-discover) | Explicit config file path. |
 | `--stdin-filename` | `string` | `<stdin>` | Filename used for diagnostics when reading from stdin. |
-| `--include-actions` | `bool` | `false` | Expand no-arg discovery to also include `.github/actions/`. |
+| `--include-actions` | `bool` | `false` | Expand no-arg discovery to also include `.github/actions/` and a root `action.yml` / `action.yaml`. |
 
 ### Lint Flags
 
@@ -630,7 +630,7 @@ Multiple rule IDs can be comma-separated or whitespace-separated. See [Configura
 
 ## Including Action Metadata Files
 
-By default, no-arg discovery covers only `.github/workflows/`. To also include `.github/actions/`:
+By default, no-arg discovery covers only `.github/workflows/`. To also include `.github/actions/` and a root `action.yml` / `action.yaml`:
 
 ```sh
 seiton --include-actions

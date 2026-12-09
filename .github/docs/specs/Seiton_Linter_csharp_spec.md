@@ -169,7 +169,7 @@ C# implementation:
   - `--verbose`: count + preview list
   - `-vv`: full excluded path list
 - No-config + high-volume lint output in text mode emits an init hint (`seiton init`) to improve first-run guidance.
-- When `<cwd>/.github/actions/` exists while `--include-actions` is off, `CheckCommand` emits a one-line `notice:` on stderr before file discovery (independent of verbose mode and diagnostic count).
+- When `<cwd>/.github/actions/`, `<cwd>/action.yml`, or `<cwd>/action.yaml` exists while `--include-actions` is off, `CheckCommand` emits a one-line `notice:` on stderr before file discovery (independent of verbose mode and diagnostic count).
 
 ---
 

@@ -290,7 +290,7 @@ public sealed class CheckCommandTests
                 includeActions: false);
 
             var err = stderr.ToString();
-            await Assert.That(err).Contains("notice: composite actions are not included");
+            await Assert.That(err).Contains("notice: action metadata files are not included");
             await Assert.That(err).Contains("--include-actions");
             await Assert.That(err.TrimStart().StartsWith("notice:", StringComparison.Ordinal)).IsTrue();
         }
@@ -360,7 +360,7 @@ public sealed class CheckCommandTests
                 verboseLevel: VerboseLevel.Off,
                 includeActions: true);
 
-            await Assert.That(stderr.ToString()).DoesNotContain("composite actions are not included");
+            await Assert.That(stderr.ToString()).DoesNotContain("action metadata files are not included");
         }
         finally
         {
@@ -418,7 +418,7 @@ public sealed class CheckCommandTests
                 verboseLevel: VerboseLevel.Off,
                 includeActions: false);
 
-            await Assert.That(stderr.ToString()).DoesNotContain("composite actions are not included");
+            await Assert.That(stderr.ToString()).DoesNotContain("action metadata files are not included");
         }
         finally
         {
