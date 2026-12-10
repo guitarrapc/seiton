@@ -297,20 +297,22 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             return;
         }
 
+        // The anchor is not complete, so it is the root or a collection that is being read, and the alias is in its node. The
+        // root is not recorded, so its alias can be outside every recorded anchor.
         _nodeCount++;
+        _recursiveAliases ??= [];
+        var anchorPos = _definedAnchors != null && _definedAnchors.TryGetValue(anchor.Id, out var anchorEntry)
+            ? anchorEntry.Position
+            : default;
+        var aliasPos = AliasStart();
+        _recursiveAliases.Add((anchor.Name, aliasPos, anchorPos));
+
+        // Mark the anchor as referenced so it's not reported as unused
+        _referencedAnchorIds ??= [];
+        _referencedAnchorIds.Add(anchor.Id);
+
         if (isInAnchor)
         {
-            _recursiveAliases ??= [];
-            var anchorPos = _definedAnchors != null && _definedAnchors.TryGetValue(anchor.Id, out var anchorEntry)
-                ? anchorEntry.Position
-                : default;
-            var aliasPos = AliasStart();
-            _recursiveAliases.Add((anchor.Name, aliasPos, anchorPos));
-
-            // Mark the anchor as referenced so it's not reported as unused
-            _referencedAnchorIds ??= [];
-            _referencedAnchorIds.Add(anchor.Id);
-
             // The alias stays an alias in each copy.
             _recordedEvents!.Add(new AnchorEvent { Kind = YamlEventKind.Alias, AliasedIndex = -1, Start = aliasPos });
         }

@@ -594,6 +594,60 @@ public sealed partial class AnchorSkipTests
         ]);
     }
 
+    // The root is not read as an anchored collection, so in the first three cases the alias is outside every other anchor.
+    // In the last case it is inside one, which must not report it twice.
+    [Test]
+    [Arguments("alias at the top level",
+        """
+        --- &root
+        on: push
+        x: *root
+        jobs:
+          d:
+            runs-on: ubuntu-24.04
+            steps: [{run: x}]
+        """,
+        "3:4 recursive alias \"root\" is found. anchor was declared at line:1, column:5")]
+    [Arguments("alias in a step of a root without a document start",
+        """
+        &root
+        on: push
+        jobs:
+          d:
+            runs-on: ubuntu-24.04
+            steps:
+              - uses: actions/checkout@v6
+                with:
+                  ref: *root
+        """,
+        "9:16 recursive alias \"root\" is found. anchor was declared at line:1, column:1")]
+    [Arguments("alias in a flow root",
+        """
+        &root {on: push, jobs: {d: {runs-on: ubuntu-24.04, steps: [{run: x, env: *root}]}}}
+        """,
+        "1:74 recursive alias \"root\" is found. anchor was declared at line:1, column:1")]
+    [Arguments("alias inside another anchored node",
+        """
+        --- &root
+        on: push
+        jobs:
+          d: &j
+            runs-on: ubuntu-24.04
+            env: *root
+            steps: [{run: x}]
+          e: *j
+        """,
+        "6:10 recursive alias \"root\" is found. anchor was declared at line:1, column:5")]
+    public async Task Parse_AliasOfTheRoot_IsReportedAsRecursive(string name, string yaml, string expected)
+    {
+        using var result = Parse(yaml);
+
+        var recursive = result.Diagnostics
+            .Where(x => x.Message.StartsWith("recursive alias", StringComparison.Ordinal))
+            .Select(x => $"{x.Location.StartLine}:{x.Location.StartColumn} {x.Message}");
+        await Assert.That(recursive).IsEquivalentTo([expected]).Because(name);
+    }
+
     // The parser diagnostics and the parsed values. A copy has the positions of its anchor, so positions are left out.
     private static string Describe(string yaml)
     {
