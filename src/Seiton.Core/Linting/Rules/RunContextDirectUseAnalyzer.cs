@@ -1228,7 +1228,7 @@ internal static class RunContextDirectUseAnalyzer
         var lineEnding = config.GetDominantLineEnding();
 
         var runKeyOffset = FindRunKeyOffset(utf8Yaml, step.Exec.Range.Start);
-        if (runKeyOffset < 0)
+        if (runKeyOffset < 0 || Utf8YamlLineHelpers.IsScalarInFlowCollection(utf8Yaml, step.Exec.Range.Start + step.Exec.Range.Length))
         {
             return false;
         }

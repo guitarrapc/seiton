@@ -102,4 +102,85 @@ internal static class Utf8YamlLineHelpers
 
         return ExpressionScanHelpers.OffsetToLineColumn(lineStarts, offset).Line;
     }
+
+    /// <summary>
+    /// Gets whether the scalar value that ends at <paramref name="valueEnd"/> is in a flow collection, where a fix cannot
+    /// insert block lines next to it.
+    /// </summary>
+    internal static bool IsScalarInFlowCollection(byte[] utf8Yaml, int valueEnd)
+    {
+        // In a flow collection the next token is ',', '}' or ']'. A block collection cannot have one of them there,
+        // because a key or a plain scalar cannot start with it.
+        var offset = valueEnd;
+        if (offset < utf8Yaml.Length && utf8Yaml[offset] is (byte)'"' or (byte)'\'')
+        {
+            offset++;
+        }
+
+        offset = SkipSpacesAndComments(utf8Yaml, offset);
+        return offset < utf8Yaml.Length && utf8Yaml[offset] is (byte)',' or (byte)'}' or (byte)']';
+    }
+
+    /// <summary>
+    /// Gets whether the value of the key that ends at <paramref name="keyEnd"/> is a flow mapping, where a fix cannot
+    /// insert block lines.
+    /// </summary>
+    internal static bool IsFlowMappingValue(byte[] utf8Yaml, int keyEnd)
+    {
+        var offset = keyEnd;
+        if (offset < utf8Yaml.Length && utf8Yaml[offset] is (byte)'"' or (byte)'\'')
+        {
+            offset++;
+        }
+
+        while (offset < utf8Yaml.Length && utf8Yaml[offset] is (byte)' ' or (byte)'\t')
+        {
+            offset++;
+        }
+
+        if (offset >= utf8Yaml.Length || utf8Yaml[offset] != (byte)':')
+        {
+            return false;
+        }
+
+        offset = SkipSpacesAndComments(utf8Yaml, offset + 1);
+        while (offset < utf8Yaml.Length && utf8Yaml[offset] is (byte)'!' or (byte)'&')
+        {
+            // A tag or an anchor comes before the '{' of the mapping.
+            while (offset < utf8Yaml.Length && utf8Yaml[offset] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+            {
+                offset++;
+            }
+
+            offset = SkipSpacesAndComments(utf8Yaml, offset);
+        }
+
+        return offset < utf8Yaml.Length && utf8Yaml[offset] == (byte)'{';
+    }
+
+    private static int SkipSpacesAndComments(byte[] utf8Yaml, int offset)
+    {
+        while (offset < utf8Yaml.Length)
+        {
+            var current = utf8Yaml[offset];
+            if (current == (byte)'#')
+            {
+                // The callers start after a token, so a '#' here starts a comment.
+                while (offset < utf8Yaml.Length && utf8Yaml[offset] != (byte)'\n')
+                {
+                    offset++;
+                }
+            }
+            else if (current is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            {
+                offset++;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        return offset;
+    }
 }

@@ -35,7 +35,7 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
     {
         fix = default;
 
-        if (utf8Yaml.Length == 0)
+        if (utf8Yaml.Length == 0 || Utf8YamlLineHelpers.IsFlowMappingValue(utf8Yaml, job.Id.Slice.Offset + job.Id.Slice.Length))
         {
             return false;
         }
