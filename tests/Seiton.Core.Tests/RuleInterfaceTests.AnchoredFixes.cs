@@ -371,6 +371,15 @@ public sealed partial class RuleInterfaceTests
                     with:
                       persist-credentials: ""
             """),
+        new("checkout: the anchor is on the document root", "checkout-persist-credentials", """
+            --- &root
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+            """),
         new("id-naming: a plain job right before a job whose key is an anchor", "id-naming", """
             on: push
             jobs:
