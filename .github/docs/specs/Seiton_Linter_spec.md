@@ -1465,9 +1465,11 @@ This section defines implementation-level common rules for source-style preserva
 - Fix engine must only emit edits that remain valid in the target YAML context (mapping key value, sequence item, scalar value).
 - A fix that changes node kind (for example scalar to mapping) is allowed only when explicitly defined by that rule's fix contract.
 - When node-kind transition is not explicitly defined, fix engine must keep the original node kind.
-- A fix that adds lines to a step, a job, or a `with:` or `env:` mapping is not offered when that node is in flow style, also when the flow collection spans several lines. Block lines are not valid in a flow collection.
+- A fix that adds lines to a step, a job, or a `with:` or `env:` mapping is not offered when that node is in flow style, also when the flow collection spans several lines. Block lines are not valid in a flow collection. The fix is also not offered when the end of a quoted value or key cannot be found.
 
 **Lesson learned**: checked on 2026-12-10. The insert fixes found flow style only when it was on one line, and `checkout-persist-credentials` did not check the step at all. It inserted a block `with:` after `steps: [{uses: actions/checkout@v6}]` at the job's indentation, and again on each fix pass, because the step stayed unfixed. A step or job in a flow mapping over several lines got block lines without commas, and the document no longer parsed. `with: {}` got a second `with:` key. A check that reads one line cannot find flow style, because a flow collection can span lines.
+
+**Lesson learned**: a review on 2026-12-10 found three more inputs that got block lines in a flow mapping. The check read the bytes after the slice of a value, but the slice of a quoted value is its decoded value when the text holds it, so it can end before the closing quote (`"feature\\"`, or `"main\` with the quote on the next line). The check also stopped at a line break before the `:` of an explicit key (`? build`), and before the `{` of an `env:` mapping on a later line.
 
 ### 9.5 Whitespace Stability
 

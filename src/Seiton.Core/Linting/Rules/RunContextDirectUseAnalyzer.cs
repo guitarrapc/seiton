@@ -1228,7 +1228,7 @@ internal static class RunContextDirectUseAnalyzer
         var lineEnding = config.GetDominantLineEnding();
 
         var runKeyOffset = FindRunKeyOffset(utf8Yaml, step.Exec.Range.Start);
-        if (runKeyOffset < 0 || Utf8YamlLineHelpers.IsScalarInFlowCollection(utf8Yaml, step.Exec.Range.Start + step.Exec.Range.Length))
+        if (runKeyOffset < 0 || Utf8YamlLineHelpers.IsScalarInFlowCollection(utf8Yaml, step.Exec.AsRun().Run))
         {
             return false;
         }
@@ -1437,22 +1437,11 @@ internal static class RunContextDirectUseAnalyzer
 
     internal static bool IsFlowStyleEnv(byte[] utf8Yaml, EnvRef env)
     {
-        if (env.Range.Start <= 0 || env.Range.Start > utf8Yaml.Length)
+        // The range of the mapping does not start at its '{', which can also be on a line of its own. Each value of a flow
+        // mapping is followed by ',' or '}'.
+        foreach (var pair in env.Vars)
         {
-            return false;
-        }
-
-        // env.Range.Start points to the first content byte inside the mapping.
-        // For flow-style, '{' appears before this position on the same line.
-        for (var i = env.Range.Start - 1; i >= 0; i--)
-        {
-            var b = utf8Yaml[i];
-            if (b == (byte)'\n' || b == (byte)'\r')
-            {
-                break;
-            }
-
-            if (b == (byte)'{')
+            if (Utf8YamlLineHelpers.IsScalarInFlowCollection(utf8Yaml, pair.Value.Value))
             {
                 return true;
             }

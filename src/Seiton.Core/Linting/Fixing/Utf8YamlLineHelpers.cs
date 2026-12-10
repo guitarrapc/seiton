@@ -1,4 +1,5 @@
 ﻿using Seiton.Core.Parsing;
+using Seiton.Core.Parsing.Ast;
 
 namespace Seiton.Core.Linting.Fixing;
 
@@ -104,40 +105,37 @@ internal static class Utf8YamlLineHelpers
     }
 
     /// <summary>
-    /// Gets whether the scalar value that ends at <paramref name="valueEnd"/> is in a flow collection, where a fix cannot
-    /// insert block lines next to it.
+    /// Gets whether the scalar value is in a flow collection, where a fix cannot insert block lines next to it. It is
+    /// true when the end of a quoted value is not known, so that no fix is offered.
     /// </summary>
-    internal static bool IsScalarInFlowCollection(byte[] utf8Yaml, int valueEnd)
+    internal static bool IsScalarInFlowCollection(byte[] utf8Yaml, StringRef value)
     {
-        // In a flow collection the next token is ',', '}' or ']'. A block collection cannot have one of them there,
-        // because a key or a plain scalar cannot start with it.
-        var offset = valueEnd;
-        if (offset < utf8Yaml.Length && utf8Yaml[offset] is (byte)'"' or (byte)'\'')
+        var offset = FindScalarEnd(utf8Yaml, value);
+        if (offset < 0)
         {
-            offset++;
+            return true;
         }
 
+        // In a flow collection the next token is ',', '}' or ']'. A block collection cannot have one of them there,
+        // because a key or a plain scalar cannot start with it.
         offset = SkipSpacesAndComments(utf8Yaml, offset);
         return offset < utf8Yaml.Length && utf8Yaml[offset] is (byte)',' or (byte)'}' or (byte)']';
     }
 
     /// <summary>
-    /// Gets whether the value of the key that ends at <paramref name="keyEnd"/> is a flow mapping, where a fix cannot
-    /// insert block lines.
+    /// Gets whether the value of the key is a flow mapping, where a fix cannot insert block lines. It is true when the
+    /// end of a quoted key is not known, so that no fix is offered.
     /// </summary>
-    internal static bool IsFlowMappingValue(byte[] utf8Yaml, int keyEnd)
+    internal static bool IsFlowMappingValue(byte[] utf8Yaml, StringRef key)
     {
-        var offset = keyEnd;
-        if (offset < utf8Yaml.Length && utf8Yaml[offset] is (byte)'"' or (byte)'\'')
+        var offset = FindScalarEnd(utf8Yaml, key);
+        if (offset < 0)
         {
-            offset++;
+            return true;
         }
 
-        while (offset < utf8Yaml.Length && utf8Yaml[offset] is (byte)' ' or (byte)'\t')
-        {
-            offset++;
-        }
-
+        // The ':' of an explicit key (? build) can be on a later line.
+        offset = SkipSpacesAndComments(utf8Yaml, offset);
         if (offset >= utf8Yaml.Length || utf8Yaml[offset] != (byte)':')
         {
             return false;
@@ -156,6 +154,52 @@ internal static class Utf8YamlLineHelpers
         }
 
         return offset < utf8Yaml.Length && utf8Yaml[offset] == (byte)'{';
+    }
+
+    /// <summary>
+    /// Gets the offset after the text of the scalar, or -1 when the closing quote of a quoted scalar is not found.
+    /// </summary>
+    private static int FindScalarEnd(byte[] utf8Yaml, StringRef scalar)
+    {
+        var slice = scalar.Slice;
+        var end = slice.Offset + slice.Length;
+        if (!scalar.Quoted)
+        {
+            return end;
+        }
+
+        // The slice of a quoted scalar is its value when the text holds the value, so the text can go on after the
+        // slice. The slice of "feature\\" is `feature\` and ends inside an escape, so the scan reads the escapes from
+        // the quote before the slice. When that byte is not a quote or the scan ends inside the slice, the slice did
+        // not start at the opening quote, and the end is not known.
+        var opening = slice.Offset - 1;
+        if (opening < 0 || opening >= utf8Yaml.Length || utf8Yaml[opening] is not ((byte)'"' or (byte)'\''))
+        {
+            return -1;
+        }
+
+        var quote = utf8Yaml[opening];
+        for (var i = slice.Offset; i < utf8Yaml.Length; i++)
+        {
+            var current = utf8Yaml[i];
+            if (quote == (byte)'"' && current == (byte)'\\')
+            {
+                i++;
+            }
+            else if (current == quote)
+            {
+                if (quote == (byte)'\'' && i + 1 < utf8Yaml.Length && utf8Yaml[i + 1] == (byte)'\'')
+                {
+                    i++;
+                }
+                else
+                {
+                    return i >= end ? i + 1 : -1;
+                }
+            }
+        }
+
+        return -1;
     }
 
     private static int SkipSpacesAndComments(byte[] utf8Yaml, int offset)

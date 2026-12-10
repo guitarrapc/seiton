@@ -106,11 +106,12 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
             return false;
         }
 
-        var usesSlice = actionExec.Uses.Slice;
-        if (Utf8YamlLineHelpers.IsScalarInFlowCollection(utf8Yaml, usesSlice.Offset + usesSlice.Length))
+        if (Utf8YamlLineHelpers.IsScalarInFlowCollection(utf8Yaml, actionExec.Uses))
         {
             return false;
         }
+
+        var usesSlice = actionExec.Uses.Slice;
 
         var lineStarts = Config.GetLineStarts();
         var usesLine = Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, lineStarts, usesSlice.Offset);
@@ -228,8 +229,7 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
     {
         foreach (var pair in inputs)
         {
-            var slice = pair.Value.Slice;
-            if (Utf8YamlLineHelpers.IsScalarInFlowCollection(utf8Yaml, slice.Offset + slice.Length))
+            if (Utf8YamlLineHelpers.IsScalarInFlowCollection(utf8Yaml, pair.Value))
             {
                 return true;
             }

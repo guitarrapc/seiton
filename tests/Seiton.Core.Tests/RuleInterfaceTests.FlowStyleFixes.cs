@@ -75,6 +75,64 @@ public sealed partial class RuleInterfaceTests
                   - uses: actions/checkout@v6
                     with: {}
             """),
+        new("checkout: a flow with value that ends with an escaped backslash", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with: {ref: "feature\\"}
+            """),
+        new("checkout: a flow with value with an escaped line break before the closing quote", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with: {ref: "main\
+                      "}
+            """),
+        new("checkout: a flow with value that ends with an escaped single quote", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with: {ref: 'a'''}
+            """),
+        // The slice of the value starts behind the first quote of the escaped quote, so that quote looks like the opening quote.
+        new("checkout: a flow with value that starts with an escaped single quote", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with: {ref: '''a'}
+            """),
+        // The slice of the value starts on the second line, so no quote is right before it.
+        new("checkout: a flow with value that starts with an escaped line break", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with: {ref: "\
+                      main"}
+            """),
+        new("checkout: a flow step whose uses value has an escaped line break before the closing quote", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - {uses: "actions/checkout@v6\
+                      "}
+            """),
         new("run-inputs: a multi-line flow step whose run key starts a line", "run-inputs-context-direct-use", """
             on:
               workflow_dispatch:
@@ -102,6 +160,52 @@ public sealed partial class RuleInterfaceTests
                   - run: echo ${{ inputs.name }}
                     env: {
                       A: b
+                    }
+            """),
+        new("run-inputs: env is a flow mapping that starts on the next line", "run-inputs-context-direct-use", """
+            on:
+              workflow_dispatch:
+                inputs:
+                  name:
+                    type: string
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ${{ inputs.name }}
+                    env:
+                      {
+                        A: b
+                      }
+            """),
+        new("run-inputs: env is a flow mapping with a comment after the opening brace", "run-inputs-context-direct-use", """
+            on:
+              workflow_dispatch:
+                inputs:
+                  name:
+                    type: string
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ${{ inputs.name }}
+                    env: { # a comment
+                      A: b
+                    }
+            """),
+        new("run-inputs: a multi-line flow step whose run value has an escaped line break before the closing quote", "run-inputs-context-direct-use", """
+            on:
+              workflow_dispatch:
+                inputs:
+                  name:
+                    type: string
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - {
+                      run: "echo ${{ inputs.name }}\
+                        "
                     }
             """),
         new("template-injection: a multi-line flow step whose run key starts a line", "template-injection", """
@@ -152,11 +256,32 @@ public sealed partial class RuleInterfaceTests
                 steps: [{run: echo hi}]
               }
             """),
+        new("job-permissions-required: a flow job with an explicit key", "job-permissions-required", """
+            on: push
+            permissions: {}
+            jobs:
+              ? build
+              : {
+                runs-on: ubuntu-24.04,
+                steps: [{run: echo hi}]
+              }
+            """),
         new("job-timeout-minutes-required: a multi-line flow job", "job-timeout-minutes-required", """
             on: push
             permissions: {}
             jobs:
               build: {
+                runs-on: ubuntu-24.04,
+                permissions: {},
+                steps: [{run: echo hi}]
+              }
+            """),
+        new("job-timeout-minutes-required: a flow job with an explicit key", "job-timeout-minutes-required", """
+            on: push
+            permissions: {}
+            jobs:
+              ? build
+              : {
                 runs-on: ubuntu-24.04,
                 permissions: {},
                 steps: [{run: echo hi}]
@@ -196,6 +321,47 @@ public sealed partial class RuleInterfaceTests
                       ref: main
                   - {run: echo hi}
             """),
+        new("checkout: a block with mapping whose value ends with an escaped backslash", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with:
+                      ref: "feature\\"
+            """),
+        new("checkout: a block with mapping whose value has an escaped double quote", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with:
+                      ref: "a\"b"
+            """),
+        new("checkout: a block with mapping whose value has an escaped single quote", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with:
+                      ref: 'it''s'
+            """),
+        new("checkout: a block with mapping whose value has an escaped line break before the closing quote", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with:
+                      ref: "main\
+                        "
+            """),
         new("run-inputs: a block step with block env right before a flow mapping step", "run-inputs-context-direct-use", """
             on:
               workflow_dispatch:
@@ -210,6 +376,20 @@ public sealed partial class RuleInterfaceTests
                     env:
                       A: b
                   - {run: echo hi}
+            """),
+        new("run-inputs: block env whose key has a comment with an opening brace", "run-inputs-context-direct-use", """
+            on:
+              workflow_dispatch:
+                inputs:
+                  name:
+                    type: string
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ${{ inputs.name }}
+                    env: # {
+                      A: b
             """),
         new("job-permissions-required: a block job whose runs-on is a flow sequence", "job-permissions-required", """
             on: push

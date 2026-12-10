@@ -76,7 +76,7 @@ public sealed class JobTimeoutMinutesRequiredRule() : RuleBase(RuleId.JobTimeout
             return false;
         }
 
-        if (utf8Yaml.Length == 0 || Utf8YamlLineHelpers.IsFlowMappingValue(utf8Yaml, job.Id.Slice.Offset + job.Id.Slice.Length))
+        if (utf8Yaml.Length == 0 || Utf8YamlLineHelpers.IsFlowMappingValue(utf8Yaml, job.Id))
         {
             return false;
         }
