@@ -96,6 +96,16 @@ public sealed partial class RuleInterfaceTests
                     env:
                       A: *x
             """),
+        new("run-secrets: a step if is an alias of the document root", "run-secrets-context-direct-use", """
+            --- &root
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ${{ secrets.TOKEN }}
+                    if: *root
+            """),
         new("run-secrets: the step env is an alias of the workflow env", "run-secrets-context-direct-use", """
             on: push
             env: &e
@@ -234,6 +244,20 @@ public sealed partial class RuleInterfaceTests
                 runs-on: ubuntu-24.04
                 steps: &s
                   - uses: actions/checkout@v6
+            """),
+        // Job a holds the anchored sequence under an unknown key, so the step is read only through the alias in job b. No
+        // anchor is open while the alias is replayed, and the alias is read before the step starts. So only the replay can
+        // mark the step.
+        new("checkout: a step that is read only through an alias of a steps sequence", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              a:
+                runs-on: ubuntu-24.04
+                x-steps: &s
+                  - uses: actions/checkout@v6
+              b:
+                runs-on: ubuntu-24.04
+                steps: *s
             """),
         new("deny-write-all: job permissions is an alias", "deny-write-all", """
             on: push
@@ -611,6 +635,30 @@ public sealed partial class RuleInterfaceTests
         var typo = LintForFix(yaml).Where(d => d.Message.Contains("unexpected key \"nam\"", StringComparison.Ordinal)).ToArray();
 
         await Assert.That(typo.Any(d => d.Fix is not null)).IsTrue();
+    }
+
+    [Test]
+    public async Task Fix_ParserKeyTypo_NoFixWhenDocumentHasAnAliasOfTheRoot()
+    {
+        // The document has no anchor below the root, so only the alias of the root can drop the fix of the typo.
+        const string yaml = """
+            --- &root
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - nam: x
+                    run: echo hi
+                  - run: echo hi
+                    env:
+                      R: *root
+            """;
+
+        var typo = LintForFix(yaml).Where(d => d.Message.Contains("unexpected key \"nam\"", StringComparison.Ordinal)).ToArray();
+
+        await Assert.That(typo.Length).IsGreaterThan(0);
+        await Assert.That(typo.All(d => d.Fix is null)).IsTrue();
     }
 
     [Test]

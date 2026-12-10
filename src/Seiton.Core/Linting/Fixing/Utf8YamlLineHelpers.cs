@@ -110,7 +110,9 @@ internal static class Utf8YamlLineHelpers
     /// </summary>
     internal static bool IsScalarInFlowCollection(byte[] utf8Yaml, StringRef value)
     {
-        var offset = FindScalarEnd(utf8Yaml, value);
+        var offset = value.Slice.Length == 0 && !value.Quoted
+            ? SkipNullValue(utf8Yaml, value.Slice.Offset)
+            : FindScalarEnd(utf8Yaml, value);
         if (offset < 0)
         {
             return true;
@@ -141,18 +143,8 @@ internal static class Utf8YamlLineHelpers
             return false;
         }
 
-        offset = SkipSpacesAndComments(utf8Yaml, offset + 1);
-        while (offset < utf8Yaml.Length && utf8Yaml[offset] is (byte)'!' or (byte)'&')
-        {
-            // A tag or an anchor comes before the '{' of the mapping.
-            while (offset < utf8Yaml.Length && utf8Yaml[offset] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
-            {
-                offset++;
-            }
-
-            offset = SkipSpacesAndComments(utf8Yaml, offset);
-        }
-
+        // A tag or an anchor comes before the '{' of the mapping.
+        offset = SkipTagsAndAnchors(utf8Yaml, SkipSpacesAndComments(utf8Yaml, offset + 1));
         return offset < utf8Yaml.Length && utf8Yaml[offset] == (byte)'{';
     }
 
@@ -168,18 +160,32 @@ internal static class Utf8YamlLineHelpers
             return end;
         }
 
-        // The slice of a quoted scalar is its value when the text holds the value, so the text can go on after the
-        // slice. The slice of "feature\\" is `feature\` and ends inside an escape, so the scan reads the escapes from
-        // the quote before the slice. When that byte is not a quote or the scan ends inside the slice, the slice did
-        // not start at the opening quote, and the end is not known.
-        var opening = slice.Offset - 1;
-        if (opening < 0 || opening >= utf8Yaml.Length || utf8Yaml[opening] is not ((byte)'"' or (byte)'\''))
+        // The slice of a quoted scalar is its value when the text holds the value. So the slice of "feature\\" is
+        // `feature\` and ends inside an escape, and the slices of "\\d+" and '''a' are `\d+` and `'a` and start inside
+        // one. The scan reads the escapes from the first quote before the slice. When the scan ends inside the slice,
+        // that quote was not the opening quote, and the end is not known.
+        var opening = Math.Min(slice.Offset, utf8Yaml.Length) - 1;
+        while (opening >= 0 && utf8Yaml[opening] is not ((byte)'"' or (byte)'\''))
+        {
+            opening--;
+        }
+
+        if (opening < 0)
         {
             return -1;
         }
 
+        if (utf8Yaml[opening] == (byte)'\'')
+        {
+            // An escaped single quote is two quotes, and the opening quote never comes right after a quote.
+            while (opening > 0 && utf8Yaml[opening - 1] == (byte)'\'')
+            {
+                opening--;
+            }
+        }
+
         var quote = utf8Yaml[opening];
-        for (var i = slice.Offset; i < utf8Yaml.Length; i++)
+        for (var i = opening + 1; i < utf8Yaml.Length; i++)
         {
             var current = utf8Yaml[i];
             if (quote == (byte)'"' && current == (byte)'\\')
@@ -200,6 +206,56 @@ internal static class Utf8YamlLineHelpers
         }
 
         return -1;
+    }
+
+    /// <summary>
+    /// Gets the offset after the ':', the tags and anchors, and the null word (`~`, `null`, `Null` or `NULL`) of a null
+    /// value.
+    /// </summary>
+    private static int SkipNullValue(byte[] utf8Yaml, int offset)
+    {
+        // A null value has an empty slice at the end of its key, so its ':' and its null word come after the slice.
+        offset = SkipSpacesAndComments(utf8Yaml, offset);
+        if (offset >= utf8Yaml.Length || utf8Yaml[offset] != (byte)':')
+        {
+            return offset;
+        }
+
+        offset = SkipTagsAndAnchors(utf8Yaml, SkipSpacesAndComments(utf8Yaml, offset + 1));
+        var rest = utf8Yaml.AsSpan(offset);
+        if (rest.StartsWith("~"u8))
+        {
+            return offset + 1;
+        }
+
+        return rest.StartsWith("null"u8) || rest.StartsWith("Null"u8) || rest.StartsWith("NULL"u8) ? offset + 4 : offset;
+    }
+
+    private static int SkipTagsAndAnchors(byte[] utf8Yaml, int offset)
+    {
+        while (offset < utf8Yaml.Length && utf8Yaml[offset] is (byte)'!' or (byte)'&')
+        {
+            if (utf8Yaml.AsSpan(offset).StartsWith("!<"u8))
+            {
+                // A verbatim tag can hold a flow indicator (`!<tag:yaml.org,2002:map>`), so it ends at its '>'.
+                var close = utf8Yaml.AsSpan(offset).IndexOf((byte)'>');
+                offset = close < 0 ? utf8Yaml.Length : offset + close + 1;
+            }
+            else
+            {
+                // A shorthand tag or an anchor name cannot hold a flow indicator, so `{ref: !!null}` ends the tag at
+                // the '}'.
+                while (offset < utf8Yaml.Length
+                    && utf8Yaml[offset] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)',' or (byte)'[' or (byte)']' or (byte)'{' or (byte)'}'))
+                {
+                    offset++;
+                }
+            }
+
+            offset = SkipSpacesAndComments(utf8Yaml, offset);
+        }
+
+        return offset;
     }
 
     private static int SkipSpacesAndComments(byte[] utf8Yaml, int offset)

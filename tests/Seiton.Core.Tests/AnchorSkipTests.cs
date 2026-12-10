@@ -594,8 +594,9 @@ public sealed partial class AnchorSkipTests
         ]);
     }
 
-    // The root is not read as an anchored collection, so in the first three cases the alias is outside every other anchor.
-    // In the last case it is inside one, which must not report it twice.
+    // The root is not a recorded anchor, so each alias of it is read as an alias of an anchor that is not complete. The
+    // first three cases have no other anchor open at the alias. In the last case the alias is inside an anchored node that
+    // another job reads again, and it is still reported once.
     [Test]
     [Arguments("alias at the top level",
         """

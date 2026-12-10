@@ -108,7 +108,7 @@ To apply auto-fixes, use the root command with `--fix`.
 seiton --fix [FILES...] [FLAGS]
 ```
 
-`--fix` reports but does not fix a step or job that contains, is, or is inside a YAML anchor (`&name`) or alias (`*name`). A fix there could also change every other place that reads the anchor. Each step of such a job is checked on its own. If the workflow defines an anchor, `--fix` also skips the workflow-level `permissions:` and syntax errors such as a misspelled key. An anchor on the whole document (`--- &name`) does not count for any of this. Pin fixes that use the network still apply.
+`--fix` reports but does not fix a step or job that contains, is, or is inside a YAML anchor (`&name`) or alias (`*name`). A fix there could also change every other place that reads the anchor. Each step of such a job is checked on its own. A job ID is not renamed when the rename would also edit the `needs:` of such a job. If the workflow defines an anchor, `--fix` also skips the workflow-level `permissions:` and syntax errors such as a misspelled key. An anchor on the whole document (`--- &name`) does not count for any of this, but an alias of it does. Pin fixes that use the network still apply.
 
 `--fix` also reports but does not fix when the fix would add lines to a step, job, `with:` or `env:` written in YAML flow style (`{ ... }` or `[ ... ]`). Flow style cannot hold those lines.
 

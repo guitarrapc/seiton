@@ -136,7 +136,8 @@ public static partial class WorkflowParser
                 // A key read through an alias has the source position of its anchor, so its fix can rename a key under
                 // another parent. The parser makes these fixes in many places, so the check is made once. A parse that
                 // stops at a fatal error keeps the fixes it made before the error, so the check also runs then. An anchor
-                // on the document root does not count, because an alias of the root is recursive and is not resolved.
+                // on the document root does not count, because an alias of the root is recursive and is not resolved. An
+                // alias of the root still counts, as every alias does.
                 localArena.DocumentHasAnchors = parseReader.HasAnchorOrAliasBelowRoot;
                 if (localArena.DocumentHasAnchors)
                 {

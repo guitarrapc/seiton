@@ -103,7 +103,8 @@ public sealed partial class RuleInterfaceTests
                   - uses: actions/checkout@v6
                     with: {ref: 'a'''}
             """),
-        // The slice of the value starts behind the first quote of the escaped quote, so that quote looks like the opening quote.
+        // The slice of the value starts on the second quote of the escaped quote, so the quote right before it is not the
+        // opening quote.
         new("checkout: a flow with value that starts with an escaped single quote", "checkout-persist-credentials", """
             on: push
             jobs:
@@ -113,7 +114,7 @@ public sealed partial class RuleInterfaceTests
                   - uses: actions/checkout@v6
                     with: {ref: '''a'}
             """),
-        // The slice of the value starts on the second line, so no quote is right before it.
+        // The slice of the value starts on the second line, so the opening quote is not right before it.
         new("checkout: a flow with value that starts with an escaped line break", "checkout-persist-credentials", """
             on: push
             jobs:
@@ -123,6 +124,42 @@ public sealed partial class RuleInterfaceTests
                   - uses: actions/checkout@v6
                     with: {ref: "\
                       main"}
+            """),
+        new("checkout: a flow with mapping whose only value is empty", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with: {ref: }
+            """),
+        new("checkout: a flow with mapping whose only value is a null word", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with: {ref: ~}
+            """),
+        new("checkout: a flow with mapping whose only value is a capitalized null word after a space before the colon", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with: {ref : Null}
+            """),
+        new("checkout: a flow with mapping whose only value is a tagged null", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with: {"ref": !!null}
             """),
         new("checkout: a flow step whose uses value has an escaped line break before the closing quote", "checkout-persist-credentials", """
             on: push
@@ -193,6 +230,32 @@ public sealed partial class RuleInterfaceTests
                       A: b
                     }
             """),
+        new("run-inputs: a flow env whose only value is empty", "run-inputs-context-direct-use", """
+            on:
+              workflow_dispatch:
+                inputs:
+                  name:
+                    type: string
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ${{ inputs.name }}
+                    env: {A: }
+            """),
+        new("run-inputs: a flow env whose only value is a null word", "run-inputs-context-direct-use", """
+            on:
+              workflow_dispatch:
+                inputs:
+                  name:
+                    type: string
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ${{ inputs.name }}
+                    env: {A: null}
+            """),
         new("run-inputs: a multi-line flow step whose run value has an escaped line break before the closing quote", "run-inputs-context-direct-use", """
             on:
               workflow_dispatch:
@@ -256,6 +319,15 @@ public sealed partial class RuleInterfaceTests
                 steps: [{run: echo hi}]
               }
             """),
+        new("job-permissions-required: a multi-line flow job with a verbatim tag that holds a comma", "job-permissions-required", """
+            on: push
+            permissions: {}
+            jobs:
+              build: !<tag:yaml.org,2002:map> {
+                runs-on: ubuntu-24.04,
+                steps: [{run: echo hi}]
+              }
+            """),
         new("job-permissions-required: a flow job with an explicit key", "job-permissions-required", """
             on: push
             permissions: {}
@@ -289,8 +361,9 @@ public sealed partial class RuleInterfaceTests
             """),
     ];
 
-    // Each mapping that the fix adds lines to is a block mapping. A flow collection, or a comment with a flow indicator, is
-    // next to it or inside it, so the check has to look at the mapping itself.
+    // Each mapping that the fix adds lines to is a block mapping. Some cases put a flow collection, or a comment with a flow
+    // indicator, next to it or inside it, so the check has to look at the mapping itself. The others have a quoted or null
+    // value whose text does not end at the end of its slice.
     private static readonly FlowFixCase[] FlowFixCasesWithFix =
     [
         new("checkout: a block step whose uses value has a comment with a closing brace", "checkout-persist-credentials", """
@@ -330,6 +403,46 @@ public sealed partial class RuleInterfaceTests
                   - uses: actions/checkout@v6
                     with:
                       ref: "feature\\"
+            """),
+        new("checkout: a block with mapping whose value starts with an escaped backslash", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with:
+                      path: "\\work"
+            """),
+        new("checkout: a block with mapping whose value starts with an escaped single quote", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with:
+                      ref: '''a'
+            """),
+        new("checkout: a block with mapping whose only value is null with a verbatim tag that holds a comma", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with:
+                      ref: !<tag:yaml.org,2002:null>
+            """),
+        new("checkout: a block with mapping whose only value is a null word", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+                    with:
+                      ref: ~
             """),
         new("checkout: a block with mapping whose value has an escaped double quote", "checkout-persist-credentials", """
             on: push
@@ -376,6 +489,34 @@ public sealed partial class RuleInterfaceTests
                     env:
                       A: b
                   - {run: echo hi}
+            """),
+        new("run-inputs: block env whose value starts with an escaped backslash", "run-inputs-context-direct-use", """
+            on:
+              workflow_dispatch:
+                inputs:
+                  name:
+                    type: string
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ${{ inputs.name }}
+                    env:
+                      P: "\\d+"
+            """),
+        new("run-inputs: block env whose value starts with an escaped single quote", "run-inputs-context-direct-use", """
+            on:
+              workflow_dispatch:
+                inputs:
+                  name:
+                    type: string
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ${{ inputs.name }}
+                    env:
+                      MSG: '''quoted'''
             """),
         new("run-inputs: block env whose key has a comment with an opening brace", "run-inputs-context-direct-use", """
             on:
