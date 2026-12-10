@@ -117,19 +117,18 @@ public sealed partial class RuleInterfaceTests
                 steps:
                   - run: *tok
             """),
-        new("run-inputs: run is an alias", "run-inputs-context-direct-use", """
+        new("run-inputs: run is an anchor that another step reads", "run-inputs-context-direct-use", """
             on:
               workflow_dispatch:
                 inputs:
                   name:
                     type: string
-            env:
-              INP: &inp echo ${{ inputs.name }}
             jobs:
               build:
                 runs-on: ubuntu-24.04
                 steps:
-                  - run: *inp
+                  - run: &r echo ${{ inputs.name }}
+                  - run: *r
             """),
         new("if-expr-wrapper: if is an alias", "if-expr-wrapper", """
             on: push
@@ -220,6 +219,14 @@ public sealed partial class RuleInterfaceTests
                 steps:
                   - run: echo hi
             """),
+        new("job-permissions-required: a job inside an anchored jobs mapping", "job-permissions-required", """
+            on: push
+            jobs: &j
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo hi
+            """),
         new("checkout: a step inside an anchored steps sequence", "checkout-persist-credentials", """
             on: push
             jobs:
@@ -252,7 +259,9 @@ public sealed partial class RuleInterfaceTests
             """),
     ];
 
-    // The anchor is in another step or job, so the step or job of the diagnostic is read from its own text.
+    // The step, job, or workflow that owns each diagnostic is not read through an alias, is not inside an anchored node, and
+    // holds no anchor or alias. The same holds for any other job that the fix edits. An anchor on the document root does
+    // not count, because no alias can read it.
     private static readonly AnchorFixCase[] AnchorFixCasesWithFix =
     [
         new("checkout: a plain step next to a step with an anchor", "checkout-persist-credentials", """
@@ -379,6 +388,60 @@ public sealed partial class RuleInterfaceTests
                 runs-on: ubuntu-24.04
                 steps:
                   - uses: actions/checkout@v6
+            """),
+        new("deny-write-all: workflow permissions with the anchor on the document root", "deny-write-all", """
+            --- &root
+            on: push
+            permissions: write-all
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo hi
+            """),
+        new("checkout: a plain step right after an anchored step", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - &s
+                    run: echo hi
+                  - uses: actions/checkout@v6
+                  - *s
+            """),
+        new("checkout: a plain step right after an alias of a step", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - &s
+                    run: echo hi
+                  - *s
+                  - uses: actions/checkout@v6
+            """),
+        new("checkout: a plain step in a job whose runs-on is an anchor", "checkout-persist-credentials", """
+            on: push
+            jobs:
+              build:
+                runs-on: &r ubuntu-24.04
+                steps:
+                  - uses: actions/checkout@v6
+            """),
+        new("job-permissions-required: a plain job right after an alias of a job", "job-permissions-required", """
+            on: push
+            jobs:
+              a: &job
+                runs-on: ubuntu-24.04
+                permissions: {}
+                steps:
+                  - run: echo hi
+              b: *job
+              c:
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo hi
             """),
         new("id-naming: a plain job right before a job whose key is an anchor", "id-naming", """
             on: push
@@ -511,11 +574,43 @@ public sealed partial class RuleInterfaceTests
                   - *s
             z: [
             """;
+        const string plain = """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - nam: x
+                    run: echo hi
+            z: [
+            """;
 
         var typo = LintForFix(yaml).Where(d => d.Message.Contains("unexpected key \"nam\"", StringComparison.Ordinal)).ToArray();
+        var plainTypo = LintForFix(plain).Where(d => d.Message.Contains("unexpected key \"nam\"", StringComparison.Ordinal)).ToArray();
 
         await Assert.That(typo.Length).IsGreaterThan(0);
         await Assert.That(typo.All(d => d.Fix is null)).IsTrue();
+        await Assert.That(plainTypo.Any(d => d.Fix is not null)).IsTrue();
+    }
+
+    [Test]
+    public async Task Fix_ParserKeyTypo_HasFixWhenOnlyTheDocumentRootHasAnAnchor()
+    {
+        // An alias of the root is recursive and is not resolved, so no alias reads the key that the fix renames.
+        const string yaml = """
+            --- &root
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - nam: x
+                    run: echo hi
+            """;
+
+        var typo = LintForFix(yaml).Where(d => d.Message.Contains("unexpected key \"nam\"", StringComparison.Ordinal)).ToArray();
+
+        await Assert.That(typo.Any(d => d.Fix is not null)).IsTrue();
     }
 
     [Test]

@@ -1209,7 +1209,7 @@ public readonly record struct TextRange(
 
 ### 10.3 Parser-Originated Auto-Fix (Spec §3.4.2a)
 
-The parser attaches `DiagnosticFix` on error paths where a deterministic fix is available.
+The parser attaches `DiagnosticFix` on error paths where a deterministic fix is available. In a document with an anchor below the root, `WorkflowParser.Parse` removes these fixes after the parse (Linter spec §8.5).
 
 **Implementation:**
 - `SuggestionHelper.FindClosest(input, candidates)` — Case-insensitive Levenshtein distance-based suggestion utility in `Parsing/SuggestionHelper.cs`. Used only on error paths (allocations acceptable).

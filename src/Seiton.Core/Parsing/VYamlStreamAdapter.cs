@@ -158,6 +158,9 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
     public bool IsInAnchoredNode => _isReplaying || _openAnchors is { Count: > 0 };
 
+    /// <summary>Gets whether the reader has read an anchor or an alias, other than an anchor on the document root.</summary>
+    public bool HasAnchorOrAliasBelowRoot => _anchorAndAliasCount > 0;
+
     /// <summary>
     /// Moves the search position behind the scalar of the current event before the reader leaves it. An empty scalar and
     /// the search for an anchor start at that position. A scalar without text in the source does not move it.

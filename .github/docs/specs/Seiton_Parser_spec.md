@@ -640,7 +640,7 @@ ParseWebhookEvent(name, configNode):
 When any key is unknown (not in the section's allowed key set), the parser performs case-insensitive distance-based matching against valid key names for that section. This applies to **all** unexpected-key diagnostic sites across the parser.
 
 **Contract:**
-- When a close match is found: diagnostic includes `did you mean "{suggestion}"?` before the expected key list, and carries a `DiagnosticFix` that replaces the unknown key with the suggested key.
+- When a close match is found: diagnostic includes `did you mean "{suggestion}"?` before the expected key list, and carries a `DiagnosticFix` that replaces the unknown key with the suggested key. A document with an anchor below the root gets the diagnostic without the fix (Linter spec §8.5).
 - When no match is within threshold: plain `expected one of {list}` message with no suggestion or fix.
 - For unknown events with a suggestion, the URL reference is **always included**.
 - Message ordering: `did you mean "{suggestion}"?` always comes before `expected one of {list}`.

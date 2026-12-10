@@ -847,7 +847,7 @@ internal sealed class AstArena : IDisposable
 
     internal void RegisterAnchoredScalar(int offset) => (_anchoredScalarOffsets ??= []).Add(offset);
 
-    /// <summary>True when the document defines an anchor.</summary>
+    /// <summary>True when the parser read an anchor or an alias, other than an anchor on the document root.</summary>
     internal bool DocumentHasAnchors { get; set; }
 
     // Steps and jobs that are read through an alias, are inside an anchored node, or hold an anchor or an alias. The

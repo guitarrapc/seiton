@@ -135,8 +135,10 @@ public static partial class WorkflowParser
 
                 // A key read through an alias has the source position of its anchor, so its fix can rename a key under
                 // another parent. The parser makes these fixes in many places, so the check is made once. A parse that
-                // stops at a fatal error keeps the fixes it made before the error, so the check also runs then.
-                if (parseReader.DefinedAnchors is not null)
+                // stops at a fatal error keeps the fixes it made before the error, so the check also runs then. An anchor
+                // on the document root does not count, because an alias of the root is recursive and is not resolved.
+                localArena.DocumentHasAnchors = parseReader.HasAnchorOrAliasBelowRoot;
+                if (localArena.DocumentHasAnchors)
                 {
                     var span = diagnostics.AsSpan();
                     for (var i = 0; i < span.Length; i++)
@@ -175,7 +177,6 @@ public static partial class WorkflowParser
                     else
                     {
                         parseReader.RegisterAnchoredScalars(localArena);
-                        localArena.DocumentHasAnchors = parseReader.DefinedAnchors is not null;
                         var unusedBuf = threadstaticUnusedAnchorBuf ??= new (string, TextPosition)[32];
                         var unusedCount = parseReader.GetUnusedAnchors(unusedBuf);
                         if (unusedCount > unusedBuf.Length)
@@ -1567,7 +1568,6 @@ public static partial class WorkflowParser
 
             // Taken at the key, because id-naming edits the key: an anchor or an alias on it belongs to the job.
             var anchorsBefore = reader.AnchorAndAliasCountBeforeCurrent;
-            var keyInAnchoredNode = reader.IsInAnchoredNode;
             var jobIdMark = reader.CurrentStart;
             var jobId = reader.GetScalarSlice();
             var jobIdUtf8 = reader.GetScalarUtf8();
@@ -1598,7 +1598,7 @@ public static partial class WorkflowParser
                 break;
             }
 
-            var inAnchoredNode = keyInAnchoredNode || reader.IsInAnchoredNode;
+            var inAnchoredNode = reader.IsInAnchoredNode;
             var job = ParseJobNode(ref reader, arena, ref diagnostics, source, jobId, jobIdMark, jobIdNode);
             if (job.HasValue && (inAnchoredNode || reader.AnchorAndAliasCountBeforeCurrent != anchorsBefore))
             {
