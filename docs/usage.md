@@ -108,6 +108,8 @@ To apply auto-fixes, use the root command with `--fix`.
 seiton --fix [FILES...] [FLAGS]
 ```
 
+`--fix` reports but does not fix a step or job that contains, is, or is inside a YAML anchor (`&name`) or alias (`*name`). A fix there could also change every other place that reads the anchor. Each step of such a job is checked on its own. If the workflow defines an anchor, `--fix` also skips the workflow-level `permissions:` and syntax errors such as a misspelled key. Pin fixes that use the network still apply.
+
 Use `--dry-run` to preview diffs without modifying files:
 
 ```sh

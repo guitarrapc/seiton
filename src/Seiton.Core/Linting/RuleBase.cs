@@ -98,7 +98,7 @@ public abstract class RuleBase : IRule
 
     protected void AddStepWarning(StepRef step, string message, TextRange location, DiagnosticFix fix)
     {
-        AddDiagnostic(DiagnosticSeverity.Warning, message, location, fix);
+        AddDiagnostic(DiagnosticSeverity.Warning, message, location, FixUnlessAnchored(step, fix));
     }
 
     protected void AddStepWarning(StepRef step, string message, TextRange location, IReadOnlyDictionary<string, string> metadata)
@@ -118,7 +118,7 @@ public abstract class RuleBase : IRule
 
     protected void AddStepInfo(StepRef step, string message, TextRange location, DiagnosticFix fix)
     {
-        AddDiagnostic(DiagnosticSeverity.Info, message, location, fix);
+        AddDiagnostic(DiagnosticSeverity.Info, message, location, FixUnlessAnchored(step, fix));
     }
 
     protected void AddStepError(StepRef step, string message, TextRange location)
@@ -133,7 +133,7 @@ public abstract class RuleBase : IRule
 
     protected void AddStepError(StepRef step, string message, TextRange location, DiagnosticFix fix)
     {
-        AddDiagnostic(DiagnosticSeverity.Error, message, location, fix);
+        AddDiagnostic(DiagnosticSeverity.Error, message, location, FixUnlessAnchored(step, fix));
     }
 
     protected void AddStepError(StepRef step, string message, TextRange location, IReadOnlyDictionary<string, string> metadata)
@@ -163,7 +163,7 @@ public abstract class RuleBase : IRule
 
     protected void AddJobWarning(JobRef job, string message, TextRange location, DiagnosticFix fix)
     {
-        AddDiagnostic(DiagnosticSeverity.Warning, message, location, fix);
+        AddDiagnostic(DiagnosticSeverity.Warning, message, location, FixUnlessAnchored(job, fix));
     }
 
     protected void AddJobWarning(JobRef job, string message, TextRange location, IReadOnlyDictionary<string, string> metadata)
@@ -208,7 +208,7 @@ public abstract class RuleBase : IRule
 
     protected void AddWorkflowError(WorkflowRef workflow, string message, TextRange location, DiagnosticFix fix)
     {
-        AddDiagnostic(DiagnosticSeverity.Error, message, location, fix);
+        AddDiagnostic(DiagnosticSeverity.Error, message, location, Config.Arena is { DocumentHasAnchors: true } ? null : fix);
     }
 
     protected void AddJobError(JobRef job, string message, TextRange location)
@@ -218,13 +218,20 @@ public abstract class RuleBase : IRule
 
     protected void AddJobError(JobRef job, string message, TextRange location, DiagnosticFix fix)
     {
-        AddDiagnostic(DiagnosticSeverity.Error, message, location, fix);
+        AddDiagnostic(DiagnosticSeverity.Error, message, location, FixUnlessAnchored(job, fix));
     }
 
     protected void AddJobError(JobRef job, string message, TextRange location, string help)
     {
         AddDiagnostic(DiagnosticSeverity.Error, message, location, help: help);
     }
+
+    // The parser gives a node read through an alias the source position of its anchor, so a fix built from it edits the
+    // anchor's text, or inserts under another parent. An edit inside an anchored node also changes every alias of it.
+    // The diagnostic stays, without the fix (DP-SAFE-FIX).
+    private static DiagnosticFix? FixUnlessAnchored(StepRef step, DiagnosticFix fix) => step.HasAnchors ? null : fix;
+
+    private static DiagnosticFix? FixUnlessAnchored(JobRef job, DiagnosticFix fix) => job.HasAnchors ? null : fix;
 
     private void AddDiagnostic(
         DiagnosticSeverity severity,

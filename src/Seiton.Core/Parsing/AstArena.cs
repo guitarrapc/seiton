@@ -238,6 +238,8 @@ internal sealed class AstArena : IDisposable
     // the last two.
     private int _sourceIndexString = -1;
     private HashSet<int>? _anchoredScalarOffsets;
+    private HashSet<int>? _stepsWithAnchors;
+    private HashSet<int>? _jobsWithAnchors;
     private int _sourceIndexStart;
     private int _sourceIndexDecoded;
     private int _previousSourceIndexStart;
@@ -377,6 +379,9 @@ internal sealed class AstArena : IDisposable
 
         _generation++;
         _anchoredScalarOffsets = null;
+        _stepsWithAnchors = null;
+        _jobsWithAnchors = null;
+        DocumentHasAnchors = false;
 
         // Return pooled diagnostics buffer if registered
         if (_diagnosticsBuffer is not null)
@@ -841,6 +846,20 @@ internal sealed class AstArena : IDisposable
     internal bool IsAnchoredScalar(int offset) => _anchoredScalarOffsets?.Contains(offset) ?? false;
 
     internal void RegisterAnchoredScalar(int offset) => (_anchoredScalarOffsets ??= []).Add(offset);
+
+    /// <summary>True when the document defines an anchor.</summary>
+    internal bool DocumentHasAnchors { get; set; }
+
+    // Steps and jobs that are read through an alias, are inside an anchored node, or hold an anchor or an alias. The
+    // source position of a node read through an alias is that of its anchor, so a fix built from it would edit the text
+    // of the anchor.
+    internal void MarkStepWithAnchors(StepId id) => (_stepsWithAnchors ??= []).Add(id.Index);
+
+    internal bool StepHasAnchors(StepId id) => _stepsWithAnchors?.Contains(id.Index) ?? false;
+
+    internal void MarkJobWithAnchors(JobId id) => (_jobsWithAnchors ??= []).Add(id.Index);
+
+    internal bool JobHasAnchors(JobId id) => _jobsWithAnchors?.Contains(id.Index) ?? false;
 
     /// <summary>Returns the source location of a string node.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

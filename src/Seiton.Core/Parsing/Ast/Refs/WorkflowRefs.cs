@@ -95,6 +95,9 @@ public readonly struct JobRef : IEquatable<JobRef>
 
     public StringRef Name => HasValue ? new(ArenaChecked, ArenaChecked!.GetJob(_id).Name) : default;
 
+    /// <summary>True when the job is read through an alias, is inside an anchored node, or holds an anchor or an alias.</summary>
+    internal bool HasAnchors => HasValue && ArenaChecked!.JobHasAnchors(_id);
+
     public StringRefList Needs => HasValue ? new(ArenaChecked, ArenaChecked!.GetJob(_id).Needs) : default;
 
     /// <summary>The raw <c>needs:</c> handle range (for callers that resolve via the arena).</summary>
@@ -194,6 +197,9 @@ public readonly struct StepRef : IEquatable<StepRef>
     public TextRange? IfKeyRange => HasValue ? ArenaChecked!.GetStep(_id).IfKeyRange : null;
 
     public StringRef Name => HasValue ? new(ArenaChecked, ArenaChecked!.GetStep(_id).Name) : default;
+
+    /// <summary>True when the step is read through an alias, is inside an anchored node, or holds an anchor or an alias.</summary>
+    internal bool HasAnchors => HasValue && ArenaChecked!.StepHasAnchors(_id);
 
     /// <summary>Background modifier on <c>run</c> / <c>uses</c> steps only.</summary>
     public BoolRef Background => HasValue ? new(ArenaChecked, ArenaChecked!.GetStep(_id).Background) : default;

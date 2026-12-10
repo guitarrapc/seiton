@@ -54,4 +54,13 @@ public interface IYamlStreamReader
     /// current token before the parser can inspect it.
     /// </summary>
     public TextPosition ComputePositionFromOffset(int offset);
+
+    /// <summary>
+    /// Gets how many anchors and aliases the reader has read before the current event. The parser compares two counts
+    /// to find whether a node holds an anchor or an alias.
+    /// </summary>
+    public int AnchorAndAliasCountBeforeCurrent { get; }
+
+    /// <summary>Gets whether the current event is inside an anchored node, or is read through an alias.</summary>
+    public bool IsInAnchoredNode { get; }
 }

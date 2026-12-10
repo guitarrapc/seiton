@@ -884,7 +884,7 @@ Notes:
 - `run: 'echo ${{ env.FOO }}'` was not reported by `run-env` and `run-inputs`, and `run-secrets` reported it as a no-expand context.
 - `run: "echo '${{ env.FOO }}'"` is a no-expand context, and it was reported as expandable. The offered fix put a shell variable inside the single quotes, where the shell does not expand it, so the fix changed what the script prints.
 
-**Still open**: a step written once with an anchor and reused by jobs with different shells has one text for all of them. Its diagnostics in each job are equal, so only one of them and its fix are kept, and the fix is wrong for the jobs with the other shell. Which one is kept depends on how equal diagnostics are sorted, and `output.sort-order` changes that too. The input is rare, so it is not fixed.
+A step written once with an anchor and reused by jobs with different shells has one text for all of them, so no shell form is right for every job. The step is part of an anchored node in every job, so these rules report it without a fix (§8.5).
 
 ### 5.9 Minimal and Advanced Example Configuration File
 
@@ -1350,7 +1350,7 @@ Current parser-originated fixes:
 | Unknown event option with Levenshtein suggestion (`on.<event> does not support option: X. did you mean "Y"?`) | Replace key bytes with suggested option name |
 | Unknown `image_version` option with suggestion | Replace key bytes with suggested option name |
 
-Parser fixes are always attached (no config gate) because they are on error paths only and the suggestion is unambiguous (single closest match within distance threshold).
+Parser fixes are always attached (no config gate) because they are on error paths only and the suggestion is unambiguous (single closest match within distance threshold). The exception is a document that defines an anchor (§8.5).
 
 ### 8.4 Fixable Rule Catalog
 
@@ -1427,6 +1427,13 @@ The following table classifies each default rule by fix feasibility.
 - A fix must be semantically equivalent for the common case; it must not silently change runtime behavior in a way that is not obvious from its description.
 - Unsafe transformations that cannot preserve clear intent and reviewability must not be provided as auto-fix; they may only appear as diagnostic message guidance.
 - Security-critical rules (§8.5) must not offer fixes that would circumvent their intent (for example, `deny-write-all` fix replaces `write-all` with `{}` as a strict baseline, not with suppression).
+- A rule offers no fix for a step or a job that is read through an alias, is inside an anchored node, or holds an anchor or an alias. The diagnostic is still reported, without the fix. A fix of the workflow-level `permissions:` is not offered when the document defines an anchor. An `id-naming` fix of a job ID is not offered when it would edit the `needs:` of such a job. Parser-originated fixes (§8.3.1) are not offered when the document defines an anchor.
+
+**Design decision**: the parser reads an alias by replaying the events of its anchor, so a node read through an alias has the source position of the anchor. A fix that takes its position from such a node edits the text of the anchor, or inserts under the parent of the anchor. An edit inside an anchored node also changes every alias of it, and an alias can be under another parent, in another job, or under another shell. The AST does not record where an alias is used, so a rule cannot place a fix there. The check is made once for all rules, on the step or job that owns the diagnostic, so a rule does not have to know about anchors. A workflow-level fix has no step or job to check, so the document is checked. The cost: a step or job that uses an anchor gets no fix also when a fix would be safe, such as an anchored step reused under one shell.
+
+**Lesson learned**: checked on 2026-12-10. `checkout-persist-credentials` inserted `persist-credentials: false` in front of an anchored `runs-on:` line when a `with:` input was its alias, and inserted it again on each fix pass. `deny-write-all` wrote `{}` into an anchored `env:` value, and `if-expr-wrapper` and the `run-secrets-context-direct-use` and `run-inputs-context-direct-use` rules rewrote anchored `env:` values. A check that dropped only the edits at an anchored scalar was tried first. It missed inserts placed after the line of an aliased value (`uses: *co` without `with:`, an env entry after `A: *x`), which land outside the scalar and break the workflow. It also allowed inserts into an anchored mapping, which put a secret into a workflow-level `env: &e` that a step read with `env: *e`, and gave another action that read `with: *w` an extra input.
+
+**Still open**: the network pin fixes of `unpinned-uses` and `unpinned-image` (§12) are made after the lint, so this check does not cover them. The diagnostic of an aliased `uses:` is at the anchored scalar. On 2026-12-10 a pin fix rewrote `U: &u actions/checkout@v6` under `env:` for a step with `uses: *u`.
 
 ---
 
