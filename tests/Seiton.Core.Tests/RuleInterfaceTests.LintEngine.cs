@@ -1872,7 +1872,7 @@ public sealed partial class RuleInterfaceTests
     }
 
     [Test]
-    public async Task LintEngine_JobPermissionsRequired_Fix_InsertsPermissionsAfterRunsOn()
+    public async Task LintEngine_JobPermissionsRequired_Fix_InsertsPermissionsAfterJobKey()
     {
         var yaml = """
         on: push
@@ -1893,13 +1893,13 @@ public sealed partial class RuleInterfaceTests
         using var revalidated = FixEngine.ApplyAndRelint(engine, sourceBytes, "job-permissions-required-fix-runs-on.yml", [diagnostic]);
         var fixedText = Encoding.UTF8.GetString(revalidated.UpdatedUtf8Yaml).Replace("\r\n", "\n", StringComparison.Ordinal);
 
-        var runsOnIndex = fixedText.IndexOf("runs-on: ubuntu-latest", StringComparison.Ordinal);
+        var jobKeyIndex = fixedText.IndexOf("build:", StringComparison.Ordinal);
         var permissionsIndex = fixedText.IndexOf("permissions: {}", StringComparison.Ordinal);
-        var stepsIndex = fixedText.IndexOf("steps:", StringComparison.Ordinal);
+        var runsOnIndex = fixedText.IndexOf("runs-on: ubuntu-latest", StringComparison.Ordinal);
 
-        await Assert.That(runsOnIndex >= 0).IsTrue();
-        await Assert.That(permissionsIndex > runsOnIndex).IsTrue();
-        await Assert.That(stepsIndex > permissionsIndex).IsTrue();
+        await Assert.That(jobKeyIndex >= 0).IsTrue();
+        await Assert.That(permissionsIndex > jobKeyIndex).IsTrue();
+        await Assert.That(runsOnIndex > permissionsIndex).IsTrue();
         await Assert.That(revalidated.After.Diagnostics.Any(x => x.RuleId == "job-permissions-required")).IsFalse();
     }
 
@@ -1930,7 +1930,7 @@ public sealed partial class RuleInterfaceTests
     }
 
     [Test]
-    public async Task LintEngine_JobPermissionsRequired_Fix_InsertsPermissionsAfterUses()
+    public async Task LintEngine_JobPermissionsRequired_Fix_InsertsPermissionsAfterJobKeyOfReusableWorkflowJob()
     {
         var yaml = """
         on: push
@@ -1949,11 +1949,13 @@ public sealed partial class RuleInterfaceTests
         var fixedBytes = FixEngine.Apply(sourceBytes, diagnostic.Fix!.Value.Edits);
         var fixedText = Encoding.UTF8.GetString(fixedBytes).Replace("\r\n", "\n", StringComparison.Ordinal);
 
-        var usesIndex = fixedText.IndexOf("uses: owner/repo/.github/workflows/reusable.yml@main", StringComparison.Ordinal);
+        var jobKeyIndex = fixedText.IndexOf("reuse:", StringComparison.Ordinal);
         var permissionsIndex = fixedText.IndexOf("permissions: {}", StringComparison.Ordinal);
+        var usesIndex = fixedText.IndexOf("uses: owner/repo/.github/workflows/reusable.yml@main", StringComparison.Ordinal);
 
-        await Assert.That(usesIndex >= 0).IsTrue();
-        await Assert.That(permissionsIndex > usesIndex).IsTrue();
+        await Assert.That(jobKeyIndex >= 0).IsTrue();
+        await Assert.That(permissionsIndex > jobKeyIndex).IsTrue();
+        await Assert.That(usesIndex > permissionsIndex).IsTrue();
         using var relint = engine.Check(fixedBytes, "job-permissions-required-fix-uses.yml");
         await Assert.That(relint.Diagnostics.Any(x => x.RuleId == "job-permissions-required")).IsFalse();
     }

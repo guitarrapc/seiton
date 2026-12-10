@@ -78,57 +78,6 @@ internal static class Utf8YamlLineHelpers
         return -1;
     }
 
-    /// <summary>
-    /// Gets the last line of the block mapping entry whose key starts the line <paramref name="keyLine"/>. A line put
-    /// right after the key line would split a value that goes on over more lines.
-    /// </summary>
-    internal static int FindEntryEndLine(byte[] utf8Yaml, int[] lineStarts, int keyLine)
-    {
-        var keyLineStart = FindLineStartOffset(utf8Yaml, lineStarts, keyLine);
-        var column = SkipIndentation(utf8Yaml, keyLineStart) - keyLineStart;
-        var endLine = keyLine;
-        for (var line = keyLine + 1; line <= lineStarts.Length; line++)
-        {
-            var lineStart = FindLineStartOffset(utf8Yaml, lineStarts, line);
-            var content = SkipIndentation(utf8Yaml, lineStart);
-            if (content >= utf8Yaml.Length || utf8Yaml[content] is (byte)'\r' or (byte)'\n')
-            {
-                continue;
-            }
-
-            // The value goes on over lines more indented than the key, and the entries of a block sequence can also
-            // start at the column of the key. A blank line, or a comment that is not more indented, does not end the
-            // value and is not taken into it.
-            var indent = content - lineStart;
-            if (indent > column || (indent == column && IsSequenceEntryAt(utf8Yaml, content)))
-            {
-                endLine = line;
-            }
-            else if (utf8Yaml[content] != (byte)'#')
-            {
-                break;
-            }
-        }
-
-        return endLine;
-    }
-
-    private static int SkipIndentation(byte[] utf8Yaml, int offset)
-    {
-        while (offset < utf8Yaml.Length && utf8Yaml[offset] == (byte)' ')
-        {
-            offset++;
-        }
-
-        return offset;
-    }
-
-    private static bool IsSequenceEntryAt(byte[] utf8Yaml, int offset)
-    {
-        return utf8Yaml[offset] == (byte)'-'
-            && (offset + 1 >= utf8Yaml.Length || utf8Yaml[offset + 1] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n');
-    }
-
     internal static int FindLineStartOffset(byte[] utf8Yaml, int[] lineStarts, int lineNumber)
     {
         if (lineNumber <= 1)
@@ -197,6 +146,38 @@ internal static class Utf8YamlLineHelpers
         // A tag or an anchor comes before the '{' of the mapping.
         offset = SkipTagsAndAnchors(utf8Yaml, SkipSpacesAndComments(utf8Yaml, offset + 1));
         return offset < utf8Yaml.Length && utf8Yaml[offset] == (byte)'{';
+    }
+
+    /// <summary>
+    /// Gets the offset where a fix can add the first entry of the block mapping that is the value of the key: the start
+    /// of the line after the ':' of the key. It is -1 when that ':' is not found, when something other than a tag, an
+    /// anchor or a comment follows the ':' on its line, or when a tag or an anchor starts the value on a later line.
+    /// </summary>
+    internal static int FindFirstEntryOffset(byte[] utf8Yaml, int[] lineStarts, StringRef key)
+    {
+        var colon = FindScalarEnd(utf8Yaml, key);
+        if (colon < 0)
+        {
+            return -1;
+        }
+
+        // The ':' of an explicit key (? build) can be on a later line.
+        colon = SkipSpacesAndComments(utf8Yaml, colon);
+        if (colon >= utf8Yaml.Length || utf8Yaml[colon] != (byte)':')
+        {
+            return -1;
+        }
+
+        // A value that starts on the line of the ':' could go on over the next lines.
+        var lineEnd = FindLineEndOffsetIncludingNewLine(utf8Yaml, lineStarts, FindLineNumberFromOffset(utf8Yaml, lineStarts, colon));
+        if (SkipTagsAndAnchors(utf8Yaml, SkipSpacesAndComments(utf8Yaml, colon + 1)) < lineEnd)
+        {
+            return -1;
+        }
+
+        // A tag or an anchor on a later line would be left between the new line and the mapping.
+        var next = SkipSpacesAndComments(utf8Yaml, lineEnd);
+        return next < utf8Yaml.Length && utf8Yaml[next] is (byte)'!' or (byte)'&' ? -1 : lineEnd;
     }
 
     /// <summary>

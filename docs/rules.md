@@ -2428,14 +2428,14 @@ jobs:
       - uses: actions/checkout@v6
 ```
 
-If the job uses only actions without known permission requirements, `permissions: {}` is inserted:
+If the job uses only actions without known permission requirements, `permissions: {}` is inserted as the first key of the job:
 
 ```yaml
 on: push
 jobs:
   build:
-    runs-on: ubuntu-24.04
     permissions: {}
+    runs-on: ubuntu-24.04
     steps:
       - run: echo ok
 ```

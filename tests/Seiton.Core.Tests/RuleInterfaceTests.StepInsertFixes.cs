@@ -8,7 +8,7 @@ public sealed partial class RuleInterfaceTests
 {
     private readonly record struct InsertFixCase(string Name, string RuleId, string Yaml, string Expected);
 
-    private readonly record struct StepInsertNoFixCase(string Name, string RuleId, string Yaml);
+    private readonly record struct InsertNoFixCase(string Name, string RuleId, string Yaml);
 
     // Each value here does not start on the line of its key, or is null. A null value has an empty slice at the end of
     // its key, and the value of a block scalar starts on the next line. The other cases have a with or env mapping in a
@@ -311,7 +311,7 @@ public sealed partial class RuleInterfaceTests
 
     // Each step has a with or env key whose value is null or is not a mapping. The parser keeps no value for such a key,
     // so a fix that adds the key would repeat it.
-    private static readonly StepInsertNoFixCase[] StepInsertNoFixCases =
+    private static readonly InsertNoFixCase[] StepInsertNoFixCases =
     [
         new("checkout: with is empty after uses", "checkout-persist-credentials", """
             on: push
@@ -439,8 +439,13 @@ public sealed partial class RuleInterfaceTests
     [Test]
     public async Task Fix_StepKeyWithNullValue_KeepsDiagnosticWithoutFix()
     {
+        await Assert.That(CollectInsertNoFixFailures(StepInsertNoFixCases)).IsEmpty();
+    }
+
+    private static List<string> CollectInsertNoFixFailures(InsertNoFixCase[] cases)
+    {
         var failures = new List<string>();
-        foreach (var testCase in StepInsertNoFixCases)
+        foreach (var testCase in cases)
         {
             var diagnostics = LintForFlowFix(testCase.Yaml).Where(d => d.RuleId == testCase.RuleId).ToArray();
             if (diagnostics.Length == 0)
@@ -453,6 +458,6 @@ public sealed partial class RuleInterfaceTests
             }
         }
 
-        await Assert.That(failures).IsEmpty();
+        return failures;
     }
 }
