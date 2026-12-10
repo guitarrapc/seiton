@@ -89,7 +89,7 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
 
         if (anchorLine >= 0)
         {
-            insertOffset = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, lineStarts, anchorLine);
+            insertOffset = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, lineStarts, Utf8YamlLineHelpers.FindEntryEndLine(utf8Yaml, lineStarts, anchorLine));
             if (insertOffset > 0 && insertOffset <= utf8Yaml.Length && utf8Yaml[insertOffset - 1] != (byte)'\n')
             {
                 insertText = lineEnding + permissionsText;

@@ -78,6 +78,57 @@ internal static class Utf8YamlLineHelpers
         return -1;
     }
 
+    /// <summary>
+    /// Gets the last line of the block mapping entry whose key starts the line <paramref name="keyLine"/>. A line put
+    /// right after the key line would split a value that goes on over more lines.
+    /// </summary>
+    internal static int FindEntryEndLine(byte[] utf8Yaml, int[] lineStarts, int keyLine)
+    {
+        var keyLineStart = FindLineStartOffset(utf8Yaml, lineStarts, keyLine);
+        var column = SkipIndentation(utf8Yaml, keyLineStart) - keyLineStart;
+        var endLine = keyLine;
+        for (var line = keyLine + 1; line <= lineStarts.Length; line++)
+        {
+            var lineStart = FindLineStartOffset(utf8Yaml, lineStarts, line);
+            var content = SkipIndentation(utf8Yaml, lineStart);
+            if (content >= utf8Yaml.Length || utf8Yaml[content] is (byte)'\r' or (byte)'\n')
+            {
+                continue;
+            }
+
+            // The value goes on over lines more indented than the key, and the entries of a block sequence can also
+            // start at the column of the key. A blank line, or a comment that is not more indented, does not end the
+            // value and is not taken into it.
+            var indent = content - lineStart;
+            if (indent > column || (indent == column && IsSequenceEntryAt(utf8Yaml, content)))
+            {
+                endLine = line;
+            }
+            else if (utf8Yaml[content] != (byte)'#')
+            {
+                break;
+            }
+        }
+
+        return endLine;
+    }
+
+    private static int SkipIndentation(byte[] utf8Yaml, int offset)
+    {
+        while (offset < utf8Yaml.Length && utf8Yaml[offset] == (byte)' ')
+        {
+            offset++;
+        }
+
+        return offset;
+    }
+
+    private static bool IsSequenceEntryAt(byte[] utf8Yaml, int offset)
+    {
+        return utf8Yaml[offset] == (byte)'-'
+            && (offset + 1 >= utf8Yaml.Length || utf8Yaml[offset + 1] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n');
+    }
+
     internal static int FindLineStartOffset(byte[] utf8Yaml, int[] lineStarts, int lineNumber)
     {
         if (lineNumber <= 1)

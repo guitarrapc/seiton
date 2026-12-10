@@ -6,14 +6,14 @@ namespace Seiton.Core.Tests;
 
 public sealed partial class RuleInterfaceTests
 {
-    private readonly record struct StepInsertFixCase(string Name, string RuleId, string Yaml, string Expected);
+    private readonly record struct InsertFixCase(string Name, string RuleId, string Yaml, string Expected);
 
     private readonly record struct StepInsertNoFixCase(string Name, string RuleId, string Yaml);
 
     // Each value here does not start on the line of its key, or is null. A null value has an empty slice at the end of
     // its key, and the value of a block scalar starts on the next line. The other cases have a with or env mapping in a
     // step before or around the checkout or run step, which the fix must not take for the mapping of the step.
-    private static readonly StepInsertFixCase[] StepInsertFixCases =
+    private static readonly InsertFixCase[] StepInsertFixCases =
     [
         new("checkout: the first input is a block scalar", "checkout-persist-credentials", """
             on: push
@@ -406,8 +406,13 @@ public sealed partial class RuleInterfaceTests
     [Test]
     public async Task Fix_StepInsertNextToMultiLineOrNullValue_GivesExpectedText()
     {
+        await Assert.That(CollectInsertFixFailures(StepInsertFixCases)).IsEmpty();
+    }
+
+    private static List<string> CollectInsertFixFailures(InsertFixCase[] cases)
+    {
         var failures = new List<string>();
-        foreach (var testCase in StepInsertFixCases)
+        foreach (var testCase in cases)
         {
             // The document ends with a line break, as a workflow file does, so that a block added after the last line is compared
             // as it is written.
@@ -428,7 +433,7 @@ public sealed partial class RuleInterfaceTests
             }
         }
 
-        await Assert.That(failures).IsEmpty();
+        return failures;
     }
 
     [Test]
