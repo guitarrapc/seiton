@@ -149,6 +149,192 @@ internal static class Utf8YamlLineHelpers
     }
 
     /// <summary>
+    /// Builds the edit that writes <paramref name="replacement"/> as a null value. It replaces the null word, or adds the
+    /// text after the ':' when the value has no word. It is false when the ':' is not found, or when a tag or an anchor
+    /// comes before the value.
+    /// </summary>
+    internal static bool TryBuildNullValueEdit(byte[] utf8Yaml, StringRef value, string replacement, out TextEdit edit)
+    {
+        edit = default;
+
+        // A null value has an empty slice at the end of its key, so an edit at the slice would change the key.
+        var colon = SkipSpacesAndComments(utf8Yaml, value.Slice.Offset);
+        if (colon >= utf8Yaml.Length || utf8Yaml[colon] != (byte)':')
+        {
+            return false;
+        }
+
+        // The null word can be on a later line than the ':'.
+        var word = SkipSpacesAndComments(utf8Yaml, colon + 1);
+        var wordLength = GetNullWordLength(utf8Yaml, word);
+        if (wordLength > 0)
+        {
+            edit = new TextEdit(word, wordLength, replacement);
+            return true;
+        }
+
+        // The new value would come after the ':' and so before a tag or an anchor, which then belongs to nothing.
+        if (word < utf8Yaml.Length && utf8Yaml[word] is (byte)'!' or (byte)'&')
+        {
+            return false;
+        }
+
+        edit = new TextEdit(colon + 1, 0, " " + replacement);
+        return true;
+    }
+
+    /// <summary>
+    /// Gets whether the block mapping that has a key at <paramref name="keyOffset"/> also has the key
+    /// <paramref name="key"/>. The parser keeps no value for a key whose value is null or is not a mapping, so a fix
+    /// that adds such a key reads the lines of the mapping.
+    /// </summary>
+    internal static bool BlockMappingHasKey(byte[] utf8Yaml, int[] lineStarts, int keyOffset, ReadOnlySpan<byte> key)
+    {
+        var keyLine = FindLineNumberFromOffset(utf8Yaml, lineStarts, keyOffset);
+        var column = keyOffset - FindLineStartOffset(utf8Yaml, lineStarts, keyLine);
+
+        // The lines before the key belong to the mapping up to its first line, which can start with the '-' of a
+        // sequence entry.
+        for (var line = keyLine; line >= 1; line--)
+        {
+            var kind = ReadMappingLine(utf8Yaml, FindLineStartOffset(utf8Yaml, lineStarts, line), column, out var keyStart);
+            if (kind == MappingLine.Outside)
+            {
+                break;
+            }
+
+            if (kind != MappingLine.Inside && IsKeyAt(utf8Yaml, keyStart, key))
+            {
+                return true;
+            }
+
+            if (kind == MappingLine.Entry)
+            {
+                break;
+            }
+        }
+
+        // A line with the '-' of a sequence entry after the key starts the next entry.
+        for (var line = keyLine + 1; line <= lineStarts.Length; line++)
+        {
+            var kind = ReadMappingLine(utf8Yaml, FindLineStartOffset(utf8Yaml, lineStarts, line), column, out var keyStart);
+            if (kind is MappingLine.Outside or MappingLine.Entry)
+            {
+                break;
+            }
+
+            if (kind == MappingLine.Key && IsKeyAt(utf8Yaml, keyStart, key))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private enum MappingLine
+    {
+        /// <summary>A blank line, a comment, or a line more indented than the keys.</summary>
+        Inside,
+
+        /// <summary>A line that starts with a key at the column of the keys.</summary>
+        Key,
+
+        /// <summary>A line that starts with the '-' of a sequence entry and has a key at the column of the keys.</summary>
+        Entry,
+
+        /// <summary>A line less indented than the keys.</summary>
+        Outside,
+    }
+
+    private static MappingLine ReadMappingLine(byte[] utf8Yaml, int lineStart, int column, out int keyStart)
+    {
+        keyStart = lineStart + column;
+        var indent = lineStart;
+        while (indent < utf8Yaml.Length && utf8Yaml[indent] == (byte)' ')
+        {
+            indent++;
+        }
+
+        if (indent >= utf8Yaml.Length || utf8Yaml[indent] is (byte)'\r' or (byte)'\n' or (byte)'#' || indent > keyStart)
+        {
+            return MappingLine.Inside;
+        }
+
+        if (indent == keyStart)
+        {
+            return MappingLine.Key;
+        }
+
+        if (utf8Yaml[indent] != (byte)'-')
+        {
+            return MappingLine.Outside;
+        }
+
+        var content = indent + 1;
+        while (content < utf8Yaml.Length && utf8Yaml[content] == (byte)' ')
+        {
+            content++;
+        }
+
+        return content == keyStart && content > indent + 1 ? MappingLine.Entry : MappingLine.Outside;
+    }
+
+    private static bool IsKeyAt(byte[] utf8Yaml, int offset, ReadOnlySpan<byte> key)
+    {
+        var rest = utf8Yaml.AsSpan(offset);
+        var quote = rest.Length > 0 && rest[0] is (byte)'"' or (byte)'\'' ? rest[0] : (byte)0;
+        if (quote != 0)
+        {
+            rest = rest[1..];
+        }
+
+        if (!rest.StartsWith(key))
+        {
+            return false;
+        }
+
+        rest = rest[key.Length..];
+        if (quote != 0)
+        {
+            if (rest.Length == 0 || rest[0] != quote)
+            {
+                return false;
+            }
+
+            rest = rest[1..];
+        }
+
+        rest = rest.TrimStart(" \t"u8);
+        return rest.Length > 0 && rest[0] == (byte)':' && (rest.Length == 1 || rest[1] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n');
+    }
+
+    /// <summary>
+    /// Gets the length of the null word (`~`, `null`, `Null` or `NULL`) at the offset, or 0 when the text there is not a
+    /// null value. A null word followed by a ':' is a key.
+    /// </summary>
+    private static int GetNullWordLength(byte[] utf8Yaml, int offset)
+    {
+        var rest = utf8Yaml.AsSpan(offset);
+        var length = rest.StartsWith("~"u8) ? 1
+            : rest.StartsWith("null"u8) || rest.StartsWith("Null"u8) || rest.StartsWith("NULL"u8) ? 4
+            : 0;
+        if (length == 0)
+        {
+            return 0;
+        }
+
+        var after = rest[length..];
+        if (after.Length > 0 && after[0] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)',' or (byte)'}' or (byte)']'))
+        {
+            return 0;
+        }
+
+        after = after.TrimStart(" \t"u8);
+        return after.Length > 0 && after[0] == (byte)':' ? 0 : length;
+    }
+
+    /// <summary>
     /// Gets the offset after the text of the scalar, or -1 when the closing quote of a quoted scalar is not found.
     /// </summary>
     private static int FindScalarEnd(byte[] utf8Yaml, StringRef scalar)

@@ -1266,8 +1266,9 @@ internal static class RunContextDirectUseAnalyzer
             return true;
         }
 
-        // Empty env mapping (env: {}) cannot be extended by insertion
-        if (step.Env.HasValue)
+        // Empty env mapping (env: {}) cannot be extended by insertion. An env key whose value is null or is not a mapping
+        // has no value in the step, and a new env block would repeat the key.
+        if (step.Env.HasValue || Utf8YamlLineHelpers.BlockMappingHasKey(utf8Yaml, lineStarts, runKeyOffset, "env"u8))
         {
             return false;
         }

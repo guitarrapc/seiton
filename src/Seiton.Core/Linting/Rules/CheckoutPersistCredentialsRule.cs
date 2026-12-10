@@ -90,10 +90,20 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
             return false;
         }
 
-        var replacement = BuildReplacementText(persistCredentialsNode, utf8Yaml);
-        fix = new DiagnosticFix(
-            $"set with.{PersistCredentialsKey} to false; {FixHint}",
-            [new TextEdit(persistCredentialsNode.Slice.Offset, persistCredentialsNode.Slice.Length, replacement)]);
+        TextEdit edit;
+        if (persistCredentialsNode.Slice.Length == 0 && !persistCredentialsNode.Quoted)
+        {
+            if (!Utf8YamlLineHelpers.TryBuildNullValueEdit(utf8Yaml, persistCredentialsNode, "false", out edit))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            edit = new TextEdit(persistCredentialsNode.Slice.Offset, persistCredentialsNode.Slice.Length, BuildReplacementText(persistCredentialsNode, utf8Yaml));
+        }
+
+        fix = new DiagnosticFix($"set with.{PersistCredentialsKey} to false; {FixHint}", [edit]);
         return true;
     }
 
@@ -152,8 +162,11 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
             return true;
         }
 
-        // The step has an empty with mapping (with: {}), so a new with: block would repeat the key.
-        if (actionExec.Inputs.HasValue)
+        // The step has an empty with mapping (with: {}), or a with key whose value is null or is not a mapping. A new
+        // with: block would repeat the key.
+        if (actionExec.Inputs.HasValue
+            || actionExec.UsesKeyRange is not { } usesKey
+            || Utf8YamlLineHelpers.BlockMappingHasKey(utf8Yaml, lineStarts, usesKey.Start, "with"u8))
         {
             return false;
         }
@@ -243,7 +256,8 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
         var firstLine = int.MaxValue;
         foreach (var pair in inputs)
         {
-            var line = Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, lineStarts, pair.Value.Slice.Offset);
+            // A value can start on a later line than its key, as a block scalar does.
+            var line = Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, lineStarts, pair.Key.Slice.Offset);
             if (line > 0 && line < firstLine)
             {
                 firstLine = line;
