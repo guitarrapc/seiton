@@ -334,7 +334,7 @@ public sealed class FixCommandTests
     public async Task Fix_OverlappingInserts_PermissionsAndTimeoutMinutes_DoesNotThrow()
     {
         // Regression test: job-permissions-required and job-timeout-minutes-required both
-        // insert at the same byte offset (after runs-on:). Previously this caused
+        // insert at the same byte offset (after the job key). Previously this caused
         // "overlapping or conflicting edits detected at offset ..." exception.
         var configPath = CreateConfigFile(
             """

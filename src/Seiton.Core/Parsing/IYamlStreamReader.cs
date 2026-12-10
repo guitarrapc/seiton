@@ -54,4 +54,18 @@ public interface IYamlStreamReader
     /// current token before the parser can inspect it.
     /// </summary>
     public TextPosition ComputePositionFromOffset(int offset);
+
+    /// <summary>
+    /// Gets how many anchors and aliases the reader has read from the source before the current event. An anchor on the
+    /// document root is not counted, because an alias of the root is recursive and is not resolved. The parser compares
+    /// two counts to find whether a node holds an anchor or an alias.
+    /// </summary>
+    public int AnchorAndAliasCountBeforeCurrent { get; }
+
+    /// <summary>
+    /// Gets whether the current event is read through an alias, or is part of an anchored mapping or sequence other than
+    /// the document root. The parser reads it only at the start of a node. An anchor on a scalar is found by
+    /// <see cref="AnchorAndAliasCountBeforeCurrent"/> instead.
+    /// </summary>
+    public bool IsInAnchoredNode { get; }
 }

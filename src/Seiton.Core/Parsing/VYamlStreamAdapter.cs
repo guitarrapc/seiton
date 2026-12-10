@@ -40,6 +40,8 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     private List<(int Index, int Depth)>? _replays;                      // aliases that are being replayed, outermost first
     private bool _isReplaying;                                           // true when serving a virtual event
     private AnchorEvent _virtualCurrent;                                 // current event when _isReplaying
+    private int _anchorAndAliasCount;                                    // anchors and aliases read so far
+    private int _anchorAndAliasCountBeforeCurrent;                       // the same count before the current event was read
 
     // Limits for aliases. Each event counts as a node, as for GitHub, but only an event of an alias can be over a limit.
     private const int MaxNodes = 50_000;
@@ -152,6 +154,13 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
     public TextPosition CurrentEnd => CurrentStart;
 
+    public int AnchorAndAliasCountBeforeCurrent => _anchorAndAliasCountBeforeCurrent;
+
+    public bool IsInAnchoredNode => _isReplaying || _openAnchors is { Count: > 0 };
+
+    /// <summary>Gets whether the reader has read an anchor or an alias, other than an anchor on the document root.</summary>
+    public bool HasAnchorOrAliasBelowRoot => _anchorAndAliasCount > 0;
+
     /// <summary>
     /// Moves the search position behind the scalar of the current event before the reader leaves it. An empty scalar and
     /// the search for an anchor start at that position. A scalar without text in the source does not move it.
@@ -173,6 +182,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
         }
 
         LeaveCurrentScalar();
+        _anchorAndAliasCountBeforeCurrent = _anchorAndAliasCount;
 
         if (_replays is { Count: > 0 })
         {
@@ -211,6 +221,8 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             && _parser.TryGetCurrentAnchor(out var anchor)
             && (_definedAnchors is null || !_definedAnchors.ContainsKey(anchor.Id)))
         {
+            _anchorAndAliasCount++;
+
             // Track anchor definition for unused-anchor detection
             _definedAnchors ??= new Dictionary<int, (string Name, TextPosition Position)>();
             _definedAnchors[anchor.Id] = (anchor.Name, ResolveAnchorPosition(anchor.Name));
@@ -261,6 +273,7 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
     {
         // VYaml throws for an alias without an anchor.
         _parser.TryGetCurrentAnchor(out var anchor);
+        _anchorAndAliasCount++;
 
         // An anchor behind the alias is searched from its end.
         _aliasOffset = _parser.CurrentEventStart.Position;
@@ -284,20 +297,22 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
             return;
         }
 
+        // The anchor is not complete, so it is the root or a collection that is being read, and the alias is in its node. The
+        // root is not recorded, so its alias can be outside every recorded anchor.
         _nodeCount++;
+        _recursiveAliases ??= [];
+        var anchorPos = _definedAnchors != null && _definedAnchors.TryGetValue(anchor.Id, out var anchorEntry)
+            ? anchorEntry.Position
+            : default;
+        var aliasPos = AliasStart();
+        _recursiveAliases.Add((anchor.Name, aliasPos, anchorPos));
+
+        // Mark the anchor as referenced so it's not reported as unused
+        _referencedAnchorIds ??= [];
+        _referencedAnchorIds.Add(anchor.Id);
+
         if (isInAnchor)
         {
-            _recursiveAliases ??= [];
-            var anchorPos = _definedAnchors != null && _definedAnchors.TryGetValue(anchor.Id, out var anchorEntry)
-                ? anchorEntry.Position
-                : default;
-            var aliasPos = AliasStart();
-            _recursiveAliases.Add((anchor.Name, aliasPos, anchorPos));
-
-            // Mark the anchor as referenced so it's not reported as unused
-            _referencedAnchorIds ??= [];
-            _referencedAnchorIds.Add(anchor.Id);
-
             // The alias stays an alias in each copy.
             _recordedEvents!.Add(new AnchorEvent { Kind = YamlEventKind.Alias, AliasedIndex = -1, Start = aliasPos });
         }

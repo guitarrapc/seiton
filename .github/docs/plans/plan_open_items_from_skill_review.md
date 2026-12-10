@@ -6,17 +6,17 @@ Fix the problems that the review of the `seiton` skill references found outside 
 
 ## Status
 
-Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of `worktree-skill-review-fixes`, which #249 merged into `main` (`32e9f5c6`). "This branch" in the text below is that branch. R1 is done: #250 merged `claude/fix-spec-cleanup-findings` into `main` on 2026-12-09 (`9f8ceee4`). R6 is done on the branch `claude/skill-eval-followups`, which is not merged yet. No other item is started.
+Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of `worktree-skill-review-fixes`, which #249 merged into `main` (`32e9f5c6`). "This branch" in the text below is that branch. R1 is done: #250 merged `claude/fix-spec-cleanup-findings` into `main` on 2026-12-09 (`9f8ceee4`). R6 is done: #252 merged it into `main` on 2026-12-10 (`2215cb2f`). R2 is done on the branch `with`, which is not merged yet. The R2 change also resolves R7. No other item is started.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
 | R1 | High | **Done** (#250). Merge `claude/fix-spec-cleanup-findings` | Found during the review | No (merged) |
-| R2 | Medium | The `checkout-persist-credentials` fix breaks a workflow when a `with:` value is an alias | CLI run on 2026-12-09 | No |
+| R2 | Medium | **Done** (branch `with`). The `checkout-persist-credentials` fix breaks a workflow when a `with:` value is an alias | CLI run on 2026-12-09 | No |
 | R3 | Medium | `disable-step` fails when the range of the step starts on a line with `-` | Linter spec §5.5 "Still open", CLI run on 2026-12-09 | No |
 | R4 | Medium | `docs/usage.md` shows `--ignore` with rule IDs, which hides nothing | Review | No for the docs. **Yes** to make `--ignore` match rule IDs |
 | R5 | Medium | Arguments after `--` are ignored without a message | Review | **Yes** (read them as files, or reject them) |
-| R6 | Low | **Done** (`claude/skill-eval-followups`). `forbidden-uses` examples and wording that R1 does not fix | Review | No |
-| R7 | Low | An anchored step reused under different shells gets the fix for one shell | Linter spec §5.8.13 "Still open" | No |
+| R6 | Low | **Done** (#252). `forbidden-uses` examples and wording that R1 does not fix | Review | No |
+| R7 | Low | **Done** by R2. An anchored step reused under different shells gets the fix for one shell | Linter spec §5.8.13 "Still open" | No |
 | R8 | Low | CLI tests that change the working directory use different parallel keys | Review | No |
 
 A related item is in another plan: O3 in `plan_follow_github_actions_spec_open_items.md` (`disable-next-line` and `if-cond` on a `|-` block scalar).
@@ -44,6 +44,8 @@ A related item is in another plan: O3 in `plan_follow_github_actions_spec_open_i
 **Change.** Open a pull request for the branch and merge it, before R6. Merge `main` into it first. Then run the full `dotnet test`.
 
 ### 1.2 R2: `checkout-persist-credentials` fix and an alias in `with:`
+
+**Done** on the branch `with` (2026-12-10). The check of the other fixes found the same problem in `deny-write-all`, `if-expr-wrapper`, `run-secrets-context-direct-use`, and `run-inputs-context-direct-use`, and the review found inserts placed after the line of an aliased value and inserts into anchored mappings. With the owner's agreement, the parser marks each step and job that is read through an alias, is inside an anchored node, or holds an anchor or an alias, and `RuleBase` drops the fix of a diagnostic that such a step or job owns. The diagnostic stays (Linter spec §8.5). The "Change" below, to find the insert line from the input key, is not needed. Parser fixes are dropped when the document has an anchor or an alias below the root. Network pin fixes are not covered (§8.5 "Still open"). The text below describes Seiton before the change.
 
 **Seiton today.** When an input value under `with:` is an alias, the fix inserts `persist-credentials: false` at the anchor, not under `with:`. Reproduced on 2026-12-09 with `tests/Seiton.Core.Tests/fixtures/schema/actionlint/testdata/ok/anchors.yaml`:
 
@@ -116,7 +118,7 @@ If `--ignore` should also match the rule ID, that is a behavior change that hide
 
 ### 1.6 R6: `forbidden-uses` docs that R1 does not fix
 
-**Done** on `claude/skill-eval-followups`. The examples use an `allow` pattern inside a `deny` pattern, `docs/rules.md` says "warning", and the docs say that a non-empty `deny` replaces the default. The text below describes the docs before the change.
+**Done** (#252). The examples use an `allow` pattern inside a `deny` pattern, `docs/rules.md` says "warning", and the docs say that a non-empty `deny` replaces the default. The text below describes the docs before the change.
 
 **Seiton today.** `allow` lists exceptions to `deny` (Linter spec §5.8.6). These places still show `allow` as an allow-list, or the rule as an error:
 
@@ -129,6 +131,8 @@ If `--ignore` should also match the rule ID, that is a behavior change that hide
 **Tests.** The template still validates (`LintConfigLibraryTests`).
 
 ### 1.7 R7: Anchored step under different shells
+
+**Done** by R2. An anchored step and each alias of it are marked, so the rules report it without a fix, for every shell. This is stricter than the change below: a step reused under one shell only also gets no fix. The text below describes Seiton before the change.
 
 **Seiton today.** Linter spec §5.8.13 records this as "Still open". Reproduced on 2026-12-09 with the anchors fixture and the default sort order: the anchored step `run: echo ${{ env.R }}` is in the job `test1`, which uses bash, and is reused in `test2`, which uses pwsh. The fix wrote `echo $env:R`, the pwsh form, into the bash job. The diagnostics of the two jobs are equal, and only one of them is kept with its fix. `output.sort-order` changes which one.
 
@@ -155,12 +159,12 @@ Two of them can run at the same time, and a test can then find the config file o
 | Step | Content | Why here |
 |---|---|---|
 | 1 | R1 (done, #250) | Removes the conflicts before other work changes the same files |
-| 2 | R2 | The fix writes an invalid workflow |
+| 2 | R2 (done, branch `with`) | The fix writes an invalid workflow |
 | 3 | R3 | A documented directive fails on an ordinary form |
 | 4 | R4 | The docs show commands that do nothing |
-| 5 | R6 (done, `claude/skill-eval-followups`) | After R1 |
+| 5 | R6 (done, #252) | After R1 |
 | 6 | R5 | After the owner decides |
-| 7 | R7, R8 | Rare input, or no failure seen |
+| 7 | R7 (done by R2), R8 | Rare input, or no failure seen |
 
 ## 3. Not planned
 

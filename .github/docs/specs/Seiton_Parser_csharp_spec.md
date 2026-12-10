@@ -384,7 +384,7 @@ Alias resolution is a current-contract feature owned entirely by the adapter lay
 - **Limits** (parser spec §3.1.1): `Read()` counts events, levels, and the text of replayed scalars. It checks the limits for replayed events only. The depth limit is `YamlParser.MaxDepth`.
 
 - **Position of an anchor or alias**: VYaml has no position for an anchor, and its mark can be behind an alias. The adapter searches for `&name`, or `*name` for an alias, from the end of the last scalar or the last anchor or alias, whichever is later, up to the mark of the current event. It skips comments, tags, and the directives before the document.
-- **Root anchor**: `SkipHeader` moves to the root without `Read()`, so it records the name and position of a root anchor itself. The root has no event recording, because an alias of the root is in the root. The anchor counts as used, so a workflow gets no unused-anchor warning for it.
+- **Root anchor**: `SkipHeader` moves to the root without `Read()`, so it records the name and position of a root anchor itself. The root has no event recording, because an alias of the root is in the root. The anchor counts as used, so a workflow gets no unused-anchor warning for it. An alias of the root is reported as recursive wherever it is. Until 2026-12-10 it was reported only inside another anchored node, because the root is not one of the recorded anchors, and elsewhere it got only an error for its place, such as `with.ref must be string`.
 
 Until 2026-12-02 `SkipCurrentNode` read the events without recording them. A duplicate key in an anchored mapping ended the parse with a fatal error at the alias, an alias behind an anchored node with an unknown key was reported as recursive, and an anchor that was only used in a skipped node was reported as unused. Two more events were lost without any skipped node, so a valid document had wrong diagnostics: the first event of an alias in a nested anchor, and a sequence at the start of a nested anchored sequence.
 
@@ -1209,7 +1209,7 @@ public readonly record struct TextRange(
 
 ### 10.3 Parser-Originated Auto-Fix (Spec §3.4.2a)
 
-The parser attaches `DiagnosticFix` on error paths where a deterministic fix is available.
+The parser attaches `DiagnosticFix` on error paths where a deterministic fix is available. In a document with an anchor or an alias below the root, `WorkflowParser.Parse` removes these fixes after the parse (Linter spec §8.5).
 
 **Implementation:**
 - `SuggestionHelper.FindClosest(input, candidates)` — Case-insensitive Levenshtein distance-based suggestion utility in `Parsing/SuggestionHelper.cs`. Used only on error paths (allocations acceptable).
@@ -1219,12 +1219,9 @@ The parser attaches `DiagnosticFix` on error paths where a deterministic fix is 
 
 **Message ordering:** When a suggestion is found, `did you mean "{suggestion}"?` always appears **before** `expected one of {list}`.
 
-**Fixable parser diagnostics:**
-- Unknown webhook event option with close Levenshtein match → replaces key with suggestion
-- Unknown `image_version` option with close match → replaces key with suggestion (candidates: `names`, `versions`)
+**Fixable parser diagnostics:** every site that finds a suggestion also attaches a fix that replaces the unknown name with it. This covers unknown keys in every section of workflows and action metadata, and unknown event names in `on:`.
 
-**Suggestion-only diagnostics (no auto-fix, all sections):**
-- Workflow/action-metadata top-level keys, job keys, step keys, container/service/credential keys, defaults/defaults.run keys, concurrency keys, strategy keys, runs-on keys, schedule/repository_dispatch/workflow_call/workflow_dispatch keys, action metadata input/output/branding/runs keys
+**No suggestion and no fix:** a key that is spelled right but is not allowed where it is, for example `with` on a `run:` step, `entrypoint` in `container`, or `types` on an event that has no activity types.
 
 ---
 

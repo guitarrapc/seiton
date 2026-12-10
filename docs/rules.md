@@ -728,7 +728,7 @@ jobs:
 
 **When fixing:**
 
-- `seiton --fix` can rewrite labels when `rules.runner-no-latest.fix-mapping` is configured. Labels in YAML anchors or aliases receive a warning without a replacement.
+- `seiton --fix` can rewrite labels when `rules.runner-no-latest.fix-mapping` is configured. If the job uses a YAML anchor or alias, the label receives a warning without a replacement.
 - After pinning, verify tool/runtime compatibility on the new fixed image.
 - For custom/self-hosted labels, ensure the replacement label exists in the runner fleet.
 
@@ -2428,14 +2428,14 @@ jobs:
       - uses: actions/checkout@v6
 ```
 
-If the job uses only actions without known permission requirements, `permissions: {}` is inserted:
+If the job uses only actions without known permission requirements, `permissions: {}` is inserted as the first key of the job:
 
 ```yaml
 on: push
 jobs:
   build:
-    runs-on: ubuntu-24.04
     permissions: {}
+    runs-on: ubuntu-24.04
     steps:
       - run: echo ok
 ```

@@ -304,9 +304,16 @@ public static partial class WorkflowParser
             while (!reader.End && reader.CurrentKind != YamlEventKind.SequenceEnd)
             {
                 stepIndex++;
+                var anchorsBefore = reader.AnchorAndAliasCountBeforeCurrent;
+                var inAnchoredNode = reader.IsInAnchoredNode;
                 var step = ParseStep(ref reader, arena, ref diagnostics, source, stepPathPrefix, stepIndex, context);
                 if (step.HasValue)
                 {
+                    if (inAnchoredNode || reader.AnchorAndAliasCountBeforeCurrent != anchorsBefore)
+                    {
+                        arena.MarkStepWithAnchors(step);
+                    }
+
                     steps.Add(step);
                 }
             }

@@ -382,7 +382,7 @@ Consequences:
 - `unsound-condition` applies to action metadata only.
 - Only line breaks are removed, together with the indentation of the empty lines between them. A space or tab after the last text stays, because GitHub keeps it: `if: "${{ x }} "` and the label `"ubuntu-24.04 "` are still reported.
 - `runner-label`, `runner-no-latest`, and `self-hosted-runner-trigger` remove the line breaks of each static label, in the scalar form and in each sequence item. GitHub was run with the scalar form only. Labels that come from a matrix are not changed.
-- The `runner-no-latest` fix preserves trailing line breaks in the source. The rule warns without editing labels defined in anchors or read through aliases.
+- The `runner-no-latest` fix preserves trailing line breaks in the source. The rule warns without editing labels in a job that uses an anchor or an alias (§8.5).
 - This is an intentional divergence from actionlint, which reports a workflow `if: |` with a fenced expression as always true.
 
 **Still open**: in a workflow file, a trailing line that holds only spaces is removed with the line breaks, even when it is indented deeper than the block scalar. YAML keeps such a line as text, so GitHub reads `${{ x }}\n   ` or the label `ubuntu-24.04\n   `. `if-cond` and the label rules report nothing for it. `unsound-condition` in action metadata already treats such a line as text and offers no fix. The input is rare, so it is not fixed. Nothing was run on GitHub for this case.
@@ -884,7 +884,7 @@ Notes:
 - `run: 'echo ${{ env.FOO }}'` was not reported by `run-env` and `run-inputs`, and `run-secrets` reported it as a no-expand context.
 - `run: "echo '${{ env.FOO }}'"` is a no-expand context, and it was reported as expandable. The offered fix put a shell variable inside the single quotes, where the shell does not expand it, so the fix changed what the script prints.
 
-**Still open**: a step written once with an anchor and reused by jobs with different shells has one text for all of them. Its diagnostics in each job are equal, so only one of them and its fix are kept, and the fix is wrong for the jobs with the other shell. Which one is kept depends on how equal diagnostics are sorted, and `output.sort-order` changes that too. The input is rare, so it is not fixed.
+A step written once with an anchor and reused by jobs with different shells has one text for all of them, so no shell form is right for every job. The step is part of an anchored node in every job, so these rules report it without a fix (§8.5).
 
 ### 5.9 Minimal and Advanced Example Configuration File
 
@@ -1347,10 +1347,10 @@ Current parser-originated fixes:
 
 | Diagnostic | Fix Description |
 |---|---|
-| Unknown event option with Levenshtein suggestion (`on.<event> does not support option: X. did you mean "Y"?`) | Replace key bytes with suggested option name |
-| Unknown `image_version` option with suggestion | Replace key bytes with suggested option name |
+| Unknown key with a close match (`did you mean "Y"?`), in any section (Parser spec §3.4.2a) | Replace the key with the suggested key |
+| Unknown event name with a close match (`on: unknown event "X". did you mean "Y"?`) | Replace the event name with the suggested name |
 
-Parser fixes are always attached (no config gate) because they are on error paths only and the suggestion is unambiguous (single closest match within distance threshold).
+Parser fixes are always attached (no config gate) because they are on error paths only and the suggestion is unambiguous (single closest match within distance threshold). The exception is a document with an anchor or an alias below the root (§8.5).
 
 ### 8.4 Fixable Rule Catalog
 
@@ -1360,7 +1360,7 @@ The following table classifies each default rule by fix feasibility.
 |---|---|---|
 | `deny-write-all` | ✓ Fixable | Replace `write-all` scalar with an explicit empty mapping baseline (`{}`) for least-privilege follow-up scoping. |
 | `run-env-context-direct-use` | △ Partial fixable | Replace `${{ env.VAR }}` with `$VAR` (or `${VAR}` for POSIX shells) inside `run:` text. Diagnostics are suppressed in no-expand contexts (single-quoted shell strings and single-quoted heredocs) by default; with `strict: true`, shell single-quoted contexts are diagnosed and only standalone simple single-quoted tokens are auto-fixable. Compound expressions emit a help hint instead of a fix. |
-| `job-permissions-required` | ✓ Fixable | Insert `permissions:` as a new key immediately after `runs-on:` (or after `uses:` for reusable workflow jobs, or after job id key if both are absent). When the job's steps reference popular actions with known permission requirements (from supplemental-required-permissions.json), the fix inserts the merged minimum required scopes (e.g., `contents: read` for `actions/checkout`). When no known action requirements are found, the fix inserts `permissions: {}`. |
+| `job-permissions-required` | ✓ Fixable | Insert `permissions:` as the first key of the job, on the line after the job id key. When the job's steps reference popular actions with known permission requirements (from supplemental-required-permissions.json), the fix inserts the merged minimum required scopes (e.g., `contents: read` for `actions/checkout`). When no known action requirements are found, the fix inserts `permissions: {}`. |
 | `unpinned-uses` | ✗ Not auto-fixable | Requires resolving current SHA for the referenced action/workflow at fix time (external I/O). Network-assisted remediation (§12) is withheld for the references listed in §4.5.4. |
 | `escaped-uses` | ✗ Not auto-fixable | The user confirms the decoded reference before rewriting it. The diagnostic includes a preview of the value. |
 | `unpinned-image` | ✗ Not auto-fixable | Requires resolving current digest for the referenced image at fix time (external I/O). |
@@ -1392,7 +1392,7 @@ The following table classifies each default rule by fix feasibility.
 | `stale-action-refs` | ✗ Not auto-fixable | Updating stale pins requires repository/version policy and may change runtime behavior. |
 | `deny-read-all` | ✓ Fixable | Replace `read-all` scalar with an explicit empty mapping baseline (`{}`) or configured least-privilege template when deterministic. |
 | `deny-inherit-secrets` | ✗ Not auto-fixable | Determining exact secret pass-through list requires user intent and callee contract knowledge. |
-| `job-timeout-minutes-required` | △ Partial | Insert `timeout-minutes: <default>` at job level only when `LintConfig.DefaultJobTimeoutMinutesForFix` is configured. |
+| `job-timeout-minutes-required` | △ Partial | Insert `timeout-minutes: <default>` as the first key of the job only when `LintConfig.DefaultJobTimeoutMinutesForFix` is configured. |
 | `github-app-token-inputs` | ✗ Not auto-fixable | Required repository/permission scopes cannot be inferred safely without repository policy context. |
 | `workflow-secrets` | ✗ Not auto-fixable | Correct scope-minimized secret mapping requires repository-specific intent. |
 | `job-secrets` | ✗ Not auto-fixable | Step-level secret scoping cannot be inferred safely in general. |
@@ -1427,6 +1427,13 @@ The following table classifies each default rule by fix feasibility.
 - A fix must be semantically equivalent for the common case; it must not silently change runtime behavior in a way that is not obvious from its description.
 - Unsafe transformations that cannot preserve clear intent and reviewability must not be provided as auto-fix; they may only appear as diagnostic message guidance.
 - Security-critical rules (§8.5) must not offer fixes that would circumvent their intent (for example, `deny-write-all` fix replaces `write-all` with `{}` as a strict baseline, not with suppression).
+- A rule offers no fix for a step or a job that is read through an alias, is inside an anchored node, or holds an anchor or an alias. The diagnostic is still reported, without the fix. A fix of the workflow-level `permissions:` is not offered when the document defines an anchor. An `id-naming` fix of a job ID is not offered when it would edit the `needs:` of such a job. Parser-originated fixes (§8.3.1) are not offered when the document defines an anchor. An anchor on the document root does not count for any of these, because an alias of the root is recursive and is not resolved. An alias of the root still counts, as every alias does.
+
+**Design decision**: the parser reads an alias by replaying the events of its anchor, so a node read through an alias has the source position of the anchor. A fix that takes its position from such a node edits the text of the anchor, or inserts under the parent of the anchor. An edit inside an anchored node also changes every alias of it, and an alias can be under another parent, in another job, or under another shell. The AST does not record where an alias is used, so a rule cannot place a fix there. The check is made once for all rules, on the step or job that owns the diagnostic, so a rule whose fix edits only that step or job does not have to know about anchors. A workflow-level fix has no step or job to check, so the document is checked. The cost: a step or job that uses an anchor gets no fix also when a fix would be safe, such as an anchored step reused under one shell.
+
+**Lesson learned**: checked on 2026-12-10. `checkout-persist-credentials` inserted `persist-credentials: false` in front of an anchored `runs-on:` line when a `with:` input was its alias, and inserted it again on each fix pass. `deny-write-all` wrote `{}` into an anchored `env:` value, and `if-expr-wrapper` and the `run-secrets-context-direct-use` and `run-inputs-context-direct-use` rules rewrote anchored `env:` values. A check that dropped only the edits at an anchored scalar was tried first. It missed inserts placed after the line of an aliased value (`uses: *co` without `with:`, an env entry after `A: *x`), which land outside the scalar and break the workflow. It also allowed inserts into an anchored mapping, which put a secret into a workflow-level `env: &e` that a step read with `env: *e`, and gave another action that read `with: *w` an extra input.
+
+**Still open**: the network pin fixes of `unpinned-uses` and `unpinned-image` (§12) are made after the lint, so this check does not cover them. The diagnostic of an aliased `uses:` is at the anchored scalar. On 2026-12-10 a pin fix rewrote `U: &u actions/checkout@v6` under `env:` for a step with `uses: *u`.
 
 ---
 
@@ -1458,6 +1465,20 @@ This section defines implementation-level common rules for source-style preserva
 - Fix engine must only emit edits that remain valid in the target YAML context (mapping key value, sequence item, scalar value).
 - A fix that changes node kind (for example scalar to mapping) is allowed only when explicitly defined by that rule's fix contract.
 - When node-kind transition is not explicitly defined, fix engine must keep the original node kind.
+- A fix that adds lines to a step, a job, or a `with:` or `env:` mapping is not offered when that node is in flow style, also when the flow collection spans several lines. Block lines are not valid in a flow collection. The fix is also not offered when the end of a quoted value or key cannot be found.
+- A fix that adds an entry before the entries of a mapping puts it on the line of the first key, not of the first value. A block scalar, or a value on the line after its key, starts on a later line, and a line put there becomes part of the value.
+- A fix that adds an entry after another entry puts it after the last line of that entry's value. A value can go on over more indented lines, and a block sequence can also start its entries at the column of its key.
+- A fix that adds a key to a job puts it on the line after the `:` of the job key, before the other keys. Next to `runs-on` it would have to find where that value ends, and a deeper key, such as a matrix variable, can also be named `runs-on`. The fix is not offered when something other than a tag, an anchor or a comment follows that `:` on its line, or when a tag or an anchor starts the value of the job on a later line.
+- A fix that adds a `with:` or `env:` key to a step is not offered when the step already has that key with a null value or a value that is not a mapping (`with:` with nothing after it, `env: ~`). The parser keeps no value for such a key, so the fix would repeat it.
+- A fix that writes a value over a null value replaces the null word (`~`, `null`), or adds the value after the `:` when there is no word. It is not offered when a tag or an anchor comes before the value.
+
+**Lesson learned**: checked on 2026-12-10. The insert fixes found flow style only when it was on one line, and `checkout-persist-credentials` did not check the step at all. It inserted a block `with:` after `steps: [{uses: actions/checkout@v6}]` at the job's indentation, and again on each fix pass, because the step stayed unfixed. A step or job in a flow mapping over several lines got block lines without commas, and the document no longer parsed. `with: {}` got a second `with:` key. A check that reads one line cannot find flow style, because a flow collection can span lines.
+
+**Lesson learned**: a review on 2026-12-10 found three more inputs that got block lines in a flow mapping. The check read the bytes after the slice of a value, but the slice of a quoted value is its decoded value when the text holds it, so it can end before the closing quote (`"feature\\"`, or `"main\` with the quote on the next line). The check also stopped at a line break before the `:` of an explicit key (`? build`), and before the `{` of an `env:` mapping on a later line. A later review found more inputs. A null value (`with: {ref: }`, `env: {A: ~}`) has an empty slice at the end of its key, so the check found the `:` after it instead of `,` or `}`, and the fix added its line as a step key. The slices of `"\\d+"` and `'''a'` are `\d+` and `'a` and start inside an escape, so the byte right before the slice was not the opening quote, and a block value lost its fix.
+
+**Lesson learned**: checked on 2026-12-10. `checkout-persist-credentials` put its line on the line where the value of the first input starts. A `sparse-checkout: |` block scalar got the line as text, once on each fix pass, and `ref:` with its value on the next line no longer parsed. A null `persist-credentials: ~` got `false` written into its key (`persist-credentialsfalse: ~`), because the slice of a null value is empty at the end of its key, and after the next fix passes the key was repeated. A `with:` or `env:` key with nothing after it got a second key, because the parser keeps no value for it and the fix read only the AST.
+
+**Lesson learned**: checked on 2026-12-10. `job-permissions-required` and `job-timeout-minutes-required` put their line right after the `runs-on:` line. When `runs-on` was a block sequence, also one whose entries start at the column of the key, a block mapping (`group:` and `labels:`), or a flow sequence over several lines, the line split the value and the document no longer parsed. Self-hosted runners and runner groups use these forms, and the permissions fix is on by default. Putting the line after the whole value still needed the `runs-on:` line, and the search for it also matched a deeper key. A matrix variable named `runs-on` got the line between its entries. Both fixes now put the line right after the job key.
 
 ### 9.5 Whitespace Stability
 

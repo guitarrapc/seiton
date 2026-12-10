@@ -51,7 +51,7 @@ Each flag needs `--fix`. `--fix` does not accept stdin (`-`) or the `flow-json` 
 | `if-expr-wrapper` | Adds the missing `${{ }}` wrapper to `if:` | Single-line values only |
 | `unsound-condition` | Changes the block scalar `if:` of a composite step to strip chomping (`\|-`) | |
 
-When a diagnostic stays after `--fix`, read its `= help:` line. It names the missing flag or config key.
+When a diagnostic stays after `--fix`, read the Condition column for the flag or config key that the fix needs. Some diagnostics also name it in the message or in a `= help:` line. No flag or key brings back a fix that `--fix` withholds because of a YAML anchor or alias, or because the fix would add lines to flow style (`{ ... }` or `[ ... ]`). The pin fixes that use the network are not withheld for anchors.
 
 ### `unpinned-uses` and `actions.lock`
 

@@ -487,7 +487,7 @@ Supported anchor targets:
 #### Constraints
 
 - **YAML merge key `<<`** is not supported. Any `<<:` key produces a `does not support merge key '<<'` error.
-- **Recursive anchors** (an alias that directly or indirectly references itself) produce parser diagnostics rather than a hang or fatal error.
+- **Recursive anchors** (an alias that directly or indirectly references itself) produce parser diagnostics rather than a hang or fatal error. An alias of an anchor on the document root is one of them, because every node is in the root.
 - **Undefined aliases** (aliases for which no anchor was defined) produce a `yaml parse failure` fatal error.
 - **Alias as a copy**: an alias has the same effect as a copy of its node at the place of the alias. This includes nodes that the parser reports and skips (unknown keys, duplicate keys, nodes of a wrong type): an anchor in such a node can be used, and an alias in it uses its anchor. Diagnostics of the copy are at the anchored node.
 - **Anchors in action metadata** are an error at the `&`, one for each anchor: `anchor "name" is not allowed in action metadata. the runner does not support YAML anchors there`. The document kind decides (§1.1.2). It makes no difference whether the anchor is used, what it is on (a value, a key, the root, a null), or whether the parser skips its node. An alias has no error of its own, because it cannot exist without an anchor. The error replaces the warning for an unused anchor. Aliases are still expanded, so the other diagnostics are those of the expanded document.
@@ -637,10 +637,10 @@ ParseWebhookEvent(name, configNode):
 
 #### 3.4.2a Unknown Key Suggestion and Auto-Fix
 
-When any key is unknown (not in the section's allowed key set), the parser performs case-insensitive distance-based matching against valid key names for that section. This applies to **all** unexpected-key diagnostic sites across the parser.
+When any key is unknown (not in the section's allowed key set), the parser performs case-insensitive distance-based matching against valid key names for that section. This applies to **every** section of the parser. The exception is a key that is spelled right but is not allowed where it is, such as `with` on a `run:` step. It gets no suggestion.
 
 **Contract:**
-- When a close match is found: diagnostic includes `did you mean "{suggestion}"?` before the expected key list, and carries a `DiagnosticFix` that replaces the unknown key with the suggested key.
+- When a close match is found: diagnostic includes `did you mean "{suggestion}"?` before the expected key list, and carries a `DiagnosticFix` that replaces the unknown key with the suggested key. A document with an anchor or an alias below the root gets the diagnostic without the fix (Linter spec §8.5).
 - When no match is within threshold: plain `expected one of {list}` message with no suggestion or fix.
 - For unknown events with a suggestion, the URL reference is **always included**.
 - Message ordering: `did you mean "{suggestion}"?` always comes before `expected one of {list}`.

@@ -76,7 +76,7 @@ public sealed class JobTimeoutMinutesRequiredRule() : RuleBase(RuleId.JobTimeout
             return false;
         }
 
-        if (utf8Yaml.Length == 0)
+        if (utf8Yaml.Length == 0 || Utf8YamlLineHelpers.IsFlowMappingValue(utf8Yaml, job.Id))
         {
             return false;
         }
@@ -118,71 +118,22 @@ public sealed class JobTimeoutMinutesRequiredRule() : RuleBase(RuleId.JobTimeout
 
         var lineEnding = Config.GetDominantLineEnding();
         var timeoutLine = bodyIndent + "timeout-minutes: " + timeoutMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture) + lineEnding;
-        var anchorLine = Utf8YamlLineHelpers.FindLineWithKey(utf8Yaml, lineStarts, jobLine + 1, jobEndLine, bodyIndent, "runs-on:"u8);
-
-        int insertOffset;
-        string insertText;
-
-        if (anchorLine >= 0)
+        // The line goes right after the job key. Next to runs-on it would have to find where the value of runs-on ends,
+        // and a deeper key, such as a matrix variable, can also be named runs-on.
+        var insertOffset = Utf8YamlLineHelpers.FindFirstEntryOffset(utf8Yaml, lineStarts, job.Id);
+        if (insertOffset < 0)
         {
-            insertOffset = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, lineStarts, anchorLine);
-            if (insertOffset > 0 && insertOffset <= utf8Yaml.Length && utf8Yaml[insertOffset - 1] != (byte)'\n')
-            {
-                insertText = lineEnding + timeoutLine;
-            }
-            else
-            {
-                insertText = timeoutLine;
-            }
+            return false;
         }
-        else
-        {
-            var firstSiblingLine = FindFirstMappingSiblingLine(utf8Yaml, lineStarts, jobLine + 1, jobEndLine, bodyIndent);
-            if (firstSiblingLine >= 0)
-            {
-                insertOffset = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, firstSiblingLine);
-                insertText = timeoutLine;
-            }
-            else
-            {
-                insertOffset = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, lineStarts, jobLine);
-                if (insertOffset > 0 && insertOffset <= utf8Yaml.Length && utf8Yaml[insertOffset - 1] != (byte)'\n')
-                {
-                    insertText = lineEnding + timeoutLine;
-                }
-                else
-                {
-                    insertText = timeoutLine;
-                }
-            }
-        }
+
+        var insertText = insertOffset > 0 && utf8Yaml[insertOffset - 1] != (byte)'\n'
+            ? lineEnding + timeoutLine
+            : timeoutLine;
 
         fix = new DiagnosticFix(
             "insert timeout-minutes using configured default",
             [new TextEdit(insertOffset, 0, insertText)]);
         return true;
-    }
-
-    private static int FindFirstMappingSiblingLine(byte[] utf8Yaml, int[] lineStarts, int startLine, int endLine, string indent)
-    {
-        var currentLine = startLine;
-        var pos = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, startLine);
-
-        while (currentLine <= endLine && pos <= utf8Yaml.Length)
-        {
-            if (pos >= utf8Yaml.Length) break;
-            var lineStart = pos;
-            while (pos < utf8Yaml.Length && utf8Yaml[pos] != (byte)'\n') pos++;
-            var lineEnd = pos;
-            if (lineEnd > lineStart && utf8Yaml[lineEnd - 1] == (byte)'\r') lineEnd--;
-            if (pos < utf8Yaml.Length) pos++;
-
-            if (IsMappingSiblingLine(utf8Yaml, lineStart, lineEnd, indent))
-                return currentLine;
-
-            currentLine++;
-        }
-        return -1;
     }
 
     private static int FindFirstChildLine(byte[] utf8Yaml, int[] lineStarts, int startLine, int endLine, string parentIndent)
@@ -224,22 +175,6 @@ public sealed class JobTimeoutMinutesRequiredRule() : RuleBase(RuleId.JobTimeout
         var restStart = tailStart;
         while (restStart < lineEnd && (utf8Yaml[restStart] == (byte)' ' || utf8Yaml[restStart] == (byte)'\t')) restStart++;
         return restStart < lineEnd && utf8Yaml[restStart] != (byte)'#';
-    }
-
-    private static bool IsMappingSiblingLine(byte[] utf8Yaml, int lineStart, int lineEnd, string indent)
-    {
-        var lineLen = lineEnd - lineStart;
-        if (lineLen == 0) return false;
-        var firstNonWs = lineStart;
-        while (firstNonWs < lineEnd && (utf8Yaml[firstNonWs] == (byte)' ' || utf8Yaml[firstNonWs] == (byte)'\t')) firstNonWs++;
-        if (firstNonWs >= lineEnd) return false;
-        if (lineLen < indent.Length) return false;
-        for (var k = 0; k < indent.Length; k++)
-            if (utf8Yaml[lineStart + k] != (byte)indent[k]) return false;
-        var restStart = lineStart + indent.Length;
-        while (restStart < lineEnd && (utf8Yaml[restStart] == (byte)' ' || utf8Yaml[restStart] == (byte)'\t')) restStart++;
-        if (restStart >= lineEnd) return false;
-        return utf8Yaml[restStart] != (byte)'#';
     }
 
 }
