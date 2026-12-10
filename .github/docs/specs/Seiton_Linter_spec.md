@@ -1347,8 +1347,8 @@ Current parser-originated fixes:
 
 | Diagnostic | Fix Description |
 |---|---|
-| Unknown event option with Levenshtein suggestion (`on.<event> does not support option: X. did you mean "Y"?`) | Replace key bytes with suggested option name |
-| Unknown `image_version` option with suggestion | Replace key bytes with suggested option name |
+| Unknown key with a close match (`did you mean "Y"?`), in any section (Parser spec §3.4.2a) | Replace the key with the suggested key |
+| Unknown event name with a close match (`on: unknown event "X". did you mean "Y"?`) | Replace the event name with the suggested name |
 
 Parser fixes are always attached (no config gate) because they are on error paths only and the suggestion is unambiguous (single closest match within distance threshold). The exception is a document with an anchor below the root (§8.5).
 

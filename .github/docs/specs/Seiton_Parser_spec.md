@@ -637,7 +637,7 @@ ParseWebhookEvent(name, configNode):
 
 #### 3.4.2a Unknown Key Suggestion and Auto-Fix
 
-When any key is unknown (not in the section's allowed key set), the parser performs case-insensitive distance-based matching against valid key names for that section. This applies to **all** unexpected-key diagnostic sites across the parser.
+When any key is unknown (not in the section's allowed key set), the parser performs case-insensitive distance-based matching against valid key names for that section. This applies to **every** section of the parser. The exception is a key that is spelled right but is not allowed where it is, such as `with` on a `run:` step. It gets no suggestion.
 
 **Contract:**
 - When a close match is found: diagnostic includes `did you mean "{suggestion}"?` before the expected key list, and carries a `DiagnosticFix` that replaces the unknown key with the suggested key. A document with an anchor below the root gets the diagnostic without the fix (Linter spec §8.5).

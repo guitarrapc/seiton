@@ -1219,12 +1219,9 @@ The parser attaches `DiagnosticFix` on error paths where a deterministic fix is 
 
 **Message ordering:** When a suggestion is found, `did you mean "{suggestion}"?` always appears **before** `expected one of {list}`.
 
-**Fixable parser diagnostics:**
-- Unknown webhook event option with close Levenshtein match → replaces key with suggestion
-- Unknown `image_version` option with close match → replaces key with suggestion (candidates: `names`, `versions`)
+**Fixable parser diagnostics:** every site that finds a suggestion also attaches a fix that replaces the unknown name with it. This covers unknown keys in every section of workflows and action metadata, and unknown event names in `on:`.
 
-**Suggestion-only diagnostics (no auto-fix, all sections):**
-- Workflow/action-metadata top-level keys, job keys, step keys, container/service/credential keys, defaults/defaults.run keys, concurrency keys, strategy keys, runs-on keys, schedule/repository_dispatch/workflow_call/workflow_dispatch keys, action metadata input/output/branding/runs keys
+**No suggestion and no fix:** a key that is spelled right but is not allowed where it is, for example `with` on a `run:` step, `entrypoint` in `container`, or `types` on an event that has no activity types.
 
 ---
 
