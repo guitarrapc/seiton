@@ -508,7 +508,7 @@ Configuration file may define file-targeted exclusion entries with path globs.
 Inline suppression supports file/job/step/next-line scopes.
 
 - `disable-next-line` applies only to the immediately following YAML line.
-- `disable-step` applies to diagnostics inside the next step item in the same `steps` sequence. Blank lines, non-`seiton` comments, and other inline suppression directives between the directive and the step item are ignored. Any intervening YAML content makes the directive invalid.
+- `disable-step` applies to diagnostics inside the next step item in the same `steps` sequence. Blank lines, non-`seiton` comments, and other inline suppression directives between the directive and the step item are ignored. Any intervening YAML content makes the directive invalid. The step item ends before the next line that is not indented more than its `-`. A continuation line of a double-quoted scalar at that indent ends the scope early. YAML 1.2 does not allow such a line, so this case is not handled (DP-REALISTIC).
 - `disable-job` applies to diagnostics inside the specified `job.id` scope.
 - `disable-file` applies to all diagnostics in the current workflow file.
 

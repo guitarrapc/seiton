@@ -181,7 +181,9 @@ All flags apply to the default root command unless otherwise noted.
 
 **Lessons learned (`--ignore`):** The command-line parser keeps only the value of the last occurrence of an option, so a second `--ignore` dropped the patterns of the first. Seiton joins the values of every `--ignore` with commas before the parser reads them. The parser splits a value at its commas, so each pattern applies as if its option were the only one.
 
-**Lessons learned (`--ignore` and rule IDs):** `--ignore` first matched only the message, which does not contain the rule ID. Users gave it the rule ID that the output shows, and it suppressed nothing, without a message. A pattern now also suppresses a diagnostic when it is equal to the whole rule ID. It is not a substring match on the rule ID: a short pattern such as `uses` would then hide several rules, and a pattern written for a message would hide every diagnostic of a rule whose ID contains it.
+A message does not contain the rule ID, so `--ignore` also compares a pattern with the rule ID that the output shows. The comparison is an exact match, not a substring match: a short pattern such as `uses` would otherwise hide several rules, and a pattern written for a message would hide every diagnostic of a rule whose ID contains it.
+
+An `--ignore` after a file name is an option only when another `--ignore` comes before the file. Its values are then joined with those of the first one. Without one, it is read as a file, and the CLI stops with `file not found: --ignore`. Finding the first file name would need a list of the options that take a value.
 
 ### 2.3 Fix Flags (root with `--fix`)
 
