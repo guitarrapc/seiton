@@ -275,7 +275,9 @@ Rules that perform filesystem-backed local resolution (`unpinned-uses`, `reusabl
 
 **Still open**: `./` resolves from the directory above the last `/.github/` even when no repository contains that directory. A file reaches this when it is in a repository nested inside that `.github` directory, for example a submodule at `vendor/lib` in an organization's `.github` checkout, or a clone at `.github/repo` under a directory that is not a repository. Seiton can then report an existing path as missing. The layouts are rare, so this is not fixed.
 
-**Still open**: the output resolver for local actions checks a resolved `$/` path against the base of `./`. In a nested copy of a repository, such as a test fixture, that base is the copy. The outputs of a `$/` action outside the copy are then not read, so `expr-undefined-var` does not report a read of an output that the action does not define. The input is rare, so it is not fixed.
+The traversal guard of each prefix is the base that the prefix starts from: the repository root for `$/`, and the base of `./` for `./` and `../`. The GitHub runner reads `$/path` as `path` in the workflow's own repository at `github.workflow_sha`, so a nested copy of a repository does not narrow `$/`.
+
+Lesson learned: the output resolver for local actions once checked a resolved `$/` path against the base of `./`. In a nested copy of a repository, such as a test fixture, that base is the copy. It did not read the outputs of a `$/` action outside the copy, so `expr-undefined-var` did not report a read of an output that the action does not define, while `local-action-inputs` read the same action.
 
 #### 4.5.3 Expressions in Quoted Scalars
 

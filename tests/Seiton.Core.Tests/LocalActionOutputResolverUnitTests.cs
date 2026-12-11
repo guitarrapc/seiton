@@ -162,6 +162,72 @@ public sealed class LocalActionOutputResolverUnitTests
         }
     }
 
+    // A copy of a repository, such as a test fixture, is nested in a Git repository.
+    // GitHub reads $/ from the root of the Git repository, so the action outside the copy is read.
+    // ./ still starts at the copy.
+    [Test]
+    public async Task ResolveOutputNames_NestedGithubFixture_DistinguishesWorkspaceAndSelfRepositoryRoots()
+    {
+        var gitRepositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(gitRepositoryRoot, ".git"));
+            var fixtureRoot = Path.Combine(gitRepositoryRoot, "fixtures", "sample");
+            var gitActionDirectory = Path.Combine(gitRepositoryRoot, ".github", "actions", "sample");
+            var fixtureActionDirectory = Path.Combine(fixtureRoot, ".github", "actions", "sample");
+            Directory.CreateDirectory(gitActionDirectory);
+            Directory.CreateDirectory(fixtureActionDirectory);
+            File.WriteAllText(Path.Combine(gitActionDirectory, "action.yml"), BuildActionYaml("self_repository_output"));
+            File.WriteAllText(Path.Combine(fixtureActionDirectory, "action.yml"), BuildActionYaml("workspace_output"));
+
+            var workflowPath = Path.Combine(fixtureRoot, ".github", "workflows", "caller.yml");
+            var resolver = new LocalActionOutputResolver(workflowPath);
+
+            var workspaceResolved = resolver.ResolveOutputNames("./.github/actions/sample"u8);
+            var selfRepositoryResolved = resolver.ResolveOutputNames("$/.github/actions/sample"u8);
+
+            await Assert.That(workspaceResolved).IsNotNull();
+            await Assert.That(workspaceResolved![0]).IsEqualTo("workspace_output");
+            await Assert.That(selfRepositoryResolved).IsNotNull();
+            await Assert.That(selfRepositoryResolved![0]).IsEqualTo("self_repository_output");
+        }
+        finally
+        {
+            TryDeleteDirectory(gitRepositoryRoot);
+        }
+    }
+
+    // The bound of $/ is the root of the Git repository, so a path above it is still rejected.
+    // The bound of ./ stays at the copy.
+    [Test]
+    [Arguments("$/../outside")]
+    [Arguments("./../../.github/actions/sample")]
+    public async Task ResolveOutputNames_NestedGithubFixture_RejectsPathAboveItsRoot(string uses)
+    {
+        var parent = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var gitRepositoryRoot = Path.Combine(parent, "repository");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(gitRepositoryRoot, ".git"));
+            Directory.CreateDirectory(Path.Combine(parent, "outside"));
+            File.WriteAllText(Path.Combine(parent, "outside", "action.yml"), BuildActionYaml("outside_output"));
+            var gitActionDirectory = Path.Combine(gitRepositoryRoot, ".github", "actions", "sample");
+            Directory.CreateDirectory(gitActionDirectory);
+            File.WriteAllText(Path.Combine(gitActionDirectory, "action.yml"), BuildActionYaml("self_repository_output"));
+
+            var workflowPath = Path.Combine(gitRepositoryRoot, "fixtures", "sample", ".github", "workflows", "caller.yml");
+            var resolver = new LocalActionOutputResolver(workflowPath);
+
+            var resolved = resolver.ResolveOutputNames(System.Text.Encoding.UTF8.GetBytes(uses));
+
+            await Assert.That(resolved).IsNull();
+        }
+        finally
+        {
+            TryDeleteDirectory(parent);
+        }
+    }
+
     [Test]
     public async Task ResolveOutputNames_EquivalentGithubActionPaths_UsesCachedResolvedOutputs()
     {

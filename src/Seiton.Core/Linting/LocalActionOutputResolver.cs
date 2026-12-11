@@ -105,9 +105,11 @@ internal sealed class LocalActionOutputResolver
             return null;
         }
 
-        // Guard against path traversal. The bound is the root that ./ starts from, because a ../ path can leave the file's directory and still stay in the repository.
-        // For $/ in a nested copy this bound is too narrow, which is a known limit.
-        var traversalBase = ActionRefHelpers.SelectLocalReferenceRoot(_githubDirectoryRoot, _repositoryRoot) ?? baseDirectory;
+        // Guard against path traversal. The bound of $/ is the repository root that it starts from.
+        // The bound of ./ and ../ is the root that ./ starts from, because a ../ path can leave the file's directory and still stay in the repository.
+        var traversalBase = relativePath.StartsWith("$/", StringComparison.Ordinal)
+            ? baseDirectory
+            : ActionRefHelpers.SelectLocalReferenceRoot(_githubDirectoryRoot, _repositoryRoot) ?? baseDirectory;
         var relativeToBase = Path.GetRelativePath(traversalBase, resolvedPath);
         var isTraversal = string.Equals(relativeToBase, "..", StringComparison.Ordinal)
             || relativeToBase.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
