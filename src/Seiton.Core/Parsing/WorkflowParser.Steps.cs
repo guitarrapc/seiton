@@ -400,6 +400,7 @@ public static partial class WorkflowParser
         StringNodeId cancelTarget = default;
         StepIdRange parallelSteps = default;
         TextPosition parallelKeyMark = default;
+        var firstKeyLine = 0;
         ulong seen = 0;
         Span<long> stepKeyFirstMark = stackalloc long[StepSchema.MappingKeyTable.KeyCount];
 
@@ -419,6 +420,11 @@ public static partial class WorkflowParser
             }
 
             var keyMark = reader.CurrentStart;
+            if (firstKeyLine == 0)
+            {
+                firstKeyLine = keyMark.Line;
+            }
+
             var keyUtf8 = reader.GetScalarUtf8();
             if (IsMergeKey(keyUtf8, keyMark, ref diagnostics, stepPrefix))
             {
@@ -1001,6 +1007,7 @@ public static partial class WorkflowParser
             ContinueOnError = continueOnErrorNode,
             TimeoutMinutes = timeoutMinutesNode,
             Range = execRange,
+            FirstKeyLine = firstKeyLine,
         });
     }
 

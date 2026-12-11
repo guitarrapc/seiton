@@ -1398,7 +1398,12 @@ public sealed class LintEngine
             }
 
             var endLine = range.EndLine;
-            if (TryFindStepItemLineForScope(source, lineStarts, range.StartLine, out var itemLine, out var itemIndent))
+
+            // Search from the first key: the range can start on a line inside a value that starts with `-`, such as a target
+            // of a `wait:` block sequence or a line of a block scalar `run:`, which would be taken for the step item.
+            var firstKeyLine = steps[i].FirstKeyLine;
+            var searchStartLine = firstKeyLine > 0 ? firstKeyLine : range.StartLine;
+            if (TryFindStepItemLineForScope(source, lineStarts, searchStartLine, out var itemLine, out var itemIndent))
             {
                 // The range of a step covers one key or value, such as the `run:` value. It ends on the first line of a
                 // block scalar and leaves out the other keys, so the scope ends where the step item ends.

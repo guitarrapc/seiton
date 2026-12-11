@@ -892,6 +892,78 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
     }
 
+    // The range of a wait step is its first target, which here is on a line that starts with `-`.
+    [Test]
+    public async Task DisableStep_WaitWithBlockSequenceOfTargets_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                steps:
+                    # seiton: disable-step background-steps
+                    - wait:
+                        - missing
+        """;
+
+        using var result = new LintEngine([new BackgroundStepsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "background-steps")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
+    // The first key of the step is on the line after the dash.
+    [Test]
+    public async Task DisableStep_WaitOnTheLineAfterTheDash_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                steps:
+                    # seiton: disable-step background-steps
+                    - # wait for the build
+                      wait:
+                        - missing
+        """;
+
+        using var result = new LintEngine([new BackgroundStepsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "background-steps")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
+    // The range of the step is the run: value, and the first line of the block scalar starts with `-`.
+    [Test]
+    public async Task DisableStep_RunBlockScalarFirstLineStartsWithDash_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                env:
+                    TOKEN: ${{ secrets.TOKEN }}
+                steps:
+                    # seiton: disable-step unredacted-secrets
+                    - run: |
+                        - echo "${TOKEN}"
+        """;
+
+        using var result = new LintEngine([new UnredactedSecretsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "unredacted-secrets")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
     [Test]
     public async Task DisableStep_BlanksCommentsAndMultipleDirectives_TargetSameStep()
     {

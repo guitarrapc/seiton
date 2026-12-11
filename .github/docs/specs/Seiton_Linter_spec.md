@@ -532,7 +532,7 @@ Use `disable-step` when a diagnostic belongs to a step as a whole or may be repo
 
 **Lessons learned (disable-step scope):** The scope first ended where the range of the step ended. That range covers one key or value of the step, such as the `run:` value, and the range of a block scalar ends on its first line. So a diagnostic on a later line of a block scalar `run:`, or on a key after the value such as `if:`, was not suppressed. The scope now ends where the step item ends: before the next line that is not indented more than the `-` of the item.
 
-**Still open (disable-step)**: when the first content line of a block scalar `run:` starts with `-`, that line is taken for the step item. The directive is then reported as having no following step item, and nothing is suppressed. The input is rare, so it is not fixed.
+**Lessons learned (disable-step target):** The step item was first found by walking up from the first line of the range of the step. When that line started with `-`, it was taken for the step item. This happened for a `wait:` step with a block sequence of targets, whose range is its first target, and for a block scalar `run:` whose first line starts with `-`. The directive was then reported as having no following step item, and nothing was suppressed. The step item is now found from the line of the first key of the step. The range of the step does not change, because the rules report at it.
 
 Non-normative note: parsers may allow optional spaces after commas and repeated separators (comma plus whitespace), but normalized output must preserve rule-id matching behavior.
 

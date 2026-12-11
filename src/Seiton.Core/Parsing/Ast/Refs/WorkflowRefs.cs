@@ -226,6 +226,9 @@ public readonly struct StepRef : IEquatable<StepRef>
 
     public TextRange Range => HasValue ? ArenaChecked!.GetStep(_id).Range : default;
 
+    /// <summary>1-based line of the first scalar key of the step (0 = none).</summary>
+    internal int FirstKeyLine => HasValue ? ArenaChecked!.GetStep(_id).FirstKeyLine : 0;
+
     public bool Equals(StepRef other) => ReferenceEquals(_arena, other._arena) && _id.Equals(other._id);
 
     public override bool Equals(object? obj) => obj is StepRef other && Equals(other);

@@ -6,13 +6,13 @@ Fix the problems that the review of the `seiton` skill references found outside 
 
 ## Status
 
-Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of `worktree-skill-review-fixes`, which #249 merged into `main` (`32e9f5c6`). "This branch" in the text below is that branch. R1 is done: #250 merged `claude/fix-spec-cleanup-findings` into `main` on 2026-12-09 (`9f8ceee4`). R6 is done: #252 merged it into `main` on 2026-12-10 (`2215cb2f`). R2 is done on the branch `with`, which is not merged yet. The R2 change also resolves R7. No other item is started.
+Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of `worktree-skill-review-fixes`, which #249 merged into `main` (`32e9f5c6`). "This branch" in the text below is that branch. R1 is done: #250 merged `claude/fix-spec-cleanup-findings` into `main` on 2026-12-09 (`9f8ceee4`). R6 is done: #252 merged it into `main` on 2026-12-10 (`2215cb2f`). R2 is done: #253 merged the branch `with` into `main` on 2026-12-10 (`fa67b061`). The R2 change also resolves R7. R3 is done on the branch `claude/disable-step-item-line`, which is not merged yet. No other item is started.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
 | R1 | High | **Done** (#250). Merge `claude/fix-spec-cleanup-findings` | Found during the review | No (merged) |
-| R2 | Medium | **Done** (branch `with`). The `checkout-persist-credentials` fix breaks a workflow when a `with:` value is an alias | CLI run on 2026-12-09 | No |
-| R3 | Medium | `disable-step` fails when the range of the step starts on a line with `-` | Linter spec §5.5 "Still open", CLI run on 2026-12-09 | No |
+| R2 | Medium | **Done** (#253). The `checkout-persist-credentials` fix breaks a workflow when a `with:` value is an alias | CLI run on 2026-12-09 | No |
+| R3 | Medium | **Done** (branch `claude/disable-step-item-line`). `disable-step` fails when the range of the step starts on a line with `-` | Linter spec §5.5 "Still open", CLI run on 2026-12-09 | No |
 | R4 | Medium | `docs/usage.md` shows `--ignore` with rule IDs, which hides nothing | Review | No for the docs. **Yes** to make `--ignore` match rule IDs |
 | R5 | Medium | Arguments after `--` are ignored without a message | Review | **Yes** (read them as files, or reject them) |
 | R6 | Low | **Done** (#252). `forbidden-uses` examples and wording that R1 does not fix | Review | No |
@@ -45,7 +45,7 @@ A related item is in another plan: O3 in `plan_follow_github_actions_spec_open_i
 
 ### 1.2 R2: `checkout-persist-credentials` fix and an alias in `with:`
 
-**Done** on the branch `with` (2026-12-10). The check of the other fixes found the same problem in `deny-write-all`, `if-expr-wrapper`, `run-secrets-context-direct-use`, and `run-inputs-context-direct-use`, and the review found inserts placed after the line of an aliased value and inserts into anchored mappings. With the owner's agreement, the parser marks each step and job that is read through an alias, is inside an anchored node, or holds an anchor or an alias, and `RuleBase` drops the fix of a diagnostic that such a step or job owns. The diagnostic stays (Linter spec §8.5). The "Change" below, to find the insert line from the input key, is not needed. Parser fixes are dropped when the document has an anchor or an alias below the root. Network pin fixes are not covered (§8.5 "Still open"). The text below describes Seiton before the change.
+**Done** on the branch `with` (2026-12-10), merged by #253. The check of the other fixes found the same problem in `deny-write-all`, `if-expr-wrapper`, `run-secrets-context-direct-use`, and `run-inputs-context-direct-use`, and the review found inserts placed after the line of an aliased value and inserts into anchored mappings. With the owner's agreement, the parser marks each step and job that is read through an alias, is inside an anchored node, or holds an anchor or an alias, and `RuleBase` drops the fix of a diagnostic that such a step or job owns. The diagnostic stays (Linter spec §8.5). The "Change" below, to find the insert line from the input key, is not needed. Parser fixes are dropped when the document has an anchor or an alias below the root. Network pin fixes are not covered (§8.5 "Still open"). The text below describes Seiton before the change.
 
 **Seiton today.** When an input value under `with:` is an alias, the fix inserts `persist-credentials: false` at the anchor, not under `with:`. Reproduced on 2026-12-09 with `tests/Seiton.Core.Tests/fixtures/schema/actionlint/testdata/ok/anchors.yaml`:
 
@@ -70,6 +70,8 @@ The fix writes an invalid workflow, which DP-SAFE-FIX does not allow.
 **Tests.** Fix mode on the anchors fixture adds no `syntax-check` error. A step whose first input under `with:` is an alias gets the line under `with:`, or no fix. A step without aliases gets the same fix as today.
 
 ### 1.3 R3: `disable-step` and a step range that starts with `-`
+
+**Done** on the branch `claude/disable-step-item-line` (2026-12-11). VYaml gives no start position for a mapping, so the parser keeps the line of the first key of each step (`StepData.FirstKeyLine`), and `disable-step` walks up from that line to find the step item. Linter spec §5.5 has a "Lessons learned" paragraph in place of "Still open". The text below describes Seiton before the change.
 
 **Seiton today.** `disable-step` finds the step item by walking up from the first line of the range of the step. That range covers one key or value of the step (Linter spec §5.5). When its first line starts with `-`, that line is taken for the step item. Two forms do this:
 
@@ -159,8 +161,8 @@ Two of them can run at the same time, and a test can then find the config file o
 | Step | Content | Why here |
 |---|---|---|
 | 1 | R1 (done, #250) | Removes the conflicts before other work changes the same files |
-| 2 | R2 (done, branch `with`) | The fix writes an invalid workflow |
-| 3 | R3 | A documented directive fails on an ordinary form |
+| 2 | R2 (done, #253) | The fix writes an invalid workflow |
+| 3 | R3 (done, branch `claude/disable-step-item-line`) | A documented directive fails on an ordinary form |
 | 4 | R4 | The docs show commands that do nothing |
 | 5 | R6 (done, #252) | After R1 |
 | 6 | R5 | After the owner decides |
