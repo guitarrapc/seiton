@@ -294,23 +294,32 @@ public sealed partial class RuleInterfaceTests
     }
 
     [Test]
-    public async Task LintEngine_UnpinnedUsesRule_LocalReusableWorkflowWithAtRef_UsesPath()
+    public async Task LintEngine_LocalReusableWorkflowWithAtRef_ReportedOnlyByReusableWorkflow()
     {
         var yaml = NormalizeYaml("""
             on: push
             jobs:
                 deploy:
                     uses: ./.github/workflows/reusable.yml@v1
+                self:
+                    uses: $/.github/workflows/reusable.yml@v1
             """);
 
-        using var result = new LintEngine([new UnpinnedUsesRule()])
+        using var result = new LintEngine([new UnpinnedUsesRule(), new ReusableWorkflowRule()])
             .Check(Encoding.UTF8.GetBytes(yaml), "unpinned-local-ref.yml");
 
-        var diagnostics = result.Diagnostics.Where(x => x.RuleId == "unpinned-uses").ToArray();
-        await Assert.That(diagnostics).Count().IsGreaterThanOrEqualTo(1);
-        // Local @ref warning should use jobs.'<id>'.uses path
-        await Assert.That(diagnostics[0].Message).Contains("jobs.'deploy'.uses");
-        await Assert.That(diagnostics[0].Message).Contains("must not contain '@ref'");
+        string?[] expectedRuleIds = ["reusable-workflow", "reusable-workflow"];
+        await Assert.That(result.Diagnostics.Select(static x => x.RuleId)).IsEquivalentTo(expectedRuleIds);
+
+        // The error points at the '@ref' suffix the user must remove, and says so.
+        var lines = yaml.Split('\n');
+        foreach (var diagnostic in result.Diagnostics)
+        {
+            await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Error);
+            await Assert.That(diagnostic.Message).Contains("must not contain '@ref'");
+            await Assert.That(diagnostic.Message).Contains("remove '@v1'");
+            await Assert.That(diagnostic.Location.StartColumn).IsEqualTo(lines[diagnostic.Location.StartLine - 1].IndexOf('@', StringComparison.Ordinal) + 1);
+        }
     }
 
     [Test]
@@ -873,7 +882,67 @@ public sealed partial class RuleInterfaceTests
             using var onDisk = engine.Check(callerYaml, callerPath);
 
             await Assert.That(onDisk.Diagnostics.Where(x => x.RuleId == "local-action-inputs").Select(x => x.Message))
-                .IsEquivalentTo(["unknown local action input 'extra'; declared inputs are: known", "local action uses must not contain '@ref'"]);
+                .IsEquivalentTo(["unknown local action input 'extra'; declared inputs are: known"]);
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir))
+            {
+                Directory.Delete(rootDir, recursive: true);
+            }
+        }
+    }
+
+    // unpinned-uses owns '@ref' on a local action step. It reports it also when the workflow is not on disk.
+    // GitHub rejects '@ref' on '$/', so that is an error. GitHub reads './' and '../' as a workspace path, which an
+    // earlier step can create, so those stay a warning like a missing local path.
+    [Test]
+    public async Task LintEngine_LocalActionWithAtRef_ReportedOnlyByUnpinnedUses()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-local-action-at-ref-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var workflowsDir = Path.Combine(rootDir, ".github", "workflows");
+        var actionsDir = Path.Combine(rootDir, ".github", "actions", "my-action");
+        Directory.CreateDirectory(Path.Combine(rootDir, ".git"));
+        Directory.CreateDirectory(workflowsDir);
+        Directory.CreateDirectory(actionsDir);
+        var callerPath = Path.Combine(workflowsDir, "caller.yml");
+
+        try
+        {
+            File.WriteAllText(Path.Combine(actionsDir, "action.yml"), NormalizeYaml("""
+            name: My action
+            description: d
+            runs:
+              using: composite
+              steps:
+                - run: echo hi
+                  shell: bash
+            """), Encoding.UTF8);
+
+            var callerYaml = Encoding.UTF8.GetBytes(NormalizeYaml("""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - uses: ./.github/actions/my-action@v1
+                        - uses: $/.github/actions/my-action@v1
+                        - uses: ../my-action@v1
+            """));
+            File.WriteAllBytes(callerPath, callerYaml);
+            var engine = new LintEngine([new LocalActionInputsRule(), new UnpinnedUsesRule()]);
+
+            foreach (var path in new[] { callerPath, "caller.yml" })
+            {
+                using var result = engine.Check(callerYaml, path);
+                (string? RuleId, DiagnosticSeverity Severity, string Message)[] expected =
+                [
+                    ("unpinned-uses", DiagnosticSeverity.Warning, "local action uses must not contain '@ref'"),
+                    ("unpinned-uses", DiagnosticSeverity.Error, "self-repository action uses must not contain '@ref'; '$/' always runs the files of the running commit, so remove '@v1'"),
+                    ("unpinned-uses", DiagnosticSeverity.Warning, "local action uses must not contain '@ref'"),
+                ];
+                await Assert.That(result.Diagnostics.Select(static x => (x.RuleId, x.Severity, x.Message))).IsEquivalentTo(expected);
+            }
         }
         finally
         {

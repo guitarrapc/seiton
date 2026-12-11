@@ -129,7 +129,7 @@ public sealed partial class RuleInterfaceTests
                 reuse:
                     uses: $/.github/workflows/reuse.yml@main
             """,
-            ["is not following the format", "$/.github/workflows/{filename}"]),
+            ["local reusable workflow reference must not contain '@ref'", "remove '@main'"]),
         };
 
         await AssertRuleCases(new ReusableWorkflowRule(), "reusable-workflow", cases);

@@ -79,8 +79,21 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
             }
 
             // Local paths must not contain @ref — validate format before contract
-            if (uses.IndexOf((byte)'@') >= 0
-                || (ActionRefHelpers.IsSelfRepositoryUses(uses) && !IsValidSelfRepositoryWorkflowPath(uses)))
+            var at = uses.LastIndexOf((byte)'@');
+            if (at >= 0)
+            {
+                var usesLocation = BuildUsesLocation(workflowCall);
+                var refLocation = Config.Utf8Yaml is { } source
+                    ? BuildRefLocation(workflowCall.Uses.Slice, uses, source, usesLocation)
+                    : usesLocation;
+                AddJobError(
+                    job,
+                    $"jobs.'{jobId}'.uses local reusable workflow reference must not contain '@ref'; a same-repository call always runs the caller's commit, so remove '{Encoding.UTF8.GetString(uses[at..])}'",
+                    refLocation);
+                return;
+            }
+
+            if (ActionRefHelpers.IsSelfRepositoryUses(uses) && !IsValidSelfRepositoryWorkflowPath(uses))
             {
                 AddReusableWorkflowUsesFormatError(job, workflowCall);
                 return;
@@ -159,16 +172,8 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
             return;
         }
 
-        if (!TryResolveLocalWorkflowPath(uses, out var resolvedPath, out var relativePath, out var invalidRefFormat))
+        if (!TryResolveLocalWorkflowPath(uses, out var resolvedPath, out var relativePath))
         {
-            if (invalidRefFormat)
-            {
-                AddJobError(
-                    job,
-                    $"jobs.'{jobId}'.uses local reusable workflow reference must not contain '@ref'",
-                    BuildUsesLocation(workflowCall));
-            }
-
             return;
         }
 
@@ -429,20 +434,14 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
         }
     }
 
-    private bool TryResolveLocalWorkflowPath(ReadOnlySpan<byte> uses, out string resolvedPath, out string relativePath, out bool invalidRefFormat)
+    private bool TryResolveLocalWorkflowPath(ReadOnlySpan<byte> uses, out string resolvedPath, out string relativePath)
     {
         resolvedPath = string.Empty;
         relativePath = string.Empty;
-        invalidRefFormat = false;
 
+        // The caller reports a reference that contains '@ref' and does not call this.
         if (!ActionRefHelpers.IsLocalReusableWorkflowUses(uses))
         {
-            return false;
-        }
-
-        if (uses.IndexOf((byte)'@') >= 0)
-        {
-            invalidRefFormat = true;
             return false;
         }
 

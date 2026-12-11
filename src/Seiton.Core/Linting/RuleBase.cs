@@ -369,6 +369,44 @@ public abstract class RuleBase : IRule
             EndColumn: range.StartColumn);
     }
 
+    /// <summary>
+    /// Gets the range of the <c>@ref</c> suffix of a <c>uses</c> value, from its last <c>@</c> to the end.
+    /// Returns <paramref name="fallback"/> when there is no <c>@</c> or nothing follows it.
+    /// </summary>
+    protected TextRange BuildRefLocation(Utf8Slice usesValue, ReadOnlySpan<byte> uses, byte[] source, TextRange fallback)
+    {
+        var at = uses.LastIndexOf((byte)'@');
+        if (at < 0 || at + 1 >= uses.Length)
+        {
+            return fallback;
+        }
+
+        return BuildRefLocation(usesValue, at, source, fallback);
+    }
+
+    /// <summary>Gets the range from byte <paramref name="at"/> of a <c>uses</c> value to its end.</summary>
+    protected TextRange BuildRefLocation(Utf8Slice usesValue, int at, byte[] source, TextRange fallback)
+    {
+        var startOffset = usesValue.Offset + at;
+        var endOffset = usesValue.Offset + usesValue.Length;
+        if (startOffset < 0 || endOffset > source.Length || startOffset >= endOffset)
+        {
+            return fallback;
+        }
+
+        var lineStarts = Config.GetLineStarts();
+        var (startLine, startColumn) = ExpressionScanHelpers.OffsetToLineColumn(lineStarts, startOffset);
+        var (endLine, endColumn) = ExpressionScanHelpers.OffsetToLineColumn(lineStarts, endOffset);
+
+        return new TextRange(
+            Start: startOffset,
+            Length: endOffset - startOffset,
+            StartLine: startLine,
+            StartColumn: startColumn,
+            EndLine: endLine,
+            EndColumn: endColumn);
+    }
+
     private protected AstArena Arena => Config.Arena!;
 
     protected static TextRange BuildUsesLocation(ExecActionRef action)

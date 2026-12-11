@@ -45,13 +45,9 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
             return;
         }
 
-        if (!TryResolveLocalActionYamlPath(uses, out var actionYamlPath, out var actionDisplayPath, out var invalidRef))
+        // unpinned-uses reports a local reference that contains '@ref'.
+        if (!TryResolveLocalActionYamlPath(uses, out var actionYamlPath, out var actionDisplayPath))
         {
-            if (invalidRef)
-            {
-                AddStepError(step, "local action uses must not contain '@ref'", BuildUsesLocation(action));
-            }
-
             return;
         }
 
@@ -425,20 +421,13 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
         return true;
     }
 
-    private bool TryResolveLocalActionYamlPath(ReadOnlySpan<byte> uses, out string actionYamlPath, out string displayPath, out bool invalidRefFormat)
+    private bool TryResolveLocalActionYamlPath(ReadOnlySpan<byte> uses, out string actionYamlPath, out string displayPath)
     {
         actionYamlPath = string.Empty;
         displayPath = string.Empty;
-        invalidRefFormat = false;
 
-        if (!ActionRefHelpers.IsLocalActionUses(uses))
+        if (!ActionRefHelpers.IsLocalActionUses(uses) || uses.IndexOf((byte)'@') >= 0)
         {
-            return false;
-        }
-
-        if (uses.IndexOf((byte)'@') >= 0)
-        {
-            invalidRefFormat = true;
             return false;
         }
 

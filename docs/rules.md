@@ -236,7 +236,7 @@ jobs:
 |---|---|---|
 | ✓ | — | ✗ |
 
-Validates reusable workflow call semantics. `with` and `secrets` are only valid under a `uses` job. Reusable-call jobs must not contain incompatible execution keys (`steps`, `container`, `services`, etc.). Same-repository calls using either `./` or `$/` are resolved locally when possible. The self-repository form must be `$/.github/workflows/{filename}` without a subdirectory and is unavailable on GitHub Enterprise Server.
+Validates reusable workflow call semantics. `with` and `secrets` are only valid under a `uses` job. Reusable-call jobs must not contain incompatible execution keys (`steps`, `container`, `services`, etc.). Same-repository calls using either `./` or `$/` are resolved locally when possible. The self-repository form must be `$/.github/workflows/{filename}` without a subdirectory and is unavailable on GitHub Enterprise Server. A same-repository call with an `@ref` suffix is an error at the suffix, because the call always runs the caller's commit. Remove the suffix.
 
 For a local call, an explicit `cache-mode` on the calling job, or inherited from the caller's workflow level, caps what the called workflow may request. GitHub rejects the run when the called workflow asks for more:
 
@@ -2946,7 +2946,12 @@ jobs:
 
 Warns when `uses:` references are not pinned to a full 40-character commit SHA. Mutable refs (`@v4`, `@main`) can be silently updated by the action maintainer.
 
-On GitHub.com, valid self-repository references beginning with `$/` are bound by GitHub to the running workflow or action commit, so they do not require an `@ref` and are not reported as unpinned. They are unavailable on GitHub Enterprise Server. Repository-escaping or link-traversing local paths are diagnosed as invalid.
+On GitHub.com, valid self-repository references beginning with `$/` are bound by GitHub to the running workflow or action commit, so they do not require an `@ref` and are not reported as unpinned. They are unavailable on GitHub Enterprise Server. Repository-escaping or link-traversing local paths are diagnosed as invalid. An `@ref` suffix on a local action step is reported at the suffix:
+
+- `$/`: an error. GitHub runs `$/` at the running commit and does not accept a suffix. Remove it.
+- `./` and `../`: a warning. GitHub reads the whole value, suffix included, as a path in the runner workspace, and an earlier step can check out other files there. Remove the suffix only if no directory has that name. To run an action at another ref, check out that ref and point `./` at the checkout.
+
+[`reusable-workflow`](#reusable-workflow) reports the suffix on a local reusable workflow call.
 
 A workflow step that the [workflow dependency lockfile](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles) (`.github/workflows/actions.lock`) covers is not reported: GitHub runs the commit that the lockfile records.
 

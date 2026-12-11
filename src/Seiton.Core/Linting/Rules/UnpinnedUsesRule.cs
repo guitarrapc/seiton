@@ -111,18 +111,9 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
 
         var uses = workflowCall.Uses.Value;
         var usesLocation = BuildUsesLocation(workflowCall);
+        // ReusableWorkflowRule owns a local reusable workflow reference, also one that contains '@ref'.
         if (IsLocalReusableWorkflowUses(uses))
         {
-            if (uses.IndexOf((byte)'@') >= 0)
-            {
-                var localJobId = job.Id.Decode();
-                var localRefLocation = BuildRefLocation(workflowCall.Uses.Slice, uses, Config.Utf8Yaml, usesLocation);
-                AddJobWarning(
-                    job,
-                    $"jobs.'{localJobId}'.uses local reusable workflow reference must not contain '@ref'",
-                    localRefLocation);
-            }
-
             return;
         }
 
@@ -225,10 +216,24 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
                 return;
             }
 
-            if (uses.IndexOf((byte)'@') >= 0)
+            var at = uses.LastIndexOf((byte)'@');
+            if (at >= 0)
             {
                 var localRefLocation = BuildRefLocation(actionExec.Uses.Slice, uses, Config.Utf8Yaml, usesLocation);
-                AddStepWarning(step, "local action uses must not contain '@ref'", localRefLocation);
+                if (IsSelfRepositoryUses(uses))
+                {
+                    // GitHub rejects a ref on '$/'.
+                    AddStepError(
+                        step,
+                        $"self-repository action uses must not contain '@ref'; '$/' always runs the files of the running commit, so remove '{Encoding.UTF8.GetString(uses[at..])}'",
+                        localRefLocation);
+                }
+                else
+                {
+                    // GitHub reads './' and '../' as a workspace path, which an earlier step can create.
+                    AddStepWarning(step, "local action uses must not contain '@ref'", localRefLocation);
+                }
+
                 return;
             }
 
@@ -460,39 +465,6 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         _lastDecodedUsesText = usesText;
         decodedUsesText = usesText;
         return msg;
-    }
-
-    private TextRange BuildRefLocation(Utf8Slice usesValue, ReadOnlySpan<byte> uses, byte[] source, TextRange fallback)
-    {
-        var at = uses.LastIndexOf((byte)'@');
-        if (at < 0 || at + 1 >= uses.Length)
-        {
-            return fallback;
-        }
-
-        return BuildRefLocation(usesValue, at, source, fallback);
-    }
-
-    private TextRange BuildRefLocation(Utf8Slice usesValue, int at, byte[] source, TextRange fallback)
-    {
-        var startOffset = usesValue.Offset + at;
-        var endOffset = usesValue.Offset + usesValue.Length;
-        if (startOffset < 0 || endOffset > source.Length || startOffset >= endOffset)
-        {
-            return fallback;
-        }
-
-        var lineStarts = Config.GetLineStarts();
-        var (startLine, startColumn) = ExpressionScanHelpers.OffsetToLineColumn(lineStarts, startOffset);
-        var (endLine, endColumn) = ExpressionScanHelpers.OffsetToLineColumn(lineStarts, endOffset);
-
-        return new TextRange(
-            Start: startOffset,
-            Length: endOffset - startOffset,
-            StartLine: startLine,
-            StartColumn: startColumn,
-            EndLine: endLine,
-            EndColumn: endColumn);
     }
 
     private void ValidateLocalActionResolution(StepRef step, ReadOnlySpan<byte> uses, TextRange location)

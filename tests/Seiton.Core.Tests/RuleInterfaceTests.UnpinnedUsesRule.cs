@@ -149,7 +149,7 @@ public sealed partial class RuleInterfaceTests
                     steps:
                         - uses: $/.github/actions/setup@v1
             """,
-            ["local action uses must not contain '@ref'"]),
+            ["self-repository action uses must not contain '@ref'; '$/' always runs the files of the running commit, so remove '@v1'"]),
             new RuleCase(
             "ok-docker-action-reference",
             """
@@ -179,15 +179,25 @@ public sealed partial class RuleInterfaceTests
                     uses: owner/repo/.github/workflows/reusable.yml@main
             """,
             ["not pinned to a full-length commit SHA"]),
+            // reusable-workflow owns '@ref' on a local reusable workflow call.
             new RuleCase(
-            "ng-self-repository-workflow-with-ref",
+            "ok-local-workflow-with-ref-owned-by-reusable-workflow",
+            """
+            on: push
+            jobs:
+                release:
+                    uses: ./.github/workflows/reusable.yml@main
+            """,
+            []),
+            new RuleCase(
+            "ok-self-repository-workflow-with-ref-owned-by-reusable-workflow",
             """
             on: push
             jobs:
                 release:
                     uses: $/.github/workflows/reusable.yml@main
             """,
-            ["local reusable workflow reference must not contain '@ref'"]),
+            []),
             // regression: step without run/uses produces empty uses — should not trigger unpinned-uses rule
             new RuleCase(
             "ok-empty-uses-from-parser-error",
