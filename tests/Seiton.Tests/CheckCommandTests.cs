@@ -236,7 +236,7 @@ public sealed class CheckCommandTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_IncludeActionsNotice_WhenActionsDirExists_WritesEarlyNotice()
     {
         var root = Path.Combine(Path.GetTempPath(), "Seiton.Tests", Guid.NewGuid().ToString("N"));
@@ -307,7 +307,7 @@ public sealed class CheckCommandTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_IncludeActionsNotice_WhenFlagOn_DoesNotWriteNotice()
     {
         var root = Path.Combine(Path.GetTempPath(), "Seiton.Tests", Guid.NewGuid().ToString("N"));
@@ -375,7 +375,7 @@ public sealed class CheckCommandTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_IncludeActionsNotice_WhenNoActionsDir_DoesNotWriteNotice()
     {
         var root = Path.Combine(Path.GetTempPath(), "Seiton.Tests", Guid.NewGuid().ToString("N"));
@@ -433,7 +433,7 @@ public sealed class CheckCommandTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_IncludeActionsNotice_WhenFilesGiven_DoesNotWriteNotice()
     {
         // The root action.yml alone would make no-argument discovery print the notice.

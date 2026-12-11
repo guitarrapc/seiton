@@ -92,6 +92,12 @@ Lint one or more GitHub Actions YAML files. This is the primary user-facing oper
 seiton [FILES...] [FLAGS]
 ```
 
+Arguments after `--` are files, also when they start with `-`:
+
+```sh
+seiton -- -ci.yml
+```
+
 Identical to the default command in check mode. Provided for scripting clarity.
 
 ```sh
@@ -580,18 +586,17 @@ flowchart LR
 
 ### Command-Line
 
-Use `--ignore` with one or more case-insensitive substrings to suppress diagnostics whose messages match:
+Use `--ignore` with one or more case-insensitive substrings to suppress diagnostics whose messages match. The message does not contain the rule ID, so `--ignore 'unpinned-uses'` suppresses nothing:
 
 ```sh
-# Suppress all runner-label warnings
-seiton --ignore 'runner-label'
-
-# Suppress a specific message
-seiton --ignore 'label "self-hosted" is unknown'
+# Suppress the warning for one unknown runner label
+seiton --ignore 'label "my-runner" is unknown'
 
 # Combine multiple patterns
-seiton --ignore 'runner-label' --ignore 'unpinned-uses'
+seiton --ignore 'label "my-runner" is unknown' --ignore 'is not pinned to a full-length commit SHA'
 ```
+
+To turn a rule off, set `rules.<rule-id>.enabled: false` in the [config file](configuration.md#enabling-and-disabling-rules), or use the inline directives below.
 
 ### Inline Directives
 

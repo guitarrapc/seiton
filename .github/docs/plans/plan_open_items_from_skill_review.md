@@ -6,18 +6,18 @@ Fix the problems that the review of the `seiton` skill references found outside 
 
 ## Status
 
-Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of `worktree-skill-review-fixes`, which #249 merged into `main` (`32e9f5c6`). "This branch" in the text below is that branch. R1 is done: #250 merged `claude/fix-spec-cleanup-findings` into `main` on 2026-12-09 (`9f8ceee4`). R6 is done: #252 merged it into `main` on 2026-12-10 (`2215cb2f`). R2 is done: #253 merged the branch `with` into `main` on 2026-12-10 (`fa67b061`). The R2 change also resolves R7. R3 is done on the branch `claude/disable-step-item-line`, which is not merged yet. No other item is started.
+Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of `worktree-skill-review-fixes`, which #249 merged into `main` (`32e9f5c6`). "This branch" in the text below is that branch. R1 is done: #250 merged `claude/fix-spec-cleanup-findings` into `main` on 2026-12-09 (`9f8ceee4`). R6 is done: #252 merged it into `main` on 2026-12-10 (`2215cb2f`). R2 is done: #253 merged the branch `with` into `main` on 2026-12-10 (`fa67b061`). The R2 change also resolves R7. R3 is done: #254 merged the branch `claude/disable-step-item-line` into `main` on 2026-12-11 (`528d4812`). The docs part of R4, R5, and R8 are done on the branch `claude/r4-r5-r8` (2026-12-11), which is not merged yet. The owner has not decided whether `--ignore` should match rule IDs.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
 | R1 | High | **Done** (#250). Merge `claude/fix-spec-cleanup-findings` | Found during the review | No (merged) |
 | R2 | Medium | **Done** (#253). The `checkout-persist-credentials` fix breaks a workflow when a `with:` value is an alias | CLI run on 2026-12-09 | No |
-| R3 | Medium | **Done** (branch `claude/disable-step-item-line`). `disable-step` fails when the range of the step starts on a line with `-` | Linter spec §5.5 "Still open", CLI run on 2026-12-09 | No |
-| R4 | Medium | `docs/usage.md` shows `--ignore` with rule IDs, which hides nothing | Review | No for the docs. **Yes** to make `--ignore` match rule IDs |
-| R5 | Medium | Arguments after `--` are ignored without a message | Review | **Yes** (read them as files, or reject them) |
+| R3 | Medium | **Done** (#254). `disable-step` fails when the range of the step starts on a line with `-` | Linter spec §5.5 "Still open", CLI run on 2026-12-09 | No |
+| R4 | Medium | **Docs done.** `docs/usage.md` shows `--ignore` with rule IDs, which hides nothing | Review | No for the docs. **Yes** to make `--ignore` match rule IDs |
+| R5 | Medium | **Done** (branch `claude/r4-r5-r8`). Arguments after `--` are ignored without a message | Review | No (the owner chose to read them as files) |
 | R6 | Low | **Done** (#252). `forbidden-uses` examples and wording that R1 does not fix | Review | No |
 | R7 | Low | **Done** by R2. An anchored step reused under different shells gets the fix for one shell | Linter spec §5.8.13 "Still open" | No |
-| R8 | Low | CLI tests that change the working directory use different parallel keys | Review | No |
+| R8 | Low | **Done** (branch `claude/r4-r5-r8`). CLI tests that change the working directory use different parallel keys | Review | No |
 
 A related item is in another plan: O3 in `plan_follow_github_actions_spec_open_items.md` (`disable-next-line` and `if-cond` on a `|-` block scalar).
 
@@ -71,7 +71,7 @@ The fix writes an invalid workflow, which DP-SAFE-FIX does not allow.
 
 ### 1.3 R3: `disable-step` and a step range that starts with `-`
 
-**Done** on the branch `claude/disable-step-item-line` (2026-12-11). VYaml gives no start position for a mapping, so the parser keeps the source position of the first key of each step (`StepData.FirstKeyStart`; for a key that is an alias, the position of the alias). `disable-step` finds the dash in front of that key, with only blanks, comments, properties, and `?` between them. When there is no such dash, it searches from the range as before. Linter spec §5.5 has a "Lessons learned" paragraph in place of "Still open". The text below describes Seiton before the change.
+**Done** on the branch `claude/disable-step-item-line` (2026-12-11), merged by #254. VYaml gives no start position for a mapping, so the parser keeps the source position of the first key of each step (`StepData.FirstKeyStart`; for a key that is an alias, the position of the alias). `disable-step` finds the dash in front of that key, with only blanks, comments, properties, and `?` between them. When there is no such dash, it searches from the range as before. Linter spec §5.5 has a "Lessons learned" paragraph in place of "Still open". The text below describes Seiton before the change.
 
 **Seiton today.** `disable-step` finds the step item by walking up from the first line of the range of the step. That range covers one key or value of the step (Linter spec §5.5). When its first line starts with `-`, that line is taken for the step item. Two forms do this:
 
@@ -97,6 +97,8 @@ Another option is to set the range of a `wait` step to its key, as for `wait-all
 
 ### 1.4 R4: `--ignore` examples with rule IDs
 
+**Docs done** on the branch `claude/r4-r5-r8` (2026-12-11). The examples in `docs/usage.md` use message text. The section says that a rule ID suppresses nothing, and points to `rules.<rule-id>.enabled: false` and the inline directives. Checked with the CLI: `--ignore 'label "my-runner" is unknown'` and `--ignore 'is not pinned to a full-length commit SHA'` suppress their warnings, and `--ignore runner-label` and `--ignore unpinned-uses` suppress nothing. The owner decision on rule IDs is still open. The text below describes the docs before the change.
+
 **Seiton today.** `--ignore` hides a diagnostic when its message contains the text (`DiagnosticsIgnoreFilter.IsMessageIgnored`, called from `CheckCommand.cs` and `FixCommand.cs`). A message does not contain the rule ID. `docs/usage.md` shows `seiton --ignore 'runner-label'` and `seiton --ignore 'runner-label' --ignore 'unpinned-uses'`. These hide nothing. Checked on 2026-12-09: with `--ignore unpinned-uses`, the `unpinned-uses` warning is still reported.
 
 **Change.** Replace the two examples with message text. Show how to turn a rule off: `rules.<id>.enabled: false` in the config file, or an inline directive. The skill reference `inline-suppression.md` already describes `--ignore` correctly.
@@ -106,6 +108,8 @@ If `--ignore` should also match the rule ID, that is a behavior change that hide
 **Tests.** None for the docs. If `--ignore` changes, add a process test for a rule ID.
 
 ### 1.5 R5: Arguments after `--`
+
+**Done** on the branch `claude/r4-r5-r8` (2026-12-11). The owner chose to read the arguments after `--` as files. The root command and `check` add `ConsoleAppContext.EscapedArguments` after `FILES`, in check and fix mode. CLI spec §1.1 and §5 and `docs/usage.md` say so. `CliEndOfOptionsTests` runs `seiton -- -ci.yml`, `seiton check -- -ci.yml`, `seiton --fix --dry-run -- -ci.yml`, and `seiton a.yml -- -b.yml` in a directory without workflows. The text below describes Seiton before the change.
 
 **Seiton today.** The CLI framework keeps the arguments after `--` apart, and Seiton never reads them. `seiton -- ci.yml` ignores `ci.yml` and looks for workflows from the current directory. Checked on 2026-12-09 in a directory without workflows: the CLI printed "no workflow files found" and exited with 0. A CI script that puts `--` before a file name that starts with `-` lints nothing and passes.
 
@@ -144,6 +148,10 @@ If `--ignore` should also match the rule ID, that is a behavior change that hide
 
 ### 1.8 R8: Parallel keys of CLI tests
 
+**Done** on the branch `claude/r4-r5-r8` (2026-12-11). Every test that changes the working directory or the environment uses the key `ProcessState`. The four `CheckCommandTests` tests that change the working directory and `FeedbackMigrationCliTests` also redirect the console, so they use `[NotInParallel(["Console", "ProcessState"])]`. TUnit 1.12.111 has no constructor that takes two strings, so the keys are passed as an array. A probe test checked that a test with both keys does not run at the same time as a test with either key, and that tests without a key do run at the same time. The full `dotnet test` passed 3 times in a row.
+
+Still open: many tests without a key read the working directory or the environment, for example `FixCommand.RunAsync` with `config: null`, which finds the config file from the working directory. They can run while a `ProcessState` test changes that state. No failure was seen. The text below describes the tests before the change.
+
 **Seiton today.** TUnit runs tests with different `NotInParallel` keys at the same time. These tests change process state under different keys:
 
 - `CheckCommandTests` sets `Environment.CurrentDirectory` under the key `Console`.
@@ -162,11 +170,11 @@ Two of them can run at the same time, and a test can then find the config file o
 |---|---|---|
 | 1 | R1 (done, #250) | Removes the conflicts before other work changes the same files |
 | 2 | R2 (done, #253) | The fix writes an invalid workflow |
-| 3 | R3 (done, branch `claude/disable-step-item-line`) | A documented directive fails on an ordinary form |
-| 4 | R4 | The docs show commands that do nothing |
+| 3 | R3 (done, #254) | A documented directive fails on an ordinary form |
+| 4 | R4 (docs done) | The docs show commands that do nothing |
 | 5 | R6 (done, #252) | After R1 |
-| 6 | R5 | After the owner decides |
-| 7 | R7 (done by R2), R8 | Rare input, or no failure seen |
+| 6 | R5 (done, branch `claude/r4-r5-r8`) | After the owner decides |
+| 7 | R7 (done by R2), R8 (done, branch `claude/r4-r5-r8`) | Rare input, or no failure seen |
 
 ## 3. Not planned
 

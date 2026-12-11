@@ -55,8 +55,12 @@ internal class SeitonCli
         bool enablePinNetwork = false,
         bool enableImageNetwork = false,
         bool includeActions = false,
+        ConsoleAppContext context = default!,
         [Argument] params string[] files)
     {
+        // The arguments after -- are files, also when they start with -.
+        files = [.. files, .. context.EscapedArguments];
+
         if (!fix && (dryRun || showDiff || check || enablePinNetwork || enableImageNetwork))
         {
             Console.Error.WriteLine("--dry-run, --show-diff, --check, --enable-pin-network, and --enable-image-network require --fix on the root command");
@@ -105,8 +109,12 @@ internal class SeitonCli
         bool verbose = false,
         bool skipAgenticWorkflows = false,
         bool includeActions = false,
+        ConsoleAppContext context = default!,
         [Argument] params string[] files)
     {
+        // The arguments after -- are files, also when they start with -.
+        files = [.. files, .. context.EscapedArguments];
+
         if (!OutputFormatParser.TryParse(format ?? "text", out var outputFormat))
         {
             Console.Error.WriteLine("Invalid --format. Valid values: text, json, sarif, github-actions, flow-json, flow-mermaid");
