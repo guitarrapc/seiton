@@ -275,7 +275,30 @@ Rules that perform filesystem-backed local resolution (`unpinned-uses`, `reusabl
 
 **Still open**: `./` resolves from the directory above the last `/.github/` even when no repository contains that directory. A file reaches this when it is in a repository nested inside that `.github` directory, for example a submodule at `vendor/lib` in an organization's `.github` checkout, or a clone at `.github/repo` under a directory that is not a repository. Seiton can then report an existing path as missing. The layouts are rare, so this is not fixed.
 
-**Still open**: the output resolver for local actions checks a resolved `$/` path against the base of `./`. In a nested copy of a repository, such as a test fixture, that base is the copy. The outputs of a `$/` action outside the copy are then not read, so `expr-undefined-var` does not report a read of an output that the action does not define. The input is rare, so it is not fixed.
+The start of a path and the bound of the traversal guard are different:
+
+| Prefix | Start | Bound |
+|---|---|---|
+| `$/` | The repository root | The repository root |
+| `./` | The base of `./` (above) | The base of `./` |
+| `../` | The analyzed file's directory | The base of `./` |
+
+The bound of `$/` is the repository root because GitHub reads `$/path` from a repository at a commit, not from the workspace. The GitHub runner (`ActionManager`) chooses that repository by how the file with the reference was loaded:
+
+| Where the `$/` step reference is | Repository and commit that `$/` reads |
+|---|---|
+| A step of a workflow, also a reusable workflow | The workflow file that defines the job: `job.workflow_repository` at `job.workflow_sha`. In a reusable workflow these are the called workflow's, and `github.workflow_sha` is the caller's |
+| A composite action loaded as `{owner}/{repo}@{ref}` | That action's repository at the ref that loaded it |
+| A composite action loaded with `$/` | The same repository and commit as the `$/` that loaded it |
+| A composite action loaded with `./` | The workflow file that defines the job, as in the first row. It is not the repository that the workspace holds |
+
+A `$/` reusable workflow call (`jobs.<job_id>.uses`) reads the calling workflow's repository at the same commit.
+
+Seiton lints a file in its own repository, so every row reads from the repository root of the linted file. The first and last rows can differ from that when a reusable workflow or a `./` action comes from another repository; Seiton does not know the caller, as for `./`. A nested copy of a repository does not narrow `$/`.
+
+The guard checks each entry on the way to the file that Seiton reads, the metadata file that it selects in an action directory included. The resolvers cache results by full path, which `$/` and `./` can share, so each prefix checks its bound before the cache is read.
+
+Lesson learned: the output resolver for local actions once checked a resolved `$/` path against the base of `./`. In a nested copy of a repository, such as a test fixture, that base is the copy. It did not read the outputs of a `$/` action outside the copy, so `expr-undefined-var` did not report a read of an output that the action does not define, while `local-action-inputs` read the same action. After that fix, the cache by full path still gave the result of a `./../..` path outside the copy to a `$/` path to the same directory, and the reverse. The reparse point check of `$/` also stopped at the action directory, so `local-action-inputs` and the output resolver read an `action.yml` that was a symbolic link to a file outside the repository.
 
 #### 4.5.3 Expressions in Quoted Scalars
 

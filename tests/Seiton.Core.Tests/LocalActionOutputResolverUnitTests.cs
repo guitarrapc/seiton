@@ -162,6 +162,152 @@ public sealed class LocalActionOutputResolverUnitTests
         }
     }
 
+    // A copy of a repository, such as a test fixture, is nested in a Git repository.
+    // GitHub reads $/ from the root of the Git repository, so the action outside the copy is read.
+    // ./ still starts at the copy.
+    [Test]
+    public async Task ResolveOutputNames_NestedGithubFixture_DistinguishesWorkspaceAndSelfRepositoryRoots()
+    {
+        var gitRepositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(gitRepositoryRoot, ".git"));
+            var fixtureRoot = Path.Combine(gitRepositoryRoot, "fixtures", "sample");
+            var gitActionDirectory = Path.Combine(gitRepositoryRoot, ".github", "actions", "sample");
+            var fixtureActionDirectory = Path.Combine(fixtureRoot, ".github", "actions", "sample");
+            Directory.CreateDirectory(gitActionDirectory);
+            Directory.CreateDirectory(fixtureActionDirectory);
+            File.WriteAllText(Path.Combine(gitActionDirectory, "action.yml"), BuildActionYaml("self_repository_output"));
+            File.WriteAllText(Path.Combine(fixtureActionDirectory, "action.yml"), BuildActionYaml("workspace_output"));
+
+            var workflowPath = Path.Combine(fixtureRoot, ".github", "workflows", "caller.yml");
+            var resolver = new LocalActionOutputResolver(workflowPath);
+
+            var workspaceResolved = resolver.ResolveOutputNames("./.github/actions/sample"u8);
+            var selfRepositoryResolved = resolver.ResolveOutputNames("$/.github/actions/sample"u8);
+
+            await Assert.That(workspaceResolved).IsNotNull();
+            await Assert.That(workspaceResolved![0]).IsEqualTo("workspace_output");
+            await Assert.That(selfRepositoryResolved).IsNotNull();
+            await Assert.That(selfRepositoryResolved![0]).IsEqualTo("self_repository_output");
+        }
+        finally
+        {
+            TryDeleteDirectory(gitRepositoryRoot);
+        }
+    }
+
+    // ./../../.github/actions/sample and $/.github/actions/sample give the same full path, but only $/ is in its bound.
+    // The cache must not give the result of one prefix to the other, in either order.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ResolveOutputNames_NestedGithubFixture_SamePathOutsideCopyKeepsBoundOfEachPrefix(bool dotSlashFirst)
+    {
+        var gitRepositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(gitRepositoryRoot, ".git"));
+            var gitActionDirectory = Path.Combine(gitRepositoryRoot, ".github", "actions", "sample");
+            Directory.CreateDirectory(gitActionDirectory);
+            File.WriteAllText(Path.Combine(gitActionDirectory, "action.yml"), BuildActionYaml("self_repository_output"));
+
+            var workflowPath = Path.Combine(gitRepositoryRoot, "fixtures", "sample", ".github", "workflows", "caller.yml");
+            var resolver = new LocalActionOutputResolver(workflowPath);
+
+            string[]? dotSlashResolved;
+            string[]? selfRepositoryResolved;
+            if (dotSlashFirst)
+            {
+                dotSlashResolved = resolver.ResolveOutputNames("./../../.github/actions/sample"u8);
+                selfRepositoryResolved = resolver.ResolveOutputNames("$/.github/actions/sample"u8);
+            }
+            else
+            {
+                selfRepositoryResolved = resolver.ResolveOutputNames("$/.github/actions/sample"u8);
+                dotSlashResolved = resolver.ResolveOutputNames("./../../.github/actions/sample"u8);
+            }
+
+            await Assert.That(dotSlashResolved).IsNull();
+            await Assert.That(selfRepositoryResolved).IsNotNull();
+            await Assert.That(selfRepositoryResolved![0]).IsEqualTo("self_repository_output");
+        }
+        finally
+        {
+            TryDeleteDirectory(gitRepositoryRoot);
+        }
+    }
+
+    // The directory is in the repository, but the action.yml in it is a symbolic link to a file outside.
+    // $/ must not read that file, also when ./ read the same directory first and cached its outputs.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ResolveOutputNames_SelfRepositoryMetadataFileIsSymbolicLink_ReturnsNull(bool dotSlashFirst)
+    {
+        var testRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var repositoryRoot = Path.Combine(testRoot, "repository");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(repositoryRoot, ".git"));
+            Directory.CreateDirectory(Path.Combine(testRoot, "outside"));
+            var outsideMetadata = Path.Combine(testRoot, "outside", "action.yml");
+            File.WriteAllText(outsideMetadata, BuildActionYaml("outside_output"));
+            var actionDirectory = Path.Combine(repositoryRoot, ".github", "actions", "sample");
+            Directory.CreateDirectory(actionDirectory);
+            if (!TryCreateFileSymbolicLink(Path.Combine(actionDirectory, "action.yml"), outsideMetadata))
+            {
+                Skip.Test("Creating symbolic links is not permitted in this environment.");
+            }
+
+            var workflowPath = Path.Combine(repositoryRoot, ".github", "workflows", "caller.yml");
+            var resolver = new LocalActionOutputResolver(workflowPath);
+            if (dotSlashFirst)
+            {
+                resolver.ResolveOutputNames("./.github/actions/sample"u8);
+            }
+
+            var resolved = resolver.ResolveOutputNames("$/.github/actions/sample"u8);
+
+            await Assert.That(resolved).IsNull();
+        }
+        finally
+        {
+            TryDeleteDirectory(testRoot);
+        }
+    }
+
+    // The bound of $/ is the root of the Git repository, so a path above it is still rejected.
+    // The bound of ./ stays at the copy.
+    [Test]
+    [Arguments("$/../outside")]
+    [Arguments("./../../.github/actions/sample")]
+    public async Task ResolveOutputNames_NestedGithubFixture_RejectsPathAboveItsRoot(string uses)
+    {
+        var parent = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var gitRepositoryRoot = Path.Combine(parent, "repository");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(gitRepositoryRoot, ".git"));
+            Directory.CreateDirectory(Path.Combine(parent, "outside"));
+            File.WriteAllText(Path.Combine(parent, "outside", "action.yml"), BuildActionYaml("outside_output"));
+            var gitActionDirectory = Path.Combine(gitRepositoryRoot, ".github", "actions", "sample");
+            Directory.CreateDirectory(gitActionDirectory);
+            File.WriteAllText(Path.Combine(gitActionDirectory, "action.yml"), BuildActionYaml("self_repository_output"));
+
+            var workflowPath = Path.Combine(gitRepositoryRoot, "fixtures", "sample", ".github", "workflows", "caller.yml");
+            var resolver = new LocalActionOutputResolver(workflowPath);
+
+            var resolved = resolver.ResolveOutputNames(System.Text.Encoding.UTF8.GetBytes(uses));
+
+            await Assert.That(resolved).IsNull();
+        }
+        finally
+        {
+            TryDeleteDirectory(parent);
+        }
+    }
+
     [Test]
     public async Task ResolveOutputNames_EquivalentGithubActionPaths_UsesCachedResolvedOutputs()
     {
@@ -294,6 +440,19 @@ public sealed class LocalActionOutputResolverUnitTests
                 - run: echo ok
                   shell: bash
             """;
+    }
+
+    private static bool TryCreateFileSymbolicLink(string linkPath, string targetPath)
+    {
+        try
+        {
+            File.CreateSymbolicLink(linkPath, targetPath);
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+        {
+            return false;
+        }
     }
 
     private static void TryDeleteDirectory(string path)

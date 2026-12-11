@@ -116,6 +116,47 @@ public sealed class LocalReusableWorkflowOutputResolverUnitTests
         }
     }
 
+    // ./../../.github/workflows/reusable.yml and $/.github/workflows/reusable.yml give the same full path, but only $/ is in its bound.
+    // The cache must not give the result of one prefix to the other, in either order.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ResolveOutputNames_NestedGithubFixture_SamePathOutsideCopyKeepsBoundOfEachPrefix(bool dotSlashFirst)
+    {
+        var gitRepositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(gitRepositoryRoot, ".git"));
+            var gitWorkflowDirectory = Path.Combine(gitRepositoryRoot, ".github", "workflows");
+            Directory.CreateDirectory(gitWorkflowDirectory);
+            File.WriteAllText(Path.Combine(gitWorkflowDirectory, "reusable.yml"), BuildReusableWorkflowYaml("self_repository_output"));
+
+            var callerPath = Path.Combine(gitRepositoryRoot, "fixtures", "sample", ".github", "workflows", "caller.yml");
+            var resolver = new LocalReusableWorkflowOutputResolver(callerPath);
+
+            string[]? dotSlashResolved;
+            string[]? selfRepositoryResolved;
+            if (dotSlashFirst)
+            {
+                dotSlashResolved = resolver.ResolveOutputNames("./../../.github/workflows/reusable.yml"u8);
+                selfRepositoryResolved = resolver.ResolveOutputNames("$/.github/workflows/reusable.yml"u8);
+            }
+            else
+            {
+                selfRepositoryResolved = resolver.ResolveOutputNames("$/.github/workflows/reusable.yml"u8);
+                dotSlashResolved = resolver.ResolveOutputNames("./../../.github/workflows/reusable.yml"u8);
+            }
+
+            await Assert.That(dotSlashResolved).IsNull();
+            await Assert.That(selfRepositoryResolved).IsNotNull();
+            await Assert.That(selfRepositoryResolved![0]).IsEqualTo("self_repository_output");
+        }
+        finally
+        {
+            TryDeleteDirectory(gitRepositoryRoot);
+        }
+    }
+
     [Test]
     public async Task ResolveOutputNames_NonAsciiWorkflowPath_ResolvesUtf8Path()
     {

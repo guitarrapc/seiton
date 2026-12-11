@@ -68,34 +68,28 @@ internal sealed class LocalReusableWorkflowOutputResolver
             return cached;
         }
 
-        // Normalize to full path for cache key to maximize cache hits when
-        // semantically equivalent paths differ in raw form (e.g., extra ./ segments).
-        var normalizedKey = NormalizeCacheKey(relativePath);
-        if (normalizedKey is not null && _cache.TryGetValue(normalizedKey, out cached))
+        // The bound depends on the prefix, so check it before the cache that all prefixes share by full path.
+        var resolvedPath = ResolveWithinBound(relativePath);
+        if (resolvedPath is null)
+        {
+            _cache[relativePath] = null;
+            return null;
+        }
+
+        if (_cache.TryGetValue(resolvedPath, out cached))
         {
             _cache[relativePath] = cached;
             return cached;
         }
 
-        var result = ResolveAndParse(relativePath, out var resolvedPath);
+        var result = Parse(resolvedPath);
         _cache[relativePath] = result;
-        if (normalizedKey is not null
-            && !string.Equals(normalizedKey, relativePath, StringComparison.Ordinal))
-        {
-            _cache[normalizedKey] = result;
-        }
-
-        if (resolvedPath is not null
-            && !string.Equals(resolvedPath, relativePath, StringComparison.Ordinal)
-            && !string.Equals(resolvedPath, normalizedKey, StringComparison.Ordinal))
-        {
-            _cache[resolvedPath] = result;
-        }
-
+        _cache[resolvedPath] = result;
         return result;
     }
 
-    private string? NormalizeCacheKey(string relativePath)
+    /// <summary>Returns the full path of <paramref name="relativePath"/>, or null when it is outside the base directory of its prefix.</summary>
+    private string? ResolveWithinBound(string relativePath)
     {
         var baseDirectory = ResolveLocalReferenceBaseDirectory(relativePath);
         if (string.IsNullOrEmpty(baseDirectory))
@@ -103,20 +97,7 @@ internal sealed class LocalReusableWorkflowOutputResolver
             return null;
         }
 
-        return ActionRefHelpers.NormalizeFullPath(baseDirectory, relativePath);
-    }
-
-    private string[]? ResolveAndParse(string relativePath, out string? resolvedPath)
-    {
-        resolvedPath = null;
-
-        var baseDirectory = ResolveLocalReferenceBaseDirectory(relativePath);
-        if (string.IsNullOrEmpty(baseDirectory))
-        {
-            return null;
-        }
-
-        resolvedPath = ActionRefHelpers.NormalizeFullPath(baseDirectory, relativePath);
+        var resolvedPath = ActionRefHelpers.NormalizeFullPath(baseDirectory, relativePath);
         if (resolvedPath is null)
         {
             return null;
@@ -129,11 +110,11 @@ internal sealed class LocalReusableWorkflowOutputResolver
         var isTraversal = string.Equals(relativeToBase, "..", StringComparison.Ordinal)
             || relativeToBase.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
             || relativeToBase.StartsWith($"..{Path.AltDirectorySeparatorChar}", StringComparison.Ordinal);
-        if (isTraversal || Path.IsPathRooted(relativeToBase))
-        {
-            return null;
-        }
+        return isTraversal || Path.IsPathRooted(relativeToBase) ? null : resolvedPath;
+    }
 
+    private static string[]? Parse(string resolvedPath)
+    {
         if (!File.Exists(resolvedPath))
         {
             return null;
