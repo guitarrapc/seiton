@@ -318,7 +318,7 @@ Pattern matching used in configuration values differs by use case.
 | `fix.pinning.ignore-actions` | `WildcardMatch` (char) | `*` = any sequence, `?` = any single character. Regex is not used |
 | `fix.images.ignore-images` | `GlobMatch` | Same as `exclusions[].file` |
 | `rules.forbidden-uses.deny/allow` | `WildcardMatchUsesPolicy` (byte) | `*` can cross path separators `/`; `?` = any single character |
-| CLI `--ignore` | `string.Contains` | Substring match, case-insensitive |
+| CLI `--ignore` | `string.Contains` (message), `string.Equals` (rule ID) | Substring match on the message, or exact match on the rule ID. Both case-insensitive |
 | `fix.pinning.exclude-branches` | `string.Equals` | Exact match, ordinal |
 
 `WildcardMatch` and `WildcardMatchUsesPolicy` use the same algorithm, a two-pointer implementation with star-index backtracking, with `char` and `byte` overloads. They are implemented as shared logic in `ActionRefHelpers`. The algorithm is deterministic and does not have exponential blow-up, so there is no ReDoS risk.

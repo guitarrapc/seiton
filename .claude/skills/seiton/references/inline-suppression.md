@@ -45,4 +45,4 @@ steps:
 
 ## `--ignore`
 
-`seiton --ignore <text>` hides each diagnostic whose message contains `<text>` (case-insensitive). You can give it more than one time. It changes no file and no config.
+`seiton --ignore <text>` hides each diagnostic whose message contains `<text>`, or whose rule ID is `<text>` (case-insensitive). Part of a rule ID matches only the message. `syntax-check` is not a rule ID, so `--ignore syntax-check` hides nothing. You can give it more than one time. It changes no config. With `--fix`, a hidden diagnostic is not fixed, and the other fixes still apply.

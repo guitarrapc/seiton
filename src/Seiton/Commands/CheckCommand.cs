@@ -343,7 +343,7 @@ internal static class CheckCommand
         // Apply ignore patterns
         if (ignore.Length > 0)
         {
-            allDiagnostics.RemoveAll(d => DiagnosticsIgnoreFilter.IsMessageIgnored(ignore, d.Message));
+            allDiagnostics.RemoveAll(d => DiagnosticsIgnoreFilter.IsIgnored(ignore, d.Message, d.RuleId));
         }
 
         // Apply min-severity filter

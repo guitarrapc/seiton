@@ -16,7 +16,7 @@ Arguments:
 Options:
   -c, --config <string?>       Path to config file. Auto-discovered from .github/seiton.yaml in the current directory if omitted. [Default: null]
   --stdin-filename <string>    Filename used when reading from stdin (-). [Default: @"<stdin>"]
-  --ignore <string[]?>         Substring patterns for messages to ignore (case-insensitive). [Default: null]
+  --ignore <string[]?>         Substring patterns for messages, or whole rule IDs (not syntax-check), to ignore (case-insensitive). Ignored diagnostics are not reported or fixed. [Default: null]
   --min-severity <string?>     Minimum severity to report: error | warning | info. [Default: null]
   --format <string?>           Output format: text | json | sarif | github-actions | flow-json | flow-mermaid (flow formats are check-only). Defaults to text outside GitHub Actions when SEITON_FORMAT is unset. [Default: null]
   --oneline                    Print each diagnostic on a single line.
@@ -339,7 +339,7 @@ Installed skill files include a `SKILL.md` (agent instruction manifest) and `ref
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--ignore` | `string[]` | (none) | Case-insensitive substring patterns for messages to ignore. Repeatable. |
+| `--ignore` | `string[]` | (none) | Case-insensitive substring patterns for messages, or whole rule IDs (not `syntax-check`), to ignore. Ignored diagnostics are not reported or fixed. Repeatable. |
 | `--min-severity` | `error\|warning\|info` | (none) | Suppress diagnostics below this severity. |
 | `--fix` | `bool` | `false` | Run in fix mode on the root command. |
 
@@ -586,17 +586,24 @@ flowchart LR
 
 ### Command-Line
 
-Use `--ignore` with one or more case-insensitive substrings to suppress diagnostics whose messages match. The message does not contain the rule ID, so `--ignore 'unpinned-uses'` suppresses nothing:
+Use `--ignore` with one or more patterns to suppress diagnostics (case-insensitive). A pattern suppresses a diagnostic when the message contains it, or when it is the whole rule ID. Part of a rule ID matches only the message, so `--ignore 'unpinned'` does not suppress every `unpinned-uses` diagnostic:
 
 ```sh
+# Suppress every diagnostic of one rule
+seiton --ignore 'unpinned-uses'
+
 # Suppress the warning for one unknown runner label
 seiton --ignore 'label "my-runner" is unknown'
 
 # Combine multiple patterns
-seiton --ignore 'label "my-runner" is unknown' --ignore 'is not pinned to a full-length commit SHA'
+seiton --ignore 'runner-no-latest' --ignore 'label "my-runner" is unknown'
 ```
 
-To turn a rule off, set `rules.<rule-id>.enabled: false` in the [config file](configuration.md#enabling-and-disabling-rules), or use the inline directives below.
+`syntax-check` is only the label of parser diagnostics, not a rule ID, so `--ignore 'syntax-check'` suppresses nothing.
+
+With `--fix`, an ignored diagnostic is not fixed either: `--fix` does not write its fix, `--dry-run` does not show it, and `--fix --check` does not count it. The fixes of other diagnostics still apply.
+
+To turn a rule off for every run, set `rules.<rule-id>.enabled: false` in the [config file](configuration.md#enabling-and-disabling-rules), or use the inline directives below.
 
 ### Inline Directives
 
