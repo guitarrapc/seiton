@@ -463,17 +463,16 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
         {
             var yml = Path.Combine(resolvedPath, "action.yml");
             var yaml = Path.Combine(resolvedPath, "action.yaml");
-            if (File.Exists(yml))
-            {
-                actionYamlPath = yml;
-                displayPath = usesStr + "/action.yml";
-                return true;
-            }
+            var (selectedPath, selectedName) = File.Exists(yml) ? (yml, "action.yml")
+                : File.Exists(yaml) ? (yaml, "action.yaml")
+                : (null, null);
 
-            if (File.Exists(yaml))
+            // NormalizeFullPath checks a $/ path up to the directory. The metadata file in it can be a reparse point too.
+            if (selectedPath is not null
+                && (!ActionRefHelpers.IsSelfRepositoryUses(uses) || ActionRefHelpers.IsPathWithinBaseDirectory(baseDirectory, selectedPath)))
             {
-                actionYamlPath = yaml;
-                displayPath = usesStr + "/action.yaml";
+                actionYamlPath = selectedPath;
+                displayPath = usesStr + "/" + selectedName;
                 return true;
             }
         }

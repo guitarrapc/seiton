@@ -90,14 +90,28 @@ internal sealed class LocalActionOutputResolver
 
         // Guard against path traversal. The bound of $/ is the repository root that it starts from.
         // ../ starts at this file's directory. The bound of ./ and ../ is the root that ./ starts from, because a ../ path can leave the file's directory and still stay in the repository.
-        var traversalBase = relativePath.StartsWith("$/", StringComparison.Ordinal)
+        var isSelfRepository = relativePath.StartsWith("$/", StringComparison.Ordinal);
+        var traversalBase = isSelfRepository
             ? baseDirectory
             : ActionRefHelpers.SelectLocalReferenceRoot(_githubDirectoryRoot, _repositoryRoot) ?? baseDirectory;
         var relativeToBase = Path.GetRelativePath(traversalBase, resolvedPath);
         var isTraversal = string.Equals(relativeToBase, "..", StringComparison.Ordinal)
             || relativeToBase.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
             || relativeToBase.StartsWith($"..{Path.AltDirectorySeparatorChar}", StringComparison.Ordinal);
-        return isTraversal || Path.IsPathRooted(relativeToBase) ? null : resolvedPath;
+        if (isTraversal || Path.IsPathRooted(relativeToBase))
+        {
+            return null;
+        }
+
+        // NormalizeFullPath checks a $/ path up to the directory. The metadata file in it can be a reparse point too.
+        if (isSelfRepository
+            && FindActionYaml(resolvedPath) is { } actionYamlPath
+            && !ActionRefHelpers.IsPathWithinBaseDirectory(baseDirectory, actionYamlPath))
+        {
+            return null;
+        }
+
+        return resolvedPath;
     }
 
     private static string[]? Parse(string resolvedPath)

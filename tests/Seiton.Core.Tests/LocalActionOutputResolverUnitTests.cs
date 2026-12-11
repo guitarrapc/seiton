@@ -238,6 +238,45 @@ public sealed class LocalActionOutputResolverUnitTests
         }
     }
 
+    // The directory is in the repository, but the action.yml in it is a symbolic link to a file outside.
+    // $/ must not read that file, also when ./ read the same directory first and cached its outputs.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ResolveOutputNames_SelfRepositoryMetadataFileIsSymbolicLink_ReturnsNull(bool dotSlashFirst)
+    {
+        var testRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var repositoryRoot = Path.Combine(testRoot, "repository");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(repositoryRoot, ".git"));
+            Directory.CreateDirectory(Path.Combine(testRoot, "outside"));
+            var outsideMetadata = Path.Combine(testRoot, "outside", "action.yml");
+            File.WriteAllText(outsideMetadata, BuildActionYaml("outside_output"));
+            var actionDirectory = Path.Combine(repositoryRoot, ".github", "actions", "sample");
+            Directory.CreateDirectory(actionDirectory);
+            if (!TryCreateFileSymbolicLink(Path.Combine(actionDirectory, "action.yml"), outsideMetadata))
+            {
+                Skip.Test("Creating symbolic links is not permitted in this environment.");
+            }
+
+            var workflowPath = Path.Combine(repositoryRoot, ".github", "workflows", "caller.yml");
+            var resolver = new LocalActionOutputResolver(workflowPath);
+            if (dotSlashFirst)
+            {
+                resolver.ResolveOutputNames("./.github/actions/sample"u8);
+            }
+
+            var resolved = resolver.ResolveOutputNames("$/.github/actions/sample"u8);
+
+            await Assert.That(resolved).IsNull();
+        }
+        finally
+        {
+            TryDeleteDirectory(testRoot);
+        }
+    }
+
     // The bound of $/ is the root of the Git repository, so a path above it is still rejected.
     // The bound of ./ stays at the copy.
     [Test]
@@ -401,6 +440,19 @@ public sealed class LocalActionOutputResolverUnitTests
                 - run: echo ok
                   shell: bash
             """;
+    }
+
+    private static bool TryCreateFileSymbolicLink(string linkPath, string targetPath)
+    {
+        try
+        {
+            File.CreateSymbolicLink(linkPath, targetPath);
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+        {
+            return false;
+        }
     }
 
     private static void TryDeleteDirectory(string path)

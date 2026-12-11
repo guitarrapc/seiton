@@ -52,6 +52,63 @@ public sealed partial class RuleInterfaceTests
         }
     }
 
+    // The directory is in the repository, but the action.yml in it is a symbolic link to a file outside, so the rule must not read it.
+    [Test]
+    public async Task LocalActionInputsRule_SelfRepositoryMetadataFileIsSymbolicLink_DoesNotReadIt()
+    {
+        var testRoot = Path.Combine(Path.GetTempPath(), "seiton-self-action-" + Guid.NewGuid().ToString("N"));
+        var repositoryRoot = Path.Combine(testRoot, "repository");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(repositoryRoot, ".git"));
+            Directory.CreateDirectory(Path.Combine(testRoot, "outside"));
+            var outsideMetadata = Path.Combine(testRoot, "outside", "action.yml");
+            File.WriteAllText(outsideMetadata, """
+            name: Required input
+            description: Test action
+            inputs:
+              target:
+                required: true
+            runs:
+              using: composite
+              steps:
+                - run: echo ok
+                  shell: bash
+            """, Encoding.UTF8);
+            var actionDirectory = Path.Combine(repositoryRoot, ".github", "actions", "required-input");
+            var workflowDirectory = Path.Combine(repositoryRoot, ".github", "workflows");
+            Directory.CreateDirectory(actionDirectory);
+            Directory.CreateDirectory(workflowDirectory);
+            try
+            {
+                File.CreateSymbolicLink(Path.Combine(actionDirectory, "action.yml"), outsideMetadata);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+            {
+                Skip.Test("Creating symbolic links is not permitted in this environment.");
+            }
+
+            var callerPath = Path.Combine(workflowDirectory, "caller.yml");
+            File.WriteAllText(callerPath, """
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: $/.github/actions/required-input
+            """, Encoding.UTF8);
+
+            using var result = new LintEngine([new LocalActionInputsRule()])
+                .Check(File.ReadAllBytes(callerPath), callerPath);
+
+            await Assert.That(result.Diagnostics.Any(x => x.RuleId == "local-action-inputs")).IsFalse();
+        }
+        finally
+        {
+            TryDeleteDirectory(testRoot);
+        }
+    }
+
     [Test]
     public async Task LocalActionInputsRule_SelfRepositoryReferenceWithNonAsciiPath_ValidatesContract()
     {

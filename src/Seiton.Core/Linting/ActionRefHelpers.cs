@@ -687,7 +687,8 @@ internal static class ActionRefHelpers
         }
     }
 
-    private static bool IsPathWithinBaseDirectory(string baseDirectory, string fullPath)
+    /// <summary>Whether <paramref name="fullPath"/> is under <paramref name="baseDirectory"/> and no entry on the way, the last included, is a reparse point.</summary>
+    internal static bool IsPathWithinBaseDirectory(string baseDirectory, string fullPath)
     {
         var relative = Path.GetRelativePath(baseDirectory, fullPath);
         if (Path.IsPathRooted(relative)
