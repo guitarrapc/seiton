@@ -17,7 +17,7 @@ Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of `worktree-
 | R5 | Medium | **Done** (branch `claude/r5-args-after-dashdash`). Arguments after `--` are ignored without a message | Review | No (the owner chose to read them as files) |
 | R6 | Low | **Done** (#252). `forbidden-uses` examples and wording that R1 does not fix | Review | No |
 | R7 | Low | **Done** by R2. An anchored step reused under different shells gets the fix for one shell | Linter spec §5.8.13 "Still open" | No |
-| R8 | Low | CLI tests that change the working directory use different parallel keys | Review | No |
+| R8 | Low | **Done** (branch `claude/r8-test-parallel-keys`). CLI tests that change the working directory use different parallel keys | Review | No |
 
 A related item is in another plan: O3 in `plan_follow_github_actions_spec_open_items.md` (`disable-next-line` and `if-cond` on a `|-` block scalar).
 
@@ -148,6 +148,10 @@ If `--ignore` should also match the rule ID, that is a behavior change that hide
 
 ### 1.8 R8: Parallel keys of CLI tests
 
+**Done** on the branch `claude/r8-test-parallel-keys` (2026-12-11). Every test that changes the working directory or the environment uses the key `ProcessState`. The four `CheckCommandTests` tests that change the working directory and `FeedbackMigrationCliTests` also redirect the console, so they use `[NotInParallel(["Console", "ProcessState"])]`. TUnit 1.12.111 has no constructor that takes two strings, so the keys are passed as an array. A probe test checked that a test with both keys does not run at the same time as a test with either key, and that tests without a key do run at the same time. The full `dotnet test` passed 3 times in a row.
+
+Still open: many tests without a key read the working directory or the environment, for example `FixCommand.RunAsync` with `config: null`, which finds the config file from the working directory. They can run while a `ProcessState` test changes that state. No failure was seen. The text below describes the tests before the change.
+
 **Seiton today.** TUnit runs tests with different `NotInParallel` keys at the same time. These tests change process state under different keys:
 
 - `CheckCommandTests` sets `Environment.CurrentDirectory` under the key `Console`.
@@ -170,7 +174,7 @@ Two of them can run at the same time, and a test can then find the config file o
 | 4 | R4 (docs done) | The docs show commands that do nothing |
 | 5 | R6 (done, #252) | After R1 |
 | 6 | R5 (done, branch `claude/r5-args-after-dashdash`) | After the owner decides |
-| 7 | R7 (done by R2), R8 | Rare input, or no failure seen |
+| 7 | R7 (done by R2), R8 (done, branch `claude/r8-test-parallel-keys`) | Rare input, or no failure seen |
 
 ## 3. Not planned
 
