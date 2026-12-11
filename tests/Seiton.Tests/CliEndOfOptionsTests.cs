@@ -66,6 +66,7 @@ public sealed class CliEndOfOptionsTests
 
             startInfo.Environment.Remove("GITHUB_ACTIONS");
             startInfo.Environment.Remove("SEITON_FORMAT");
+            startInfo.Environment.Remove("SEITON_CONFIG");
 
             using var process = Process.Start(startInfo)!;
             var stdout = process.StandardOutput.ReadToEndAsync();
