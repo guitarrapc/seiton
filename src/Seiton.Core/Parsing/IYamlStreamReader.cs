@@ -68,4 +68,11 @@ public interface IYamlStreamReader
     /// <see cref="AnchorAndAliasCountBeforeCurrent"/> instead.
     /// </summary>
     public bool IsInAnchoredNode { get; }
+
+    /// <summary>
+    /// Gets the start position of the current event in the source. For a scalar read through an alias, this is the position
+    /// of the alias, not the position in the anchored node that <see cref="CurrentStart"/> gives. For an event in a mapping
+    /// or sequence read through an alias, which has no text of its own in the source, this is <c>default</c>.
+    /// </summary>
+    public TextPosition CurrentSourceStart { get; }
 }

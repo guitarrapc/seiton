@@ -123,6 +123,8 @@ internal sealed class FakeYamlStreamReader : IYamlStreamReader
 
     public bool IsInAnchoredNode => false;
 
+    public TextPosition CurrentSourceStart => CurrentStart;
+
     public TextPosition ComputePositionFromOffset(int offset)
     {
         // FakeYamlStreamReader events already carry correct positions, but honour the same

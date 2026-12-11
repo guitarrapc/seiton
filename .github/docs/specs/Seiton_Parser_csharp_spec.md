@@ -686,6 +686,7 @@ public readonly struct StepData
     public BoolNodeId ContinueOnError { get; init; }
     public FloatNodeId TimeoutMinutes { get; init; }
     public TextRange Range { get; init; }
+    public TextPosition FirstKeyStart { get; init; } // source position of the first scalar key (an alias key: the alias); disable-step finds the dash in front of it
 }
 
 public enum StepExecKind { None, Run, Action, Wait, WaitAll, Cancel, Parallel }

@@ -213,6 +213,8 @@ public sealed partial class ScalarSpanLifetimeTests
 
         public readonly bool IsInAnchoredNode => _inner.IsInAnchoredNode;
 
+        public readonly TextPosition CurrentSourceStart => _inner.CurrentSourceStart;
+
         public void Dispose() => _inner.Dispose();
 
         private readonly void Move()
