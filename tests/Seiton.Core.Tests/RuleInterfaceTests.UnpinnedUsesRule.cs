@@ -149,7 +149,7 @@ public sealed partial class RuleInterfaceTests
                     steps:
                         - uses: $/.github/actions/setup@v1
             """,
-            ["local action uses must not contain '@ref'"]),
+            ["self-repository action uses must not contain '@ref'; '$/' always runs the files of the running commit, so remove '@v1'"]),
             new RuleCase(
             "ok-docker-action-reference",
             """

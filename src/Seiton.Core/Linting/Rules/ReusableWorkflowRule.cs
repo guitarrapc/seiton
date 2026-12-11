@@ -79,8 +79,21 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
             }
 
             // Local paths must not contain @ref — validate format before contract
-            if (uses.IndexOf((byte)'@') >= 0
-                || (ActionRefHelpers.IsSelfRepositoryUses(uses) && !IsValidSelfRepositoryWorkflowPath(uses)))
+            var at = uses.LastIndexOf((byte)'@');
+            if (at >= 0)
+            {
+                var usesLocation = BuildUsesLocation(workflowCall);
+                var refLocation = Config.Utf8Yaml is { } source
+                    ? BuildRefLocation(workflowCall.Uses.Slice, uses, source, usesLocation)
+                    : usesLocation;
+                AddJobError(
+                    job,
+                    $"jobs.'{jobId}'.uses local reusable workflow reference must not contain '@ref'; a same-repository call always runs the caller's commit, so remove '{Encoding.UTF8.GetString(uses[at..])}'",
+                    refLocation);
+                return;
+            }
+
+            if (ActionRefHelpers.IsSelfRepositoryUses(uses) && !IsValidSelfRepositoryWorkflowPath(uses))
             {
                 AddReusableWorkflowUsesFormatError(job, workflowCall);
                 return;
@@ -426,7 +439,7 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
         resolvedPath = string.Empty;
         relativePath = string.Empty;
 
-        // The caller reported a reference that contains '@ref' as a format error and does not call this.
+        // The caller reports a reference that contains '@ref' and does not call this.
         if (!ActionRefHelpers.IsLocalReusableWorkflowUses(uses))
         {
             return false;
