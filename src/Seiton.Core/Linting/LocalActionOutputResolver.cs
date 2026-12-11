@@ -106,7 +106,7 @@ internal sealed class LocalActionOutputResolver
         // NormalizeFullPath checks a $/ path up to the directory. The metadata file in it can be a reparse point too.
         if (isSelfRepository
             && FindActionYaml(resolvedPath) is { } actionYamlPath
-            && !ActionRefHelpers.IsPathWithinBaseDirectory(baseDirectory, actionYamlPath))
+            && ActionRefHelpers.IsReparsePointFile(actionYamlPath))
         {
             return null;
         }

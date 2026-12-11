@@ -687,8 +687,23 @@ internal static class ActionRefHelpers
         }
     }
 
-    /// <summary>Whether <paramref name="fullPath"/> is under <paramref name="baseDirectory"/> and no entry on the way, the last included, is a reparse point.</summary>
-    internal static bool IsPathWithinBaseDirectory(string baseDirectory, string fullPath)
+    /// <summary>
+    /// Whether the file is a reparse point, such as a symbolic link. Use it for the metadata file in a <c>$/</c> action directory:
+    /// <see cref="NormalizeFullPath"/> checked the directory and the entries above it, but not the file in it.
+    /// </summary>
+    internal static bool IsReparsePointFile(string filePath)
+    {
+        try
+        {
+            return (File.GetAttributes(filePath) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private static bool IsPathWithinBaseDirectory(string baseDirectory, string fullPath)
     {
         var relative = Path.GetRelativePath(baseDirectory, fullPath);
         if (Path.IsPathRooted(relative)

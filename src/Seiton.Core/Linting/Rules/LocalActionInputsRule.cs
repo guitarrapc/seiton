@@ -469,7 +469,7 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
 
             // NormalizeFullPath checks a $/ path up to the directory. The metadata file in it can be a reparse point too.
             if (selectedPath is not null
-                && (!ActionRefHelpers.IsSelfRepositoryUses(uses) || ActionRefHelpers.IsPathWithinBaseDirectory(baseDirectory, selectedPath)))
+                && (!ActionRefHelpers.IsSelfRepositoryUses(uses) || !ActionRefHelpers.IsReparsePointFile(selectedPath)))
             {
                 actionYamlPath = selectedPath;
                 displayPath = usesStr + "/" + selectedName;
