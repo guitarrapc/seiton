@@ -400,7 +400,7 @@ public static partial class WorkflowParser
         StringNodeId cancelTarget = default;
         StepIdRange parallelSteps = default;
         TextPosition parallelKeyMark = default;
-        var firstKeyLine = 0;
+        TextPosition firstKeyStart = default;
         ulong seen = 0;
         Span<long> stepKeyFirstMark = stackalloc long[StepSchema.MappingKeyTable.KeyCount];
 
@@ -421,10 +421,10 @@ public static partial class WorkflowParser
 
             var keyMark = reader.CurrentStart;
 
-            // A key read through an alias has the position of its anchor, which can be outside the step.
-            if (firstKeyLine == 0 && !reader.IsReadThroughAlias)
+            // The source position: a key read through an alias has the position of its anchor, which can be outside the step.
+            if (firstKeyStart.Line == 0)
             {
-                firstKeyLine = keyMark.Line;
+                firstKeyStart = reader.CurrentSourceStart;
             }
 
             var keyUtf8 = reader.GetScalarUtf8();
@@ -1009,7 +1009,7 @@ public static partial class WorkflowParser
             ContinueOnError = continueOnErrorNode,
             TimeoutMinutes = timeoutMinutesNode,
             Range = execRange,
-            FirstKeyLine = firstKeyLine,
+            FirstKeyStart = firstKeyStart,
         });
     }
 

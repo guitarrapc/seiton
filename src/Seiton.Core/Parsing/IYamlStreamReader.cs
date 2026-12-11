@@ -70,8 +70,9 @@ public interface IYamlStreamReader
     public bool IsInAnchoredNode { get; }
 
     /// <summary>
-    /// Gets whether the current event is read through an alias. Its position is then the position in the anchored node,
-    /// not the position of the alias.
+    /// Gets the start position of the current event in the source. For a scalar read through an alias, this is the position
+    /// of the alias, not the position in the anchored node that <see cref="CurrentStart"/> gives. For an event in a mapping
+    /// or sequence read through an alias, which has no text of its own in the source, this is <c>default</c>.
     /// </summary>
-    public bool IsReadThroughAlias { get; }
+    public TextPosition CurrentSourceStart { get; }
 }

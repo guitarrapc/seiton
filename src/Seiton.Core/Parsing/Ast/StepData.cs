@@ -38,11 +38,11 @@ public readonly struct StepData
     public TextRange Range { get; init; }
 
     /// <summary>
-    /// 1-based line of the first scalar key of the step that is not read through an alias (0 = none). <see cref="Range"/>
-    /// covers one key or value, which can start on a line inside a value, so <c>disable-step</c> finds the step item from
-    /// this line.
+    /// Source position of the first scalar key of the step (Line 0 = none, also for a step read through an alias). For a
+    /// key that is an alias, the position of the alias. <see cref="Range"/> covers one key or value, which can start on a
+    /// line inside a value, so <c>disable-step</c> finds the dash of the step item in front of this key.
     /// </summary>
-    public int FirstKeyLine { get; init; }
+    public TextPosition FirstKeyStart { get; init; }
 }
 
 /// <summary>Discriminator for step execution kind. <see cref="None"/> represents an absent payload (default ref).</summary>

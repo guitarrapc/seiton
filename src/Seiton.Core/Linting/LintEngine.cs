@@ -1399,12 +1399,11 @@ public sealed class LintEngine
 
             var endLine = range.EndLine;
 
-            // Search from the first key: the range can start on a line inside a value that starts with `-`, such as a target
-            // of a `wait:` block sequence or a line of a block scalar `run:`, which would be taken for the step item.
-            var firstKeyLine = steps[i].FirstKeyLine;
-            var startsAtKey = firstKeyLine > 0;
-            var searchStartLine = startsAtKey ? firstKeyLine : range.StartLine;
-            if (TryFindStepItemLineForScope(source, lineStarts, searchStartLine, startsAtKey, out var itemLine, out var itemIndent))
+            // Find the dash in front of the first key first: the range can start on a line inside a value that starts with
+            // `-`, such as a target of a `wait:` block sequence or a line of a block scalar `run:`, which the search from the
+            // range takes for the step item.
+            if (TryFindDashOfFirstKey(source, lineStarts, steps[i].FirstKeyStart, out var itemLine, out var itemIndent)
+                || TryFindStepItemLineForScope(source, lineStarts, range.StartLine, out itemLine, out itemIndent))
             {
                 // The range of a step covers one key or value, such as the `run:` value. It ends on the first line of a
                 // block scalar and leaves out the other keys, so the scope ends where the step item ends.
@@ -1519,10 +1518,65 @@ public sealed class LintEngine
     }
 
     /// <summary>
-    /// Walks up from <paramref name="scopeStartLine"/> to the dash of the step item. When <paramref name="startsAtKey"/> is
-    /// true, the line is a key of the step, so the dash is on it or is the first dash above it that is indented less.
+    /// Finds the dash of the block sequence item whose mapping starts with the key at <paramref name="firstKey"/>. Only
+    /// blanks, comment lines, properties (<c>&amp;</c>, <c>!</c>), and <c>{</c> may stand between the dash and the key.
+    /// Returns false for anything else, such as a step in a flow sequence, which has no dash.
     /// </summary>
-    private static bool TryFindStepItemLineForScope(byte[] source, int[] lineStarts, int scopeStartLine, bool startsAtKey, out int itemLineNumber, out int itemIndent)
+    private static bool TryFindDashOfFirstKey(byte[] source, int[] lineStarts, TextPosition firstKey, out int itemLineNumber, out int itemIndent)
+    {
+        itemLineNumber = 0;
+        itemIndent = 0;
+        var currentLine = firstKey.Line;
+        if (currentLine <= 0 || currentLine > lineStarts.Length)
+        {
+            return false;
+        }
+
+        var keyLineStart = lineStarts[currentLine - 1];
+        if (firstKey.Offset < keyLineStart || firstKey.Offset > source.Length)
+        {
+            return false;
+        }
+
+        // On the line of the key, only the text in front of the key counts.
+        var line = source.AsSpan(keyLineStart, firstKey.Offset - keyLineStart);
+        while (true)
+        {
+            var leadingWS = CountLeadingAsciiWhitespace(line);
+            var content = line[leadingWS..];
+            if (!content.IsEmpty)
+            {
+                if (content[0] == (byte)'-' && (content.Length == 1 || content[1] is (byte)' ' or (byte)'\t'))
+                {
+                    itemLineNumber = currentLine;
+                    itemIndent = leadingWS;
+                    return true;
+                }
+
+                if (content[0] is not ((byte)'#' or (byte)'&' or (byte)'!' or (byte)'{'))
+                {
+                    return false;
+                }
+            }
+
+            currentLine--;
+            if (currentLine < 1)
+            {
+                return false;
+            }
+
+            var lineStart = lineStarts[currentLine - 1];
+            var lineEnd = lineStarts[currentLine] - 1;
+            if (lineEnd > lineStart && source[lineEnd - 1] == (byte)'\r')
+            {
+                lineEnd--;
+            }
+
+            line = source.AsSpan(lineStart, lineEnd - lineStart);
+        }
+    }
+
+    private static bool TryFindStepItemLineForScope(byte[] source, int[] lineStarts, int scopeStartLine, out int itemLineNumber, out int itemIndent)
     {
         itemLineNumber = 0;
         itemIndent = 0;
@@ -1541,10 +1595,9 @@ public sealed class LintEngine
             var content = line[leadingWS..];
             if (maxItemIndent < 0 && !content.IsEmpty)
             {
-                var minKeyIndentOverDash = startsAtKey ? 1 : 2;
                 maxItemIndent = content[0] == (byte)'-'
                     ? leadingWS
-                    : leadingWS >= minKeyIndentOverDash ? leadingWS - minKeyIndentOverDash : 0;
+                    : leadingWS >= 2 ? leadingWS - 2 : 0;
             }
 
             if (!content.IsEmpty && content[0] == (byte)'-' && leadingWS <= maxItemIndent)

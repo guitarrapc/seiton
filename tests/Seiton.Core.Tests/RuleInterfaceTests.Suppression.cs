@@ -992,6 +992,118 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
     }
 
+    // The steps are a flow sequence, so no dash belongs to them. The dash above is a label of runs-on.
+    [Test]
+    public async Task DisableStep_BeforeRunsOnLabelAndFlowSteps_ReportsConfigurationError()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on:
+                    # seiton: disable-step if-cond
+                    - ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                steps: [
+                     { if: true, run: echo hi }
+                    ]
+        """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+        var configErrors = result.Diagnostics.Where(d =>
+            d.RuleId is null
+            && d.Message.Contains("disable-step requires a following step item", StringComparison.Ordinal)).ToArray();
+
+        await Assert.That(configErrors.Length).IsEqualTo(1);
+        await Assert.That(result.Diagnostics.Any(d => d.RuleId == "if-cond")).IsTrue();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsFalse();
+    }
+
+    // A flow mapping step whose keys are on the lines after the dash, at the indent of the dash.
+    [Test]
+    public async Task DisableStep_MultiLineFlowMappingStep_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                env:
+                    TOKEN: ${{ secrets.TOKEN }}
+                steps:
+                    # seiton: disable-step unredacted-secrets
+                    - {
+                    name: Print,
+                      run: 'echo "${TOKEN}"' }
+        """;
+
+        using var result = new LintEngine([new UnredactedSecretsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "unredacted-secrets")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
+    // The diagnostics of a step read through an alias are at its anchor, so the directive cannot suppress them.
+    [Test]
+    public async Task DisableStep_BeforeAliasOfWholeStep_ReportsConfigurationError()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                env:
+                    TOKEN: ${{ secrets.TOKEN }}
+                steps:
+                    - &print
+                      run: echo "${TOKEN}"
+                    # seiton: disable-step unredacted-secrets
+                    - *print
+        """;
+
+        using var result = new LintEngine([new UnredactedSecretsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+        var configErrors = result.Diagnostics.Where(d =>
+            d.RuleId is null
+            && d.Message.Contains("disable-step requires a following step item", StringComparison.Ordinal)).ToArray();
+
+        await Assert.That(configErrors.Length).IsEqualTo(1);
+        await Assert.That(result.Diagnostics.Any(d => d.RuleId == "unredacted-secrets")).IsTrue();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsFalse();
+    }
+
+    // The value of the aliased first key continues on a line that starts with `-`.
+    [Test]
+    public async Task DisableStep_AliasedFirstKeyWithValueContinuedOnDashLine_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                env:
+                    TOKEN: ${{ secrets.TOKEN }}
+                steps:
+                    - &step_name name: First
+                      run: echo first
+                    # seiton: disable-step unredacted-secrets
+                    - *step_name : "Second
+                     - part"
+                      run: echo "${TOKEN}"
+        """;
+
+        using var result = new LintEngine([new UnredactedSecretsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "unredacted-secrets")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
     // The range of the step is the run: value, and the first line of the block scalar starts with `-`.
     [Test]
     public async Task DisableStep_RunBlockScalarFirstLineStartsWithDash_SuppressesDiagnostic()
