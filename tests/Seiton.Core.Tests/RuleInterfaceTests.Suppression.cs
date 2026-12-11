@@ -1020,6 +1020,88 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsFalse();
     }
 
+    // The key `steps` has a property, so its line starts with `&` or `!`, but it is not a line of properties only.
+    [Test]
+    [Arguments("&steps_key steps")]
+    [Arguments("!!str steps")]
+    public async Task DisableStep_BeforeRunsOnLabelAndFlowStepsOnKeyWithProperty_ReportsConfigurationError(string stepsKey)
+    {
+        var yaml = $$"""
+        on: push
+        jobs:
+            build:
+                timeout-minutes: 10
+                permissions: {}
+                runs-on:
+                    # seiton: disable-step if-cond
+                    - ubuntu-24.04
+                {{stepsKey}}: [{ if: true, run: echo hi }]
+        """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+        var configErrors = result.Diagnostics.Where(d =>
+            d.RuleId is null
+            && d.Message.Contains("disable-step requires a following step item", StringComparison.Ordinal)).ToArray();
+
+        await Assert.That(configErrors.Length).IsEqualTo(1);
+        await Assert.That(result.Diagnostics.Any(d => d.RuleId == "if-cond")).IsTrue();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsFalse();
+    }
+
+    // A line of a quoted scalar in the step before starts with `-`. The steps are a flow sequence, so no dash belongs to them.
+    [Test]
+    public async Task DisableStep_DashLineInQuotedScalarOfFlowStepBefore_ReportsConfigurationError()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                steps: [
+                    {run: "echo a
+                    # seiton: disable-step if-cond
+                    - b"},
+                    {if: true, run: echo c}
+                    ]
+        """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+        var configErrors = result.Diagnostics.Where(d =>
+            d.RuleId is null
+            && d.Message.Contains("disable-step requires a following step item", StringComparison.Ordinal)).ToArray();
+
+        await Assert.That(configErrors.Length).IsEqualTo(1);
+        await Assert.That(result.Diagnostics.Any(d => d.RuleId == "if-cond")).IsTrue();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsFalse();
+    }
+
+    // The first key is an explicit key (`?`) on the line after the dash.
+    [Test]
+    public async Task DisableStep_ExplicitWaitKeyOnTheLineAfterTheDash_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                steps:
+                    # seiton: disable-step background-steps
+                    -
+                      ? wait
+                      :
+                        - missing
+        """;
+
+        using var result = new LintEngine([new BackgroundStepsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "background-steps")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
     // A flow mapping step whose keys are on the lines after the dash, at the indent of the dash.
     [Test]
     public async Task DisableStep_MultiLineFlowMappingStep_SuppressesDiagnostic()

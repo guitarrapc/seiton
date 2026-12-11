@@ -1519,8 +1519,9 @@ public sealed class LintEngine
 
     /// <summary>
     /// Finds the dash of the block sequence item whose mapping starts with the key at <paramref name="firstKey"/>. Only
-    /// blanks, comment lines, properties (<c>&amp;</c>, <c>!</c>), and <c>{</c> may stand between the dash and the key.
-    /// Returns false for anything else, such as a step in a flow sequence, which has no dash.
+    /// blanks, comments, properties (<c>&amp;</c>, <c>!</c>), and the explicit key indicator <c>?</c> may stand between
+    /// the dash and the key. Returns false for anything else, such as the <c>{</c> or <c>[</c> of a step in a flow
+    /// sequence, which has no dash.
     /// </summary>
     private static bool TryFindDashOfFirstKey(byte[] source, int[] lineStarts, TextPosition firstKey, out int itemLineNumber, out int itemIndent)
     {
@@ -1553,7 +1554,7 @@ public sealed class LintEngine
                     return true;
                 }
 
-                if (content[0] is not ((byte)'#' or (byte)'&' or (byte)'!' or (byte)'{'))
+                if (!IsPropertiesOrComment(content))
                 {
                     return false;
                 }
@@ -1573,6 +1574,31 @@ public sealed class LintEngine
             }
 
             line = source.AsSpan(lineStart, lineEnd - lineStart);
+        }
+    }
+
+    /// <summary>
+    /// True when <paramref name="content"/> holds only properties (<c>&amp;</c>, <c>!</c>), the explicit key indicator
+    /// <c>?</c>, and a comment. A line such as <c>&amp;anchor key: value</c> also has a key, so it is false.
+    /// </summary>
+    private static bool IsPropertiesOrComment(ReadOnlySpan<byte> content)
+    {
+        while (true)
+        {
+            content = content[CountLeadingAsciiWhitespace(content)..];
+            if (content.IsEmpty || content[0] == (byte)'#')
+            {
+                return true;
+            }
+
+            var tokenEnd = content.IndexOfAny((byte)' ', (byte)'\t');
+            var token = tokenEnd < 0 ? content : content[..tokenEnd];
+            if (token[0] is not ((byte)'&' or (byte)'!') && !(token.Length == 1 && token[0] == (byte)'?'))
+            {
+                return false;
+            }
+
+            content = tokenEnd < 0 ? default : content[tokenEnd..];
         }
     }
 
