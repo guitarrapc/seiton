@@ -166,4 +166,59 @@ public sealed class FixBatchSelectionTests
 
         await Assert.That(result).Count().IsEqualTo(2);
     }
+
+    [Test]
+    public async Task WithoutIgnored_DropsHiddenDiagnostics()
+    {
+        var diagnostics = new[]
+        {
+            MakeDiagnosticWithFix([new TextEdit(0, 3, "AAA")], "rule-a"),
+            MakeDiagnosticWithFix([new TextEdit(5, 3, "BBB")], "rule-b"),
+        };
+
+        var byRuleId = FixCommand.WithoutIgnored(diagnostics, ["rule-a"]);
+        var byMessage = FixCommand.WithoutIgnored(diagnostics, ["message for rule-b"]);
+
+        await Assert.That(byRuleId).Count().IsEqualTo(1);
+        await Assert.That(byRuleId[0].RuleId).IsEqualTo("rule-b");
+        await Assert.That(byMessage).Count().IsEqualTo(1);
+        await Assert.That(byMessage[0].RuleId).IsEqualTo("rule-a");
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("other-rule")]
+    public async Task WithoutIgnored_NothingHidden_ReturnsSameArray(string? pattern)
+    {
+        string[] ignore = pattern is null ? [] : [pattern];
+        var diagnostics = new[] { MakeDiagnosticWithFix([new TextEdit(0, 3, "AAA")], "rule-a") };
+
+        var result = FixCommand.WithoutIgnored(diagnostics, ignore);
+
+        await Assert.That(ReferenceEquals(result, diagnostics)).IsTrue();
+    }
+
+    [Test]
+    public async Task PinFixableDiagnostics_SkipsHiddenDiagnostics()
+    {
+        var diagnostics = new[]
+        {
+            MakeDiagnosticWithFix([new TextEdit(0, 3, "AAA")], "unpinned-uses"),
+            MakeDiagnosticWithFix([new TextEdit(5, 3, "BBB")], "unpinned-image"),
+        };
+
+        var result = FixCommand.PinFixableDiagnostics(diagnostics, ["unpinned-image"]).ToArray();
+
+        await Assert.That(result).Count().IsEqualTo(1);
+        await Assert.That(result[0].RuleId).IsEqualTo("unpinned-uses");
+    }
+
+    [Test]
+    public async Task HasPinFixableDiagnostics_OnlyHiddenImage_ReturnsFalse()
+    {
+        Diagnostic[] diagnostics = [new(DiagnosticSeverity.Warning, "image is not pinned", new TextRange(0, 0, 1, 1, 1, 1), RuleId: "unpinned-image")];
+
+        await Assert.That(FixCommand.HasPinFixableDiagnostics(diagnostics, [])).IsTrue();
+        await Assert.That(FixCommand.HasPinFixableDiagnostics(diagnostics, ["unpinned-image"])).IsFalse();
+    }
 }

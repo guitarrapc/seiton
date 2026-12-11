@@ -175,7 +175,7 @@ All flags apply to the default root command unless otherwise noted.
 
 | Flag | Short | Type | Default | Description |
 |---|---|---|---|---|
-| `--ignore` | | `string[]` | (none) | Patterns of diagnostics to suppress (case-insensitive). A pattern suppresses a diagnostic when its message contains the pattern, or when the pattern is equal to its whole rule ID. Hides diagnostics from the output only; fixes still apply. Repeatable. |
+| `--ignore` | | `string[]` | (none) | Patterns of diagnostics to suppress (case-insensitive). A pattern suppresses a diagnostic when its message contains the pattern, or when the pattern is equal to its whole rule ID. In fix mode, a suppressed diagnostic is not fixed. Repeatable. |
 | `--min-severity` | | `error\|warning\|info` | (none) | Suppress diagnostics below this severity. |
 | `--fix` | | `bool` | `false` | Run the root command in fix mode. |
 
@@ -183,7 +183,7 @@ All flags apply to the default root command unless otherwise noted.
 
 The output shows the rule ID apart from the message, so `--ignore` also compares a pattern with the rule ID of a lint diagnostic. The comparison is an exact match, not a substring match: a short pattern such as `uses` would otherwise hide several rules, and a pattern written for a message would hide every diagnostic of a rule whose ID contains it. Parser diagnostics have no rule ID. The output labels them `syntax-check`, but `--ignore syntax-check` does not match that label.
 
-`--ignore` is a filter on the output after lint. It does not change which fixes fix mode applies: `--fix` still writes the fix of a hidden diagnostic, and `--dry-run` still shows it, while `--fix --check` does not count it.
+In fix mode, `--ignore` also chooses which fixes apply: `--fix` does not write the fix of a suppressed diagnostic, `--dry-run` does not show it, and `--fix --check` does not count it. The fixes of other diagnostics still apply. A user who hides a diagnostic does not expect its fix (DP-SAFE-FIX), and `--fix --check` must agree with `--fix` (DP-ACTIONABLE).
 
 An `--ignore` after a file name is an option only when another `--ignore` comes before the file and the `--` separator does not come before it. Its values are then joined with those of the first one. Otherwise it is read as a file name: the CLI lints a file named `--ignore` if there is one, and stops with `file not found: --ignore` if there is none. Finding the first file name would need a list of the options that take a value.
 

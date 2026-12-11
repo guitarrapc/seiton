@@ -20,7 +20,7 @@ internal class SeitonCli
     /// <summary>Lint workflow files by default, or apply fixes when --fix is specified.</summary>
     /// <param name="config">-c, Path to config file. Auto-discovered from .github/seiton.yaml in the current directory if omitted.</param>
     /// <param name="stdinFilename">Filename used when reading from stdin (-).</param>
-    /// <param name="ignore">Substring patterns for messages, or whole rule IDs (not syntax-check), to hide from the output (case-insensitive). Fixes still apply.</param>
+    /// <param name="ignore">Substring patterns for messages, or whole rule IDs (not syntax-check), to ignore (case-insensitive). Ignored diagnostics are not reported or fixed.</param>
     /// <param name="minSeverity">Minimum severity to report: error | warning | info.</param>
     /// <param name="format">Output format: text | json | sarif | github-actions | flow-json | flow-mermaid (flow formats are check-only). Defaults to text outside GitHub Actions when SEITON_FORMAT is unset.</param>
     /// <param name="oneline">Print each diagnostic on a single line.</param>
@@ -87,7 +87,7 @@ internal class SeitonCli
     /// <summary>Lint workflow files.</summary>
     /// <param name="config">-c, Path to config file. Auto-discovered from .github/seiton.yaml in the current directory if omitted.</param>
     /// <param name="stdinFilename">Filename used when reading from stdin (-).</param>
-    /// <param name="ignore">Substring patterns for messages, or whole rule IDs (not syntax-check), to hide from the output (case-insensitive). Fixes still apply.</param>
+    /// <param name="ignore">Substring patterns for messages, or whole rule IDs (not syntax-check), to ignore (case-insensitive). Ignored diagnostics are not reported or fixed.</param>
     /// <param name="minSeverity">Minimum severity to report: error | warning | info.</param>
     /// <param name="format">Output format: text | json | sarif | github-actions | flow-json | flow-mermaid. Defaults to text outside GitHub Actions when SEITON_FORMAT is unset.</param>
     /// <param name="oneline">Print each diagnostic on a single line.</param>

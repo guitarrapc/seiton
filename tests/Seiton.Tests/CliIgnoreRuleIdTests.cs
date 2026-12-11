@@ -29,23 +29,54 @@ public sealed class CliIgnoreRuleIdTests
         await Assert.That(output).Contains("job-timeout-minutes-required");
     }
 
-    // --ignore filters the report only. With a fix default for the rule, fix mode still writes the fix.
-    [Test]
-    public async Task RuleId_InFixMode_StillAppliesTheFix()
-    {
-        const string config = """
-            fix:
-              defaults:
-                job-timeout-minutes: 15
-            """;
-        var (exitCode, output) = await CliEndOfOptionsTests.RunInDirectory(
-            ["--fix", "--dry-run", "--ignore", "job-timeout-minutes-required", "ci.yml"],
-            ("ci.yml", CliEndOfOptionsTests.WorkflowWithError),
-            (".github/seiton.yaml", config));
+    // Both rules have a fix: the config gives job-timeout-minutes-required a default, and the checkout step gets
+    // persist-credentials: false.
+    private const string FixDefaultsConfig = """
+        fix:
+          defaults:
+            job-timeout-minutes: 15
+        """;
 
-        await Assert.That(output).Contains("+    timeout-minutes: 15").Because(output);
-        await Assert.That(output).DoesNotContain("error[job-timeout-minutes-required]");
-        await Assert.That(exitCode).IsEqualTo(ExitCode.LintIssuesFound);
+    private const string WorkflowWithTwoFixes = """
+        on: push
+        permissions: {}
+        jobs:
+          build:
+            runs-on: ubuntu-24.04
+            permissions: {}
+            steps:
+              - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+              - run: echo hi
+        """;
+
+    // A hidden diagnostic is not fixed, by rule ID or by message text. The fixes of other diagnostics still apply.
+    [Test]
+    [Arguments("--dry-run", "job-timeout-minutes-required")]
+    [Arguments("--dry-run", "should define timeout-minutes")]
+    [Arguments("--show-diff", "job-timeout-minutes-required")]
+    public async Task Ignored_InFixMode_IsNotFixed(string mode, string pattern)
+    {
+        var (exitCode, output) = await CliEndOfOptionsTests.RunInDirectory(
+            ["--fix", mode, "--ignore", pattern, "ci.yml"],
+            ("ci.yml", WorkflowWithTwoFixes),
+            (".github/seiton.yaml", FixDefaultsConfig));
+
+        await Assert.That(output).DoesNotContain("timeout-minutes: 15").Because(output);
+        await Assert.That(output).Contains("+          persist-credentials: false");
+        await Assert.That(output).DoesNotContain("job-timeout-minutes-required");
+        await Assert.That(exitCode).IsEqualTo(ExitCode.Success);
+    }
+
+    // --fix --check agrees with --fix: a hidden diagnostic is not counted as fixable.
+    [Test]
+    public async Task Ignored_InFixCheckMode_IsNotCounted()
+    {
+        var (exitCode, output) = await CliEndOfOptionsTests.RunInDirectory(
+            ["--fix", "--check", "--ignore", "job-timeout-minutes-required", "--ignore", "persist-credentials", "ci.yml"],
+            ("ci.yml", WorkflowWithTwoFixes),
+            (".github/seiton.yaml", FixDefaultsConfig));
+
+        await Assert.That(exitCode).IsEqualTo(ExitCode.Success).Because(output);
     }
 
     // syntax-check is only the label of parser diagnostics, which have no rule ID.
