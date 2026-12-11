@@ -45,4 +45,4 @@ steps:
 
 ## `--ignore`
 
-`seiton --ignore <text>` hides each diagnostic whose message contains `<text>` (case-insensitive). You can give it more than one time. It changes no file and no config.
+`seiton --ignore <text>` hides each diagnostic whose message contains `<text>`, or whose rule ID is `<text>` (case-insensitive). Part of a rule ID matches only the message. You can give it more than one time. It changes no file and no config.

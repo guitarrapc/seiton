@@ -7,7 +7,8 @@ namespace Seiton.Tests;
 public sealed class CliEndOfOptionsTests
 {
     // The job has no timeout-minutes, which is an error, so a run that lints the file exits with 1.
-    private const string WorkflowWithError = """
+    // ubuntu-latest also gives a runner-no-latest warning.
+    internal const string WorkflowWithError = """
         on: push
         permissions: {}
         jobs:
@@ -40,7 +41,7 @@ public sealed class CliEndOfOptionsTests
         await Assert.That(output).Contains("-b.yml:");
     }
 
-    private static async Task<(int ExitCode, string Output)> RunInDirectoryWithoutWorkflows(string[] args, params string[] files)
+    internal static async Task<(int ExitCode, string Output)> RunInDirectoryWithoutWorkflows(string[] args, params string[] files)
     {
         var root = Path.Combine(Path.GetTempPath(), "seiton-end-of-options-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);

@@ -175,11 +175,13 @@ All flags apply to the default root command unless otherwise noted.
 
 | Flag | Short | Type | Default | Description |
 |---|---|---|---|---|
-| `--ignore` | | `string[]` | (none) | Substring patterns matched against diagnostic messages to suppress (case-insensitive). Repeatable. |
+| `--ignore` | | `string[]` | (none) | Patterns of diagnostics to suppress (case-insensitive). A pattern suppresses a diagnostic when its message contains the pattern, or when the pattern is equal to its whole rule ID. Repeatable. |
 | `--min-severity` | | `error\|warning\|info` | (none) | Suppress diagnostics below this severity. |
 | `--fix` | | `bool` | `false` | Run the root command in fix mode. |
 
 **Lessons learned (`--ignore`):** The command-line parser keeps only the value of the last occurrence of an option, so a second `--ignore` dropped the patterns of the first. Seiton joins the values of every `--ignore` with commas before the parser reads them. The parser splits a value at its commas, so each pattern applies as if its option were the only one.
+
+**Lessons learned (`--ignore` and rule IDs):** `--ignore` first matched only the message, which does not contain the rule ID. Users gave it the rule ID that the output shows, and it suppressed nothing, without a message. A pattern now also suppresses a diagnostic when it is equal to the whole rule ID. It is not a substring match on the rule ID: a short pattern such as `uses` would then hide several rules, and a pattern written for a message would hide every diagnostic of a rule whose ID contains it.
 
 ### 2.3 Fix Flags (root with `--fix`)
 
