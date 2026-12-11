@@ -197,6 +197,47 @@ public sealed class LocalActionOutputResolverUnitTests
         }
     }
 
+    // ./../../.github/actions/sample and $/.github/actions/sample give the same full path, but only $/ is in its bound.
+    // The cache must not give the result of one prefix to the other, in either order.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ResolveOutputNames_NestedGithubFixture_SamePathOutsideCopyKeepsBoundOfEachPrefix(bool dotSlashFirst)
+    {
+        var gitRepositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(gitRepositoryRoot, ".git"));
+            var gitActionDirectory = Path.Combine(gitRepositoryRoot, ".github", "actions", "sample");
+            Directory.CreateDirectory(gitActionDirectory);
+            File.WriteAllText(Path.Combine(gitActionDirectory, "action.yml"), BuildActionYaml("self_repository_output"));
+
+            var workflowPath = Path.Combine(gitRepositoryRoot, "fixtures", "sample", ".github", "workflows", "caller.yml");
+            var resolver = new LocalActionOutputResolver(workflowPath);
+
+            string[]? dotSlashResolved;
+            string[]? selfRepositoryResolved;
+            if (dotSlashFirst)
+            {
+                dotSlashResolved = resolver.ResolveOutputNames("./../../.github/actions/sample"u8);
+                selfRepositoryResolved = resolver.ResolveOutputNames("$/.github/actions/sample"u8);
+            }
+            else
+            {
+                selfRepositoryResolved = resolver.ResolveOutputNames("$/.github/actions/sample"u8);
+                dotSlashResolved = resolver.ResolveOutputNames("./../../.github/actions/sample"u8);
+            }
+
+            await Assert.That(dotSlashResolved).IsNull();
+            await Assert.That(selfRepositoryResolved).IsNotNull();
+            await Assert.That(selfRepositoryResolved![0]).IsEqualTo("self_repository_output");
+        }
+        finally
+        {
+            TryDeleteDirectory(gitRepositoryRoot);
+        }
+    }
+
     // The bound of $/ is the root of the Git repository, so a path above it is still rejected.
     // The bound of ./ stays at the copy.
     [Test]

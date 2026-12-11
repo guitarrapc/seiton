@@ -275,9 +275,17 @@ Rules that perform filesystem-backed local resolution (`unpinned-uses`, `reusabl
 
 **Still open**: `./` resolves from the directory above the last `/.github/` even when no repository contains that directory. A file reaches this when it is in a repository nested inside that `.github` directory, for example a submodule at `vendor/lib` in an organization's `.github` checkout, or a clone at `.github/repo` under a directory that is not a repository. Seiton can then report an existing path as missing. The layouts are rare, so this is not fixed.
 
-The traversal guard of each prefix is the base that the prefix starts from: the repository root for `$/`, and the base of `./` for `./` and `../`. The GitHub runner reads `$/path` as `path` in the workflow's own repository at `github.workflow_sha`, so a nested copy of a repository does not narrow `$/`.
+The start of a path and the bound of the traversal guard are different:
 
-Lesson learned: the output resolver for local actions once checked a resolved `$/` path against the base of `./`. In a nested copy of a repository, such as a test fixture, that base is the copy. It did not read the outputs of a `$/` action outside the copy, so `expr-undefined-var` did not report a read of an output that the action does not define, while `local-action-inputs` read the same action.
+| Prefix | Start | Bound |
+|---|---|---|
+| `$/` | The repository root | The repository root |
+| `./` | The base of `./` (above) | The base of `./` |
+| `../` | The analyzed file's directory | The base of `./` |
+
+The bound of `$/` is the repository root because GitHub reads `$/path` from the repository that contains the reference, not from the workspace. In a workflow, that is the workflow's repository at `github.workflow_sha`. In a composite action that a workflow loads from a repository, it is the action's own repository at the commit of that action. A nested copy of a repository therefore does not narrow `$/`. The resolvers cache results by full path, which `$/` and `./` can share, so each prefix checks its bound before the cache is read.
+
+Lesson learned: the output resolver for local actions once checked a resolved `$/` path against the base of `./`. In a nested copy of a repository, such as a test fixture, that base is the copy. It did not read the outputs of a `$/` action outside the copy, so `expr-undefined-var` did not report a read of an output that the action does not define, while `local-action-inputs` read the same action. After that fix, the cache by full path still gave the result of a `./../..` path outside the copy to a `$/` path to the same directory, and the reverse.
 
 #### 4.5.3 Expressions in Quoted Scalars
 
