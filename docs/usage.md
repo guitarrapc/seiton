@@ -92,6 +92,12 @@ Lint one or more GitHub Actions YAML files. This is the primary user-facing oper
 seiton [FILES...] [FLAGS]
 ```
 
+Arguments after `--` are files, also when they start with `-`:
+
+```sh
+seiton -- -ci.yml
+```
+
 Identical to the default command in check mode. Provided for scripting clarity.
 
 ```sh

@@ -56,6 +56,10 @@ Action metadata files are accepted when explicitly passed via `FILES` (for examp
 
 `-` (hyphen) as a file argument reads from stdin. Requires `--stdin-filename` to give the input a meaningful path for diagnostics. Stdin is not supported in fix mode.
 
+The arguments after `--` are `FILES`, also when they start with `-` (`seiton -- -ci.yml`). They come after the `FILES` given before `--`. A lone `-` after `--` still reads from stdin.
+
+Lessons learned: the CLI framework keeps the arguments after `--` apart from `FILES`. Before Seiton read them, `seiton -- ci.yml` linted the auto-discovered files instead, or printed "no workflow files found" and exited with 0. A CI script that put `--` before a file name then linted nothing and passed.
+
 ### 1.2 `seiton check [FILES...]`
 
 Identical behavior to the default root command in check mode (`seiton` without `--fix`). Provided for explicit subcommand users and scripting clarity.
@@ -373,7 +377,7 @@ Action metadata files are always accepted when explicitly passed in `FILES`.
 
 When `FILES` are given:
 
-- Each argument is treated as a file path.
+- Each argument is treated as a file path. The arguments after `--` are file paths too (§1.1).
 - `-` reads from stdin; `--stdin-filename` is used as the file path in diagnostics.
 - Directories are expanded to all `*.yml` / `*.yaml` files within them recursively.
 - Non-existent paths produce a fatal error.

@@ -14,7 +14,7 @@ Checked on 2026-12-09 against `3d29dbf9` (`main`) with the changes of `worktree-
 | R2 | Medium | **Done** (#253). The `checkout-persist-credentials` fix breaks a workflow when a `with:` value is an alias | CLI run on 2026-12-09 | No |
 | R3 | Medium | **Done** (#254). `disable-step` fails when the range of the step starts on a line with `-` | Linter spec §5.5 "Still open", CLI run on 2026-12-09 | No |
 | R4 | Medium | **Docs done.** `docs/usage.md` shows `--ignore` with rule IDs, which hides nothing | Review | No for the docs. **Yes** to make `--ignore` match rule IDs |
-| R5 | Medium | Arguments after `--` are ignored without a message | Review | **Yes** (read them as files, or reject them) |
+| R5 | Medium | **Done** (branch `claude/r5-args-after-dashdash`). Arguments after `--` are ignored without a message | Review | No (the owner chose to read them as files) |
 | R6 | Low | **Done** (#252). `forbidden-uses` examples and wording that R1 does not fix | Review | No |
 | R7 | Low | **Done** by R2. An anchored step reused under different shells gets the fix for one shell | Linter spec §5.8.13 "Still open" | No |
 | R8 | Low | CLI tests that change the working directory use different parallel keys | Review | No |
@@ -109,6 +109,8 @@ If `--ignore` should also match the rule ID, that is a behavior change that hide
 
 ### 1.5 R5: Arguments after `--`
 
+**Done** on the branch `claude/r5-args-after-dashdash` (2026-12-11). The owner chose to read the arguments after `--` as files. The root command and `check` add `ConsoleAppContext.EscapedArguments` after `FILES`, in check and fix mode. CLI spec §1.1 and §5 and `docs/usage.md` say so. `CliEndOfOptionsTests` runs `seiton -- -ci.yml`, `seiton check -- -ci.yml`, `seiton --fix --dry-run -- -ci.yml`, and `seiton a.yml -- -b.yml` in a directory without workflows. The text below describes Seiton before the change.
+
 **Seiton today.** The CLI framework keeps the arguments after `--` apart, and Seiton never reads them. `seiton -- ci.yml` ignores `ci.yml` and looks for workflows from the current directory. Checked on 2026-12-09 in a directory without workflows: the CLI printed "no workflow files found" and exited with 0. A CI script that puts `--` before a file name that starts with `-` lints nothing and passes.
 
 **Change.** The owner chooses one:
@@ -167,7 +169,7 @@ Two of them can run at the same time, and a test can then find the config file o
 | 3 | R3 (done, #254) | A documented directive fails on an ordinary form |
 | 4 | R4 (docs done) | The docs show commands that do nothing |
 | 5 | R6 (done, #252) | After R1 |
-| 6 | R5 | After the owner decides |
+| 6 | R5 (done, branch `claude/r5-args-after-dashdash`) | After the owner decides |
 | 7 | R7 (done by R2), R8 | Rare input, or no failure seen |
 
 ## 3. Not planned
