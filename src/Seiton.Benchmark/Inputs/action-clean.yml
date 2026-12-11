@@ -1,0 +1,47 @@
+name: Setup and build
+description: Set up the toolchain, build, and upload the result.
+inputs:
+  version:
+    description: Tool version
+    required: false
+    default: v0.58.0
+  token:
+    description: GitHub token
+    required: true
+outputs:
+  artifact:
+    description: Uploaded artifact id
+    value: ${{ steps.upload.outputs.artifact-id }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 # v5.0.0
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@0123456789abcdef0123456789abcdef01234567 # v5.0.0
+      with:
+        node-version: '24'
+    - uses: aquasecurity/setup-trivy@0123456789abcdef0123456789abcdef01234567 # v0.2.0
+      with:
+        version: v0.58.0
+    - uses: docker://alpine:3.21@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    - name: Build
+      if: |-
+        ${{ inputs.version != '' }}
+      run: |
+        echo "$VERSION" "$TITLE"
+        echo "result=ok" >> "$GITHUB_OUTPUT"
+        npm pack
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+        TITLE: ${{ github.event.pull_request.title }}
+    - name: Report
+      if: ${{ github.event_name == 'push' }}
+      run: echo "done"
+      shell: bash
+    - id: upload
+      uses: actions/upload-artifact@0123456789abcdef0123456789abcdef01234567 # v5.0.0
+      with:
+        name: build
+        path: dist/

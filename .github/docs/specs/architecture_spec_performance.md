@@ -34,7 +34,9 @@
 
 ### 1.3 性能ゲートと計測の規約
 
-- `CoreParsingBenchmark` / `CoreLintBenchmark` の Mean / Allocated は変更前比 **+10% 以内**を維持する (ルール追加・パーサ変更とも)。
+- `CoreParsingBenchmark` / `CoreLintBenchmark` / `RuleCoverageLintBenchmark` の Mean / Allocated は変更前比 **+10% 以内**を維持する (ルール追加・パーサ変更とも)。
+- `CoreLintBenchmark` の入力は `run:` と `actions/checkout` を繰り返す生成ワークフローなので、多くのルールは対象外と判定して戻る経路しか通らない。`RuleCoverageLintBenchmark` は2つのワークフローと1つの composite action (`src/Seiton.Benchmark/Inputs/`) を1回の操作で lint し、各ルールの判定の経路を測る。`Violations` はローカルルールのすべてに診断を出させる入力、`Clean` は同じ形で診断が0件の入力である。`BenchmarkRuleCoverageTests` がこの2つを守るので、ルールを追加したら `*-violations.yml` にそのルールの違反を足し、`*-clean.yml` に同じ形の違反しない書き方を足す。ディスクを読む `local-action-inputs` は対象外で、理由は `RuleCoverageInputs.NotCoveredRuleIds` に書く。
+- `RuleCoverageLintBenchmark` の基準値 (2026-12-12、Windows、`Job.ShortRun`): `Violations` 889 µs / 79.7 KB (fix 有効時 1,209 µs / 91.3 KB)、`Clean` 861 µs / 18.9 KB (fix 有効時 815 µs / 18.9 KB)。診断を出さない `Clean` でも時間は `Violations` とほぼ同じなので、この入力では時間の大半がルールの判定にかかっている。
 - ベンチハーネスは常に `Job.ShortRun` であり、20-30ms/op のケースは dynamic PGO の位相と CPU 熱状態で **Mean がコード変更なしに大きく振れる**。±10% 超過時の切り分け手順 (stash A/B → Stopwatch phase-split → steady-state) と、Allocated 列・コントロールベンチによる一次判定は `.github/docs/architecture_spec_ast.md` §8 を参照。
 - Allocated は `DOTNET_TieredPGO=0` でも測る。.NET 10 の JIT は PGO が有効なとき箱化の一部を消すので、ベンチマークの値は NativeAOT で配布する CLI より小さく出ることがある (§1.4 の表)。
 - 不自然に**良い**数値は正しさの破綻を疑う (壊れた op は fatal 即返しで速くなる)。

@@ -1,0 +1,25 @@
+name: pr
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  pull_request_review:
+    types: [submitted]
+permissions: read-all
+jobs:
+  automerge:
+    runs-on: ubuntu-latest
+    if: github.actor == 'dependabot[bot]'
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: gh pr merge --auto --squash "${{ github.event.pull_request.html_url }}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  label:
+    runs-on: self-hosted
+    if: ${{ github.actor != 'renovate[bot]' }}
+    steps:
+      - run: echo "${{ github.event.pull_request.title }}" "${{ github.head_ref }}"

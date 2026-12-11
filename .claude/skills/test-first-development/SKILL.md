@@ -75,7 +75,7 @@ Relevant benchmarks by change area:
 | Changed area | Benchmark to check |
 |---|---|
 | `src/Seiton.Core/Parsing/` | `CoreParsingBenchmark` (Small/Medium/Large) |
-| `src/Seiton.Core/Linting/` | `CoreLintBenchmark` (parse+lint Mean and Allocated) |
+| `src/Seiton.Core/Linting/` | `CoreLintBenchmark` (parse+lint Mean and Allocated), `RuleCoverageLintBenchmark` (every local rule) |
 
 ### 6. Update Specs
 

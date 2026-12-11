@@ -182,6 +182,7 @@ If adding rule-specific config keys:
 |------|--------|
 | `tests/Seiton.Core.Tests/RuleInterfaceTests.cs` | `RuleCatalog_DefaultRules_MatchDocumentedScope` count and order assertions |
 | `tests/Seiton.Core.Tests/RuleCatalogDescriptorTests.cs` | Total descriptor count (`57 + 4 = 61` → increment) |
+| `src/Seiton.Benchmark/Inputs/*-violations.yml` and `*-clean.yml` | Add a violation of the new rule, and the same shape without the violation. `BenchmarkRuleCoverageTests` fails until you do |
 
 ### 6. Run full verification
 
@@ -191,7 +192,7 @@ dotnet test
 cd src/Seiton.Benchmark && dotnet run -c Release
 ```
 
-Benchmark gate (lint changes): `CoreLintBenchmark` Mean and Allocated must not regress more than **+10%**.
+Benchmark gate (lint changes): `CoreLintBenchmark` and `RuleCoverageLintBenchmark` Mean and Allocated must not regress more than **+10%**.
 
 ### 7. Update documentation
 

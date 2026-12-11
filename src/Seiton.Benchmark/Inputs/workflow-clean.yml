@@ -1,0 +1,186 @@
+name: release
+run-name: Release ${{ github.ref_name }}
+on:
+  push:
+    branches: [main, 'release/**']
+    paths: ['src/**', '!docs/**']
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  merge_group:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        options: [dev, prod]
+        default: dev
+      dry-run:
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      debug:
+        type: boolean
+        default: false
+    secrets:
+      REGISTRY_TOKEN:
+        required: true
+      API_KEY:
+        required: true
+      APP_PRIVATE_KEY:
+        required: true
+      DEPLOY_KEY:
+        required: true
+permissions:
+  contents: read
+env:
+  NODE_VERSION: '24'
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    if: ${{ github.event_name != 'schedule' }}
+    permissions:
+      contents: read
+    env:
+      CI: true
+    steps:
+      - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@0123456789abcdef0123456789abcdef01234567 # v5.0.0
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@0123456789abcdef0123456789abcdef01234567 # v1
+      - uses: aquasecurity/setup-trivy@0123456789abcdef0123456789abcdef01234567 # v0.2.0
+        with:
+          version: v0.58.0
+      - uses: owner/action-v1@0123456789abcdef0123456789abcdef01234567 # v1.2.0
+      - uses: good-org/safe-action@0123456789abcdef0123456789abcdef01234567 # v1.0.0
+      - uses: actions/cache/restore@0123456789abcdef0123456789abcdef01234567 # v4.2.0
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}
+      - name: Lint
+        run: |
+          npm ci
+          npm run lint
+        shell: bash
+      - name: Report
+        if: ${{ github.event_name == 'push' }}
+        run: echo "result=ok" >> "$GITHUB_OUTPUT"
+      - name: Title
+        run: echo "$TITLE"
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+      - name: Ref
+        run: echo "$REF_NAME"
+        env:
+          REF_NAME: ${{ github.ref_name }}
+
+  test:
+    name: Test ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    needs: [lint]
+    if: ${{ needs.lint.result == 'success' }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+        node: [22, 24]
+    services:
+      redis:
+        image: redis:7.4@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    container:
+      image: registry.example.com/team/app:1.0.0@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.REGISTRY_TOKEN }}
+    env:
+      VERSION: 1.2.3
+    steps:
+      - uses: actions/checkout@0123456789abcdef0123456789abcdef01234567 # v5.0.0
+        with:
+          persist-credentials: false
+      - uses: docker://rhysd/actionlint:1.7.7@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      - id: build
+        run: npm run build
+        background: true
+      - wait: [build]
+      - run: echo "$VERSION" "$TARGET"
+        env:
+          TARGET: ${{ inputs.target }}
+      - env:
+          API_KEY: ${{ secrets.API_KEY }}
+        run: npm test
+      - uses: actions/upload-artifact@0123456789abcdef0123456789abcdef01234567 # v5.0.0
+        with:
+          name: test-results
+          path: test-results/
+
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    if: ${{ github.ref_name == 'main' }}
+    permissions:
+      contents: read
+    steps:
+      - if: ${{ github.event_name == 'push' }}
+        run: echo deploy
+
+  arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    if: ${{ github.event_name == 'push' }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/cache@0123456789abcdef0123456789abcdef01234567 # v4.2.0
+        with:
+          path: ~/.cache
+          key: build-${{ runner.os }}
+      - run: make
+        shell: bash
+
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    if: ${{ contains(fromJSON('["refs/heads/main", "refs/heads/develop"]'), github.ref) }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/create-github-app-token@0123456789abcdef0123456789abcdef01234567 # v2.0.0
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: read
+
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    needs: test
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@0123456789abcdef0123456789abcdef01234567 # v5.0.0
+        with:
+          node-version: '24'
+      - run: npm publish
+
+  reuse:
+    uses: owner/repo/.github/workflows/reuse.yml@0123456789abcdef0123456789abcdef01234567 # v1.0.0
+    permissions:
+      contents: read
+    secrets:
+      deploy-key: ${{ secrets.DEPLOY_KEY }}
