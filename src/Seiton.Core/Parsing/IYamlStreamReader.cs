@@ -68,4 +68,10 @@ public interface IYamlStreamReader
     /// <see cref="AnchorAndAliasCountBeforeCurrent"/> instead.
     /// </summary>
     public bool IsInAnchoredNode { get; }
+
+    /// <summary>
+    /// Gets whether the current event is read through an alias. Its position is then the position in the anchored node,
+    /// not the position of the alias.
+    /// </summary>
+    public bool IsReadThroughAlias { get; }
 }

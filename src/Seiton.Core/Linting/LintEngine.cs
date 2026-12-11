@@ -1402,8 +1402,9 @@ public sealed class LintEngine
             // Search from the first key: the range can start on a line inside a value that starts with `-`, such as a target
             // of a `wait:` block sequence or a line of a block scalar `run:`, which would be taken for the step item.
             var firstKeyLine = steps[i].FirstKeyLine;
-            var searchStartLine = firstKeyLine > 0 ? firstKeyLine : range.StartLine;
-            if (TryFindStepItemLineForScope(source, lineStarts, searchStartLine, out var itemLine, out var itemIndent))
+            var startsAtKey = firstKeyLine > 0;
+            var searchStartLine = startsAtKey ? firstKeyLine : range.StartLine;
+            if (TryFindStepItemLineForScope(source, lineStarts, searchStartLine, startsAtKey, out var itemLine, out var itemIndent))
             {
                 // The range of a step covers one key or value, such as the `run:` value. It ends on the first line of a
                 // block scalar and leaves out the other keys, so the scope ends where the step item ends.
@@ -1517,7 +1518,11 @@ public sealed class LintEngine
         return false;
     }
 
-    private static bool TryFindStepItemLineForScope(byte[] source, int[] lineStarts, int scopeStartLine, out int itemLineNumber, out int itemIndent)
+    /// <summary>
+    /// Walks up from <paramref name="scopeStartLine"/> to the dash of the step item. When <paramref name="startsAtKey"/> is
+    /// true, the line is a key of the step, so the dash is on it or is the first dash above it that is indented less.
+    /// </summary>
+    private static bool TryFindStepItemLineForScope(byte[] source, int[] lineStarts, int scopeStartLine, bool startsAtKey, out int itemLineNumber, out int itemIndent)
     {
         itemLineNumber = 0;
         itemIndent = 0;
@@ -1536,9 +1541,10 @@ public sealed class LintEngine
             var content = line[leadingWS..];
             if (maxItemIndent < 0 && !content.IsEmpty)
             {
+                var minKeyIndentOverDash = startsAtKey ? 1 : 2;
                 maxItemIndent = content[0] == (byte)'-'
                     ? leadingWS
-                    : leadingWS >= 2 ? leadingWS - 2 : 0;
+                    : leadingWS >= minKeyIndentOverDash ? leadingWS - minKeyIndentOverDash : 0;
             }
 
             if (!content.IsEmpty && content[0] == (byte)'-' && leadingWS <= maxItemIndent)

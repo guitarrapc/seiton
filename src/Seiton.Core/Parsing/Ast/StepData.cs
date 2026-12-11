@@ -38,8 +38,9 @@ public readonly struct StepData
     public TextRange Range { get; init; }
 
     /// <summary>
-    /// 1-based line of the first scalar key of the step (0 = none). <see cref="Range"/> covers one key or value, which can
-    /// start on a line inside a value, so <c>disable-step</c> finds the step item from this line.
+    /// 1-based line of the first scalar key of the step that is not read through an alias (0 = none). <see cref="Range"/>
+    /// covers one key or value, which can start on a line inside a value, so <c>disable-step</c> finds the step item from
+    /// this line.
     /// </summary>
     public int FirstKeyLine { get; init; }
 }

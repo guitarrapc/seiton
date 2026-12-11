@@ -939,6 +939,59 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
     }
 
+    // The keys of the step are indented one space more than the dash.
+    [Test]
+    public async Task DisableStep_KeysOneSpaceDeeperThanTheDash_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                env:
+                    TOKEN: ${{ secrets.TOKEN }}
+                steps:
+                    # seiton: disable-step unredacted-secrets
+                    -
+                     run: |
+                         echo "${TOKEN}"
+        """;
+
+        using var result = new LintEngine([new UnredactedSecretsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "unredacted-secrets")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
+    // The first key of the step is an alias, whose position is where its anchor is.
+    [Test]
+    public async Task DisableStep_FirstKeyIsAnAlias_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                env:
+                    TOKEN: ${{ secrets.TOKEN }}
+                steps:
+                    - &step_name name: First
+                      run: echo first
+                    # seiton: disable-step unredacted-secrets
+                    - *step_name : Second
+                      run: echo "${TOKEN}"
+        """;
+
+        using var result = new LintEngine([new UnredactedSecretsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "unredacted-secrets")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
     // The range of the step is the run: value, and the first line of the block scalar starts with `-`.
     [Test]
     public async Task DisableStep_RunBlockScalarFirstLineStartsWithDash_SuppressesDiagnostic()

@@ -158,6 +158,8 @@ internal ref struct VYamlStreamAdapter : IYamlStreamReader
 
     public bool IsInAnchoredNode => _isReplaying || _openAnchors is { Count: > 0 };
 
+    public bool IsReadThroughAlias => _isReplaying;
+
     /// <summary>Gets whether the reader has read an anchor or an alias, other than an anchor on the document root.</summary>
     public bool HasAnchorOrAliasBelowRoot => _anchorAndAliasCount > 0;
 

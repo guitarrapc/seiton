@@ -420,7 +420,9 @@ public static partial class WorkflowParser
             }
 
             var keyMark = reader.CurrentStart;
-            if (firstKeyLine == 0)
+
+            // A key read through an alias has the position of its anchor, which can be outside the step.
+            if (firstKeyLine == 0 && !reader.IsReadThroughAlias)
             {
                 firstKeyLine = keyMark.Line;
             }

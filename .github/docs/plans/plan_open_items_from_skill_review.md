@@ -71,7 +71,7 @@ The fix writes an invalid workflow, which DP-SAFE-FIX does not allow.
 
 ### 1.3 R3: `disable-step` and a step range that starts with `-`
 
-**Done** on the branch `claude/disable-step-item-line` (2026-12-11). VYaml gives no start position for a mapping, so the parser keeps the line of the first key of each step (`StepData.FirstKeyLine`), and `disable-step` walks up from that line to find the step item. Linter spec §5.5 has a "Lessons learned" paragraph in place of "Still open". The text below describes Seiton before the change.
+**Done** on the branch `claude/disable-step-item-line` (2026-12-11). VYaml gives no start position for a mapping, so the parser keeps the line of the first key of each step that is not read through an alias (`StepData.FirstKeyLine`), and `disable-step` walks up from that line to the first dash that is indented less than the key. Linter spec §5.5 has a "Lessons learned" paragraph in place of "Still open". The text below describes Seiton before the change.
 
 **Seiton today.** `disable-step` finds the step item by walking up from the first line of the range of the step. That range covers one key or value of the step (Linter spec §5.5). When its first line starts with `-`, that line is taken for the step item. Two forms do this:
 
