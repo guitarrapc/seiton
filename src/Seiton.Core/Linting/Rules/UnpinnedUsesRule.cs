@@ -111,18 +111,9 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
 
         var uses = workflowCall.Uses.Value;
         var usesLocation = BuildUsesLocation(workflowCall);
+        // ReusableWorkflowRule owns a local reusable workflow reference, also one that contains '@ref'.
         if (IsLocalReusableWorkflowUses(uses))
         {
-            if (uses.IndexOf((byte)'@') >= 0)
-            {
-                var localJobId = job.Id.Decode();
-                var localRefLocation = BuildRefLocation(workflowCall.Uses.Slice, uses, Config.Utf8Yaml, usesLocation);
-                AddJobWarning(
-                    job,
-                    $"jobs.'{localJobId}'.uses local reusable workflow reference must not contain '@ref'",
-                    localRefLocation);
-            }
-
             return;
         }
 
