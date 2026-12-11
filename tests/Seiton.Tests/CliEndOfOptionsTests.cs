@@ -41,15 +41,21 @@ public sealed class CliEndOfOptionsTests
         await Assert.That(output).Contains("-b.yml:");
     }
 
-    internal static async Task<(int ExitCode, string Output)> RunInDirectoryWithoutWorkflows(string[] args, params string[] files)
+    internal static Task<(int ExitCode, string Output)> RunInDirectoryWithoutWorkflows(string[] args, params string[] files)
+        => RunInDirectory(args, [.. files.Select(file => (file, WorkflowWithError))]);
+
+    /// <summary>Runs the CLI in a new directory that holds only <paramref name="files"/> (relative path and content).</summary>
+    internal static async Task<(int ExitCode, string Output)> RunInDirectory(string[] args, params (string Path, string Content)[] files)
     {
         var root = Path.Combine(Path.GetTempPath(), "seiton-end-of-options-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
         {
-            foreach (var file in files)
+            foreach (var (path, content) in files)
             {
-                File.WriteAllText(Path.Combine(root, file), WorkflowWithError);
+                var fullPath = Path.Combine(root, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+                File.WriteAllText(fullPath, content);
             }
 
             var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")

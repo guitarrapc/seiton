@@ -175,15 +175,17 @@ All flags apply to the default root command unless otherwise noted.
 
 | Flag | Short | Type | Default | Description |
 |---|---|---|---|---|
-| `--ignore` | | `string[]` | (none) | Patterns of diagnostics to suppress (case-insensitive). A pattern suppresses a diagnostic when its message contains the pattern, or when the pattern is equal to its whole rule ID. Repeatable. |
+| `--ignore` | | `string[]` | (none) | Patterns of diagnostics to suppress (case-insensitive). A pattern suppresses a diagnostic when its message contains the pattern, or when the pattern is equal to its whole rule ID. Hides diagnostics from the output only; fixes still apply. Repeatable. |
 | `--min-severity` | | `error\|warning\|info` | (none) | Suppress diagnostics below this severity. |
 | `--fix` | | `bool` | `false` | Run the root command in fix mode. |
 
 **Lessons learned (`--ignore`):** The command-line parser keeps only the value of the last occurrence of an option, so a second `--ignore` dropped the patterns of the first. Seiton joins the values of every `--ignore` with commas before the parser reads them. The parser splits a value at its commas, so each pattern applies as if its option were the only one.
 
-A message does not contain the rule ID, so `--ignore` also compares a pattern with the rule ID that the output shows. The comparison is an exact match, not a substring match: a short pattern such as `uses` would otherwise hide several rules, and a pattern written for a message would hide every diagnostic of a rule whose ID contains it.
+The output shows the rule ID apart from the message, so `--ignore` also compares a pattern with the rule ID of a lint diagnostic. The comparison is an exact match, not a substring match: a short pattern such as `uses` would otherwise hide several rules, and a pattern written for a message would hide every diagnostic of a rule whose ID contains it. Parser diagnostics have no rule ID. The output labels them `syntax-check`, but `--ignore syntax-check` does not match that label.
 
-An `--ignore` after a file name is an option only when another `--ignore` comes before the file. Its values are then joined with those of the first one. Without one, it is read as a file, and the CLI stops with `file not found: --ignore`. Finding the first file name would need a list of the options that take a value.
+`--ignore` is a filter on the output after lint. It does not change which fixes fix mode applies: `--fix` still writes the fix of a hidden diagnostic, and `--dry-run` still shows it, while `--fix --check` does not count it.
+
+An `--ignore` after a file name is an option only when another `--ignore` comes before the file and the `--` separator does not come before it. Its values are then joined with those of the first one. Otherwise it is read as a file name: the CLI lints a file named `--ignore` if there is one, and stops with `file not found: --ignore` if there is none. Finding the first file name would need a list of the options that take a value.
 
 ### 2.3 Fix Flags (root with `--fix`)
 
