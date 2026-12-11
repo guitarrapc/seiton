@@ -4,13 +4,13 @@
 
 ## 現状
 
-`docs/installation.md` および `README.md` には以下のインストール方法が記載されているが、**Prebuilt Binaries（手動ダウンロード）と Build from Source 以外はすべて未実装**。
+2026-12-12 時点（v1.9.0）。ドキュメントに記載したチャネルはすべて実装済み。見送りの 3 チャネル（mise、aqua、Winget）だけが残る。
 
 | 方法 | ドキュメント記載 | 実装状態 |
 |------|:---:|:---:|
 | Prebuilt Binaries（手動 DL） | ✅ | ✅ release.yaml で自動ビルド・公開済み |
 | Build from Source | ✅ | ✅ 動作する |
-| Homebrew (macOS/Linux) | ✅ | △ 本体リポ `Formula/seiton.rb`・Release publish 時に CI が更新 |
+| Homebrew (macOS/Linux) | ✅ | ✅ 本体リポ `Formula/seiton.rb`。Release publish 時に CI が更新（v1.9.0 で動作済み） |
 | Scoop (Windows) | ✅ | ✅ [`guitarrapc/scoop-bucket`](https://github.com/guitarrapc/scoop-bucket)、Excavator 更新 |
 | Winget (Windows) | ❌ | ❌ 見送り（実績不足で winget-pkgs 審査不可） |
 | Docker (GHCR) | ✅ | ✅ Release ワークフローで linux/amd64・arm64 を push |
@@ -19,7 +19,7 @@
 | ダウンロード用スクリプト（curl \| sh 等） | ❌ | ❌ 廃止（[`guitarrapc/setup-seiton`](https://github.com/guitarrapc/setup-seiton) に置き換え） |
 | GitHub CLI (`gh release download`) | ✅ | ✅ ドキュメントのみ（release workflow の SLSA attestation をそのまま利用） |
 | GitHub Action (`guitarrapc/setup-seiton`) | ✅ | ✅ [`guitarrapc/setup-seiton`](https://github.com/guitarrapc/setup-seiton) 公開済み |
-| dotnet tool (NuGet) | ✅ | △ 実装済み。nuget.org の Trusted Publishing 設定と初回リリースが残り |
+| dotnet tool (NuGet) | ✅ | ✅ release workflow がステージし、メンテナが nuget.org で公開する。v1.9.0 で初回公開済み |
 
 ### リリースアセット名（現行 release.yaml）
 
@@ -81,14 +81,14 @@ checksums-sha256.txt
 
 ---
 
-### フェーズ 2 — Homebrew tap
+### フェーズ 2 — Homebrew tap — 完了
 
 **WHY**: macOS/Linux ユーザーの標準インストール手段。tap 方式なら外部審査不要で自律的に運用できる。
 
 #### 2-1. 同一リポに Formula（メンテナ・運用）
 
 - **専用 `homebrew-tap` は不要。** `Formula/seiton.rb` を **Seiton 本体リポジトリ**に置き、`brew tap owner/repo` でそのまま指す（[rhysd/actionlint](https://github.com/rhysd/actionlint) の Cask と同様の「ツール repo を tap する」パターン）。
-- ブランチ保護で `GITHUB_TOKEN` の push が弾かれるときは **PAT `HOMEBREW_FORMULA_PUSH_TOKEN`** を用意（[packaging/homebrew/README.md](../../packaging/homebrew/README.md)）。
+- push には GitHub App のトークンを使う（`actions/create-github-app-token`、secret `SYNCED_ACTIONS_BOT_APPID` / `SYNCED_ACTIONS_BOT_PRIVATE_KEY`）。
 
 #### 2-2. Formula とリリース連動（実装済み）
 
@@ -228,7 +228,7 @@ checksums-sha256.txt
 
 ---
 
-### フェーズ 9 — dotnet tool (NuGet)
+### フェーズ 9 — dotnet tool (NuGet) — 完了
 
 **WHY**: .NET SDK を持つ開発者や CI 環境では `dnx seiton`（インストール不要）または `dotnet tool install -g seiton` が最も手軽。`dnx` があればローカルでも CI でも専用の導入手順（`setup-seiton` など）が要らない。NuGet は自己申請で審査不要のため、mise/aqua/winget と異なり即座に公開できる。
 
@@ -251,7 +251,7 @@ checksums-sha256.txt
 - **`seiton.any` には `RollForward=Major` が必須。** .NET 11 SDK だけの環境では net10.0 の tool が起動しない。
 - **AOT パッケージは OS をまたいで作れない。** RID ごとに対応する OS で pack し、最後に揃える。
 - **RID なしの `dotnet pack` は SDK 10 と 11 で動作が違う。** SDK 10 は `seiton` だけを作る。SDK 11 はホストでビルドできる RID も pack しようとし、restore にその RID がないため `NETSDK1047` で失敗する。`RuntimeIdentifiers` を足せば通るが、ランナーの glibc でリンクしたパッケージが混ざる。そのため RID なしのときだけ `CreateRidSpecificToolPackages=false` にする。CI の `dotnet-version: 10.0` は SDK を固定せず、ランナーにある SDK 11 が使われる。
-- **push の順序は制御しない。** 一括 push では `seiton` が最初になり、途中で失敗すると未公開のパッケージを参照する。nuget.org は push 後に検証するため、順序を付けても公開順は保証されない。失敗時はジョブを再実行すれば `--skip-duplicate` で残りが push される。
+- **直接 push せず、ステージしてからまとめて公開する。** 直接 push では `seiton` が最初になり、途中で失敗すると未公開のパッケージを参照する。nuget.org は push 後に検証するため、順序を付けても公開順は保証されない。ステージングなら 10 パッケージを 1 つのグループとして同時に公開できる。
 - **Windows の `dnx.cmd` は終了コードを失うことがある。** SDK 10.0.3xx / 10.0.4xx のシムは `endlocal` で終わるため、lint 違反があっても 0 を返す（11.0.1xx では修正済み、Linux / macOS のシムは該当しない）。seiton 側では直せないので、`dotnet tool exec` をドキュメントで案内する。
 - **RID 別パッケージのフォルダーは `tools/any/<rid>` ではなく `tools/net10.0/<rid>` にする。** SDK は AOT tool を `tools/any/<rid>` に pack するが、`dotnet tool install` はこのフォルダー名をフレームワークとして読み、`any` を古い .NET とみなす。その結果、arm64 の macOS / Windows では使われない x64 の apphost（`microsoft.netcore.app.host.{osx,win}-x64`、約 5.5 MB）をパッケージソースから取得し、ソースになければ install が失敗する。SDK 10 / 11 とも同じ。`dnx`、`dotnet tool exec`、ローカルマニフェストは該当しない。
 - `dnx` は `--help` / `--version` / `-v` を自分のオプションとして解釈する。seiton のオプションは `--` の後に置く。
@@ -261,20 +261,19 @@ checksums-sha256.txt
 - [scripts/test-dotnet-tool-package.sh](../../scripts/test-dotnet-tool-package.sh): ローカルフィードから install し、その環境の RID のパッケージが選ばれること、中身がバイナリだけであること、`dnx` / `dotnet tool exec` の終了コードを検証する。Linux は下限のコンテナ内でも実行する。
 - [scripts/check-dotnet-tool-packages.sh](../../scripts/check-dotnet-tool-packages.sh): `seiton` が参照するパッケージが過不足なく揃っていること、`seiton.any` が動くことを検証する。
 
-#### 9-4. リリース自動化（実装済み・要メンテナ作業）
+#### 9-4. リリース自動化（実装済み）
 
-release workflow の `nuget-publish` ジョブが Trusted Publishing（OIDC）で push する。長期 API キーは使わない。`release` ジョブの後に動くが、Draft Release の Publish は待たない。
+release workflow の `nuget-stage` ジョブが、Trusted Publishing（OIDC、`NuGet/login`）で得た一時キーを使い、全パッケージを `dotnet package stage push` でステージング グループ `seiton-<version>` に入れる。長期 API キーは使わない。`dotnet package stage` は SDK 11 が必要なため、このジョブだけ SDK 11 を使う。`release` ジョブの後に動くが、Draft Release の Publish は待たない。
 
-初回リリース前にメンテナが行うこと:
+リリースごとにメンテナが行うこと: nuget.org の Packages 画面で、グループ `seiton-<version>` を公開（promote）する。ジョブのサマリーに手順が出る。
 
-- nuget.org に Trusted Publishing ポリシーを登録する（repository `guitarrapc/seiton`、workflow `release.yaml`）。初回は 10 パッケージが新規作成される。
-- リポジトリから secret `SYNCED_NUGET_USER`（nuget.org のプロフィール名）を参照できるようにする。
+前提（設定済み）: nuget.org の Trusted Publishing ポリシー（repository `guitarrapc/seiton`、workflow `release.yaml`）と、secret `SYNCED_NUGET_USER`（nuget.org のプロフィール名）。
 
-**完了条件**: `dnx seiton version` と `dotnet tool install -g seiton` が nuget.org のパッケージで動作する。
+**完了条件**: `dnx seiton version` と `dotnet tool install -g seiton` が nuget.org のパッケージで動作する。v1.9.0 で nuget.org に公開済み。
 
 ---
 
-### フェーズ 10 — 対応プラットフォームの下限
+### フェーズ 10 — 対応プラットフォームの下限 — 完了
 
 **WHY**: リンカーは glibc の各シンボルを、リンク時の glibc が持つ最新バージョンに結び付ける。新しいディストリビューションでリンクすると古い環境で起動しない。glibc 2.41 でリンクした seiton は `GLIBC_2.34` を要求し、AlmaLinux 8 と Debian 11 で起動しなかった。呼び出し側のコードでは直せず、古い glibc でリンクするしかない。
 
@@ -296,15 +295,15 @@ release workflow の `nuget-publish` ジョブが Trusted Publishing（OIDC）�
 ```
 フェーズ 0 (download.sh) ← 廃止（setup-seiton に置き換え）
 フェーズ 1 (docs / アセット名)
-  ├── フェーズ 2 (Homebrew) ← 独立
+  ├── フェーズ 2 (Homebrew) ← 独立（完了）
   ├── フェーズ 3 (Scoop)    ← 独立（完了）
   ├── フェーズ 4 (Docker)   ← 独立（完了）
   ├── フェーズ 5 (mise)     ← 見送り
   ├── フェーズ 6 (aqua)     ← 見送り
   ├── フェーズ 7 (Winget)   ← 見送り
   ├── フェーズ 8 (GitHub Action) ← 完了（別リポ setup-seiton）
-  ├── フェーズ 9 (dotnet tool) ← 独立（NuGet、審査不要）
-  └── フェーズ 10 (下限) ← 9 と共通のビルド
+  ├── フェーズ 9 (dotnet tool) ← 独立（完了）
+  └── フェーズ 10 (下限) ← 9 と共通のビルド（完了）
 ```
 
 フェーズ 2〜8 は互いに独立しており、並行して進められる。
