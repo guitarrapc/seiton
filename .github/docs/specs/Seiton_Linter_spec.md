@@ -185,7 +185,7 @@ Column definitions:
 | `id-naming` | ✓ | — | Error when `job.id` or `step.id` contains invalid identifier characters. |
 | `glob-pattern` | ✓ | — | Error on invalid event filter configuration: glob syntax errors, ref-name forbidden chars, path segment issues, unsupported options, and incompatible filter combinations. |
 | `dispatch-inputs` | ✓ | — | Validate `on.workflow_dispatch.inputs` schema: types, required flags, choice options/defaults, boolean/number literals, duplicates, and max count. |
-| `schedule-event` | ✓ | — | Validate `schedule` entries: five-field cron syntax, minimum interval, and timezone strings against IANA TZ database. |
+| `schedule-event` | ✓ | — | Validate `schedule` entries: five-field cron syntax, minimum interval (the shortest interval between any two runs, also across an hour or midnight, must be 5 minutes or more), and timezone strings against IANA TZ database. |
 | `workflow-call-input-default` | ✓ | — | Validate `on.workflow_call.inputs` defaults: required inputs reject defaults, type-match enforcement for boolean/number. |
 | `deny-write-all` | ✓ | — | Error when workflow/job permissions use `write-all`. |
 | `credentials` | ✓ | — | Warn on missing credentials for private registry images; error when `credentials.password` is a hardcoded literal. |

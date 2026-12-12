@@ -168,6 +168,18 @@ public sealed partial class RuleInterfaceTests
             Case("ng-day-of-month-or-day-of-week", "0,2 0 31 * 1", ["once per 120 seconds"]),
             Case("ng-leap-day-only", "0,4 0 29 2 *", ["once per 240 seconds"]),
             Case("ng-december-only", "0,4 0 * 12 *", ["once per 240 seconds"]),
+            // The short interval comes after many longer ones.
+            Case("ng-late-in-hour", "0,10,20,30,40,50,53 * * * *", ["once per 180 seconds"]),
+            Case("ng-late-across-hour", "1,10,20,30,40,50,58 3,4 * * *", ["once per 180 seconds"]),
+            Case("ng-late-across-midnight", "1,30,58 0,2,4,6,23 * * *", ["once per 180 seconds"]),
+            Case("ng-late-in-year", "1,58 0,23 1,10,20,28,29 2,3 *", ["once per 180 seconds"]),
+            // The shortest interval is reported, not the first one under the limit.
+            Case("ng-shortest-of-several", "0,4,6 * * * *", ["once per 120 seconds"]),
+            // The last and first minutes are close, but no two matching hours or days are adjacent.
+            Case("ok-hours-not-adjacent", "1,58 0,2,4 * * *", []),
+            Case("ok-days-not-adjacent", "1,58 0,23 1,3 * *", []),
+            Case("ok-midnight-hour-missing", "1,58 23 * * *", []),
+            Case("ok-short-interval-never-matches", "0,3 0 30 2 *", []),
         };
 
         await AssertRuleCases(new ScheduleEventRule(), "schedule-event", cases);

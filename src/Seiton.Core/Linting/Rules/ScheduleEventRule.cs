@@ -59,14 +59,9 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             return;
         }
 
-        if (!TryGetMinimumIntervalMinutes(in cron, out var minimumIntervalMinutes))
+        if (TryGetTooShortIntervalMinutes(in cron, out var intervalMinutes))
         {
-            return;
-        }
-
-        if (minimumIntervalMinutes < MinIntervalMinutes)
-        {
-            var intervalSeconds = minimumIntervalMinutes * 60;
+            var intervalSeconds = intervalMinutes * 60;
             AddEventError(
                 scheduleEvent,
                 $"scheduled job runs too frequently. it runs once per {intervalSeconds} seconds. the shortest interval is once every {MinIntervalMinutes} minutes",
@@ -241,61 +236,69 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
         return true;
     }
 
-    private static bool TryGetMinimumIntervalMinutes(in CronBitset cron, out int minimumIntervalMinutes)
+    /// <summary>
+    /// Finds the shortest interval between two runs when it is under <see cref="MinIntervalMinutes"/>.
+    /// Two runs that close are in one hour, or in two adjacent hours, so only the minute and hour masks
+    /// and the adjacency of matching days are read. No run is left out, however many come before it.
+    /// </summary>
+    private static bool TryGetTooShortIntervalMinutes(in CronBitset cron, out int intervalMinutes)
     {
-        minimumIntervalMinutes = int.MaxValue;
-        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        var previous = -1;
-        var matches = 0;
-
-        // Visits the matching minutes of the 366 days from the start in time order.
-        // Days and hours that do not match are skipped whole: stepping one minute at a time cost about 1 ms for a yearly cron.
-        for (var day = 0; day < 366; day++)
+        var minutes = cron.Minutes & AllMinutesMask;
+        var withinHour = int.MaxValue;
+        for (var gap = 1; gap < MinIntervalMinutes; gap++)
         {
-            if (!cron.IsDayMatch(start.AddDays(day)))
+            if ((minutes & (minutes >> gap)) != 0)
             {
-                continue;
-            }
-
-            for (var hour = 0; hour < 24; hour++)
-            {
-                if ((cron.Hours & (1u << hour)) == 0)
-                {
-                    continue;
-                }
-
-                var minutes = cron.Minutes & AllMinutesMask;
-                while (minutes != 0)
-                {
-                    var minute = BitOperations.TrailingZeroCount(minutes);
-                    minutes &= minutes - 1;
-                    var current = ((day * 24) + hour) * 60 + minute;
-
-                    matches++;
-                    if (previous >= 0)
-                    {
-                        var delta = current - previous;
-                        if (delta < minimumIntervalMinutes)
-                        {
-                            minimumIntervalMinutes = delta;
-                        }
-
-                        if (minimumIntervalMinutes < MinIntervalMinutes)
-                        {
-                            return true;
-                        }
-                    }
-
-                    previous = current;
-                    if (matches >= 6 && minimumIntervalMinutes != int.MaxValue)
-                    {
-                        return true;
-                    }
-                }
+                withinHour = gap;
+                break;
             }
         }
 
-        return minimumIntervalMinutes != int.MaxValue;
+        // From the last minute of one hour to the first minute of the next.
+        var acrossHour = 60 - BitOperations.Log2(minutes) + BitOperations.TrailingZeroCount(minutes);
+        var acrossHourIsShorter = acrossHour < MinIntervalMinutes && acrossHour < withinHour;
+
+        intervalMinutes = withinHour;
+        if (withinHour == int.MaxValue && !acrossHourIsShorter)
+        {
+            return false;
+        }
+
+        var hasAdjacentHours = (cron.Hours & (cron.Hours >> 1)) != 0;
+        var hasMidnightHours = (cron.Hours & 1u) != 0 && (cron.Hours & (1u << 23)) != 0;
+        var needsAdjacentDays = acrossHourIsShorter && !hasAdjacentHours && hasMidnightHours;
+
+        // 2024 is a leap year, so every day that exists is visited.
+        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var hasMatchingDay = false;
+        var previousDayMatches = false;
+        for (var day = 0; day < 366; day++)
+        {
+            var dayMatches = cron.IsDayMatch(start.AddDays(day));
+            if (dayMatches)
+            {
+                hasMatchingDay = true;
+                if (!needsAdjacentDays)
+                {
+                    break;
+                }
+
+                if (previousDayMatches)
+                {
+                    intervalMinutes = acrossHour;
+                    return true;
+                }
+            }
+
+            previousDayMatches = dayMatches;
+        }
+
+        if (hasMatchingDay && acrossHourIsShorter && hasAdjacentHours)
+        {
+            intervalMinutes = acrossHour;
+        }
+
+        return hasMatchingDay && intervalMinutes != int.MaxValue;
     }
 
     private static bool TryParseMinutesField(ReadOnlySpan<byte> field, ref ulong mask, out string reason)

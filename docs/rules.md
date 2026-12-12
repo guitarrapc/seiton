@@ -1466,6 +1466,7 @@ Validates `schedule` cron expressions for syntax correctness, minimum interval e
 on:
   schedule:
     - cron: "* * * * *"           # ERROR: runs too frequently (once per 60 seconds)
+    - cron: "0,30,33 * * * *"     # ERROR: the shortest interval counts (30 to 33 is 180 seconds)
     - cron: "0 0 31 2 *"         # valid syntax but Feb 31 never triggers (no error, but suspicious)
     - cron: "0 25 * * *"         # ERROR: invalid hour value (0-23)
 ```
