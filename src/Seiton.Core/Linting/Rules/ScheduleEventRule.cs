@@ -61,10 +61,10 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
 
         if (TryGetTooShortIntervalMinutes(in cron, out var intervalMinutes))
         {
-            var intervalSeconds = intervalMinutes * 60;
+            var unit = intervalMinutes == 1 ? "minute" : "minutes";
             AddEventError(
                 scheduleEvent,
-                $"scheduled job runs too frequently. it runs once per {intervalSeconds} seconds. the shortest interval is once every {MinIntervalMinutes} minutes",
+                $"scheduled job runs too frequently. the shortest interval between two runs is {intervalMinutes} {unit}. the minimum interval is {MinIntervalMinutes} minutes",
                 cronNode.Range);
         }
     }
@@ -239,7 +239,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
     /// <summary>
     /// Finds the shortest interval between two runs when it is under <see cref="MinIntervalMinutes"/>.
     /// Two runs that close are in one hour, or in two adjacent hours, so only the minute and hour masks
-    /// and the adjacency of matching days are read. No run is left out, however many come before it.
+    /// and the dates that can match are read. No run is left out, however many come before it.
     /// </summary>
     private static bool TryGetTooShortIntervalMinutes(in CronBitset cron, out int intervalMinutes)
     {
@@ -266,40 +266,62 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
 
         var hasAdjacentHours = (cron.Hours & (cron.Hours >> 1)) != 0;
         var hasMidnightHours = (cron.Hours & 1u) != 0 && (cron.Hours & (1u << 23)) != 0;
-        var needsAdjacentDays = acrossHourIsShorter && !hasAdjacentHours && hasMidnightHours;
-
-        // 2024 is a leap year, so every day that exists is visited.
-        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        var hasMatchingDay = false;
-        var previousDayMatches = false;
-        for (var day = 0; day < 366; day++)
+        if (acrossHourIsShorter
+            && ((hasAdjacentHours && HasMatchingDay(in cron)) || (hasMidnightHours && HasAdjacentMatchingDays(in cron))))
         {
-            var dayMatches = cron.IsDayMatch(start.AddDays(day));
-            if (dayMatches)
-            {
-                hasMatchingDay = true;
-                if (!needsAdjacentDays)
-                {
-                    break;
-                }
+            intervalMinutes = acrossHour;
+            return true;
+        }
 
-                if (previousDayMatches)
+        return withinHour != int.MaxValue && HasMatchingDay(in cron);
+    }
+
+    private static bool HasMatchingDay(in CronBitset cron)
+    {
+        for (var month = 1; month <= 12; month++)
+        {
+            for (var day = 1; day <= DaysInMonth(month); day++)
+            {
+                if (cron.MatchingDaysOfWeek(month, day) != 0)
                 {
-                    intervalMinutes = acrossHour;
                     return true;
                 }
             }
-
-            previousDayMatches = dayMatches;
         }
 
-        if (hasMatchingDay && acrossHourIsShorter && hasAdjacentHours)
-        {
-            intervalMinutes = acrossHour;
-        }
-
-        return hasMatchingDay && intervalMinutes != int.MaxValue;
+        return false;
     }
+
+    /// <summary>
+    /// Whether two matching days can be adjacent in some year. No calendar year is read: in the 400-year cycle of the
+    /// calendar, each pair of adjacent dates falls on every day of the week.
+    /// </summary>
+    private static bool HasAdjacentMatchingDays(in CronBitset cron)
+    {
+        var previous = cron.MatchingDaysOfWeek(12, 31);
+        for (var month = 1; month <= 12; month++)
+        {
+            for (var day = 1; day <= DaysInMonth(month); day++)
+            {
+                var current = cron.MatchingDaysOfWeek(month, day);
+                if (AreAdjacent(previous, current))
+                {
+                    return true;
+                }
+
+                previous = current;
+            }
+        }
+
+        // The walk above has February 29. In a common year, March 1 follows February 28.
+        return AreAdjacent(cron.MatchingDaysOfWeek(2, 28), cron.MatchingDaysOfWeek(3, 1));
+
+        // Moves the days of week of the second date back by one day, Sunday to Saturday.
+        static bool AreAdjacent(int first, int second) => (first & ((second >> 1) | ((second & 1) << 6))) != 0;
+    }
+
+    /// <summary>The number of days in the month in a leap year.</summary>
+    private static int DaysInMonth(int month) => DateTime.DaysInMonth(2024, month);
 
     private static bool TryParseMinutesField(ReadOnlySpan<byte> field, ref ulong mask, out string reason)
     {
@@ -666,35 +688,27 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             DayOfWeekNorm = norm;
         }
 
-        /// <summary>Whether the month, day of month, and day of week of <paramref name="dt"/> match. The time of day is not read.</summary>
-        public readonly bool IsDayMatch(DateTime dt)
+        /// <summary>The days of week (bit 0 is Sunday) on which the date matches. 0 when the date never matches.</summary>
+        public readonly int MatchingDaysOfWeek(int month, int day)
         {
-            if ((Months & (ushort)(1 << dt.Month)) == 0)
+            if ((Months & (1 << month)) == 0)
             {
-                return false;
+                return 0;
             }
 
-            var dayOfMonthMatch = (DayOfMonth & (1u << dt.Day)) != 0;
-            var dayOfWeekMatch = (DayOfWeekNorm & (1 << (int)dt.DayOfWeek)) != 0;
-            var domWildcard = DayOfMonth == AllDomMask;
-            var dowWildcard = DayOfWeekNorm == AllDowNormMask;
-
-            if (domWildcard && dowWildcard)
+            var dayOfMonthMatch = (DayOfMonth & (1u << day)) != 0;
+            if (DayOfMonth == AllDomMask)
             {
-                return true;
+                return DayOfWeekNorm;
             }
 
-            if (domWildcard)
+            if (DayOfWeekNorm == AllDowNormMask)
             {
-                return dayOfWeekMatch;
+                return dayOfMonthMatch ? AllDowNormMask : 0;
             }
 
-            if (dowWildcard)
-            {
-                return dayOfMonthMatch;
-            }
-
-            return dayOfMonthMatch || dayOfWeekMatch;
+            // cron runs on a day that matches either field when both are restricted.
+            return dayOfMonthMatch ? AllDowNormMask : DayOfWeekNorm;
         }
     }
 }

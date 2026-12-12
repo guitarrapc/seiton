@@ -48,7 +48,7 @@ public sealed partial class RuleInterfaceTests
                     steps:
                         - run: echo ng
             """,
-            ["runs too frequently", "once per", "once every 5 minutes"]),
+            ["runs too frequently", "shortest interval between two runs is 1 minute.", "minimum interval is 5 minutes"]),
             new RuleCase(
             "ng-invalid-timezone",
             """
@@ -163,18 +163,28 @@ public sealed partial class RuleInterfaceTests
             Case("ok-monthly", "0 0 1 * *", []),
             Case("ok-yearly", "0 0 1 1 *", []),
             Case("ok-never-matches", "0 0 30 2 *", []),
-            Case("ng-across-hour", "58,1 * * * *", ["once per 180 seconds"]),
-            Case("ng-across-midnight", "1,58 0,23 * * *", ["once per 180 seconds"]),
-            Case("ng-day-of-month-or-day-of-week", "0,2 0 31 * 1", ["once per 120 seconds"]),
-            Case("ng-leap-day-only", "0,4 0 29 2 *", ["once per 240 seconds"]),
-            Case("ng-december-only", "0,4 0 * 12 *", ["once per 240 seconds"]),
+            Case("ng-across-hour", "58,1 * * * *", ["shortest interval between two runs is 3 minutes"]),
+            Case("ng-across-midnight", "1,58 0,23 * * *", ["shortest interval between two runs is 3 minutes"]),
+            Case("ng-day-of-month-or-day-of-week", "0,2 0 31 * 1", ["shortest interval between two runs is 2 minutes"]),
+            Case("ng-leap-day-only", "0,4 0 29 2 *", ["shortest interval between two runs is 4 minutes"]),
+            Case("ng-december-only", "0,4 0 * 12 *", ["shortest interval between two runs is 4 minutes"]),
             // The short interval comes after many longer ones.
-            Case("ng-late-in-hour", "0,10,20,30,40,50,53 * * * *", ["once per 180 seconds"]),
-            Case("ng-late-across-hour", "1,10,20,30,40,50,58 3,4 * * *", ["once per 180 seconds"]),
-            Case("ng-late-across-midnight", "1,30,58 0,2,4,6,23 * * *", ["once per 180 seconds"]),
-            Case("ng-late-in-year", "1,58 0,23 1,10,20,28,29 2,3 *", ["once per 180 seconds"]),
+            Case("ng-late-in-hour", "0,10,20,30,40,50,53 * * * *", ["shortest interval between two runs is 3 minutes"]),
+            Case("ng-late-across-hour", "1,10,20,30,40,50,58 3,4 * * *", ["shortest interval between two runs is 3 minutes"]),
+            Case("ng-late-across-midnight", "1,30,58 0,2,4,6,23 * * *", ["shortest interval between two runs is 3 minutes"]),
+            Case("ng-late-in-year", "1,58 0,23 1,10,20,28,29 2,3 *", ["shortest interval between two runs is 3 minutes"]),
+            // Adjacent days that one calendar year does not show: the turn of the year, and the end of February in
+            // common years and in leap years.
+            Case("ng-across-year", "1,58 0,23 1,31 1,12 *", ["shortest interval between two runs is 3 minutes"]),
+            Case("ng-february-28-to-march-1", "1,58 0,23 1,28 2,3 *", ["shortest interval between two runs is 3 minutes"]),
+            Case("ng-february-28-to-29", "1,58 0,23 28,29 2 *", ["shortest interval between two runs is 3 minutes"]),
+            Case("ng-february-29-to-march-1", "1,58 0,23 1,29 2,3 *", ["shortest interval between two runs is 3 minutes"]),
+            Case("ng-saturday-to-sunday", "1,58 0,23 * * 0,6", ["shortest interval between two runs is 3 minutes"]),
+            Case("ok-february-27-and-march-1", "1,58 0,23 1,27 2,3 *", []),
+            Case("ok-december-31-only", "1,58 0,23 31 12 *", []),
+            Case("ok-one-day-of-week", "1,58 0,23 * 1,12 2", []),
             // The shortest interval is reported, not the first one under the limit.
-            Case("ng-shortest-of-several", "0,4,6 * * * *", ["once per 120 seconds"]),
+            Case("ng-shortest-of-several", "0,4,6 * * * *", ["shortest interval between two runs is 2 minutes"]),
             // The last and first minutes are close, but no two matching hours or days are adjacent.
             Case("ok-hours-not-adjacent", "1,58 0,2,4 * * *", []),
             Case("ok-days-not-adjacent", "1,58 0,23 1,3 * *", []),
