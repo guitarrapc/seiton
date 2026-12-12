@@ -167,7 +167,7 @@ public sealed partial class RuleInterfaceTests
             Case("ng-across-midnight", "1,58 0,23 * * *", ["shortest interval between two times in the cron expression is 3 minutes"]),
             // Sunday the 15th and Monday the 16th are adjacent only when a day matches either field.
             Case("ng-day-of-month-or-day-of-week", "1,58 0,23 15 * 1", ["shortest interval between two times in the cron expression is 3 minutes"]),
-            // Only a field written as * gives way to the other day field. A list or range that has every value is
+            // Only an item written as * (or */1) makes a day field give way to the other one. A range that has every value is
             // still a restriction, so a day that matches either field matches.
             Case("ng-every-day-of-month-by-step", "1,58 0,23 1/1 * 2", ["shortest interval between two times in the cron expression is 3 minutes"]),
             Case("ng-every-day-of-month-by-range", "1,58 0,23 1-31 * 2", ["shortest interval between two times in the cron expression is 3 minutes"]),
@@ -179,6 +179,17 @@ public sealed partial class RuleInterfaceTests
             Case("ok-any-day-of-week-step-1", "1,58 0,23 1 * */1", []),
             // */2 leaves days out, so it is a restriction too. POSIX has no steps and GitHub does not describe this case.
             Case("ng-day-of-month-step-or-day-of-week", "1,58 0,23 */2 * 2", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            // Two restricted items that cover every day together are still restricted.
+            Case("ng-day-of-month-covered-by-steps", "1,58 0,23 2-30/2,*/2 * 2", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-day-of-week-covered-by-steps", "1,58 0,23 1 * 1-5/2,*/2", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            // One unrestricted item is enough, wherever it is in the list.
+            Case("ok-any-day-of-month-in-list", "1,58 0,23 2,* * 2", []),
+            Case("ok-any-day-of-week-in-list", "1,58 0,23 1 * */1,2", []),
+            // Each item of a list must have a value, the last one too.
+            Case("ng-list-ends-with-comma", "0 0 1, * *", ["cron '0 0 1, * *' is invalid: cron field segment is empty"]),
+            Case("ng-list-ends-with-comma-after-any", "0 0 * * *,", ["is invalid: cron field segment is empty"]),
+            Case("ng-list-starts-with-comma", "0 ,1 * * *", ["is invalid: cron field segment is empty"]),
+            Case("ng-list-has-empty-item", "0,,30 0 * * *", ["is invalid: cron field segment is empty"]),
             Case("ng-leap-day-only", "0,4 0 29 2 *", ["shortest interval between two times in the cron expression is 4 minutes"]),
             Case("ng-december-only", "0,4 0 * 12 *", ["shortest interval between two times in the cron expression is 4 minutes"]),
             // The short interval comes after many longer ones.
@@ -213,11 +224,16 @@ public sealed partial class RuleInterfaceTests
             Case("ng-step-from-month", "1,58 0,23 1,31 7/1 *", ["shortest interval between two times in the cron expression is 3 minutes"]),
             Case("ng-step-from-day-of-week", "1,58 0,23 * * 5/1", ["shortest interval between two times in the cron expression is 3 minutes"]),
             Case("ok-step-from-minute", "20/15 * * * *", []),
-            // Saturday is the last day of the field. 7 is a second name for Sunday, not a day after Saturday.
+            // Saturday is the last day of the field.
             Case("ok-step-from-saturday", "1,58 0,23 * * 6/1", []),
-            // 7/2 is Sunday only: it is adjacent to Saturday, and not to Friday.
-            Case("ng-step-from-day-of-week-7", "1,58 0,23 * * 6,7/2", ["shortest interval between two times in the cron expression is 3 minutes"]),
-            Case("ok-step-from-day-of-week-7", "1,58 0,23 * * 5,7/2", []),
+            // Day of week is 0 to 6. Some cron tools read 7 as Sunday, but GitHub does not accept it.
+            Case("ng-day-of-week-7", "0 0 * * 7", ["cron '0 0 * * 7' is invalid: day of week must be 0 to 6. Sunday is 0"]),
+            Case("ng-day-of-week-7-in-list", "0 0 * * 1,7", ["is invalid: day of week must be 0 to 6. Sunday is 0"]),
+            Case("ng-day-of-week-7-in-range", "0 0 * * 5-7", ["is invalid: day of week must be 0 to 6. Sunday is 0"]),
+            Case("ng-day-of-week-7-with-step", "0 0 * * 7/2", ["is invalid: day of week must be 0 to 6. Sunday is 0"]),
+            Case("ng-day-of-week-8", "0 0 * * 8", ["is invalid: day of week must be 0 to 6. Sunday is 0"]),
+            Case("ok-day-of-week-0", "0 0 * * 0", []),
+            Case("ok-step-7-in-day-of-week", "0 0 * * */7", []),
             // A step past the end of the field leaves the first value only.
             Case("ok-step-larger-than-field", "1/2147483647 * * * *", []),
             Case("ok-range-step-larger-than-field", "1-5/2147483647 * * * *", []),

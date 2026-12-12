@@ -1471,6 +1471,7 @@ on:
     - cron: "0,30,33 * * * *"     # ERROR: the shortest interval is 3 minutes (from 30 to 33)
     - cron: "0 0 31 2 *"         # valid syntax but Feb 31 never triggers (no error, but suspicious)
     - cron: "0 25 * * *"         # ERROR: invalid hour value (0-23)
+    - cron: "0 0 * * 7"          # ERROR: day of week is 0-6 (Sunday is 0)
 ```
 
 **Remediation:**

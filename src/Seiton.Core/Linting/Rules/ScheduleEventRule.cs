@@ -10,8 +10,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
 {
     private const int MinIntervalMinutes = 5;
 
-    private const uint AllDomMask = uint.MaxValue ^ 1u;
-    private const byte AllDowNormMask = 0x7F;
+    private const byte AllDowMask = 0x7F;
     private const ulong AllMinutesMask = (1UL << 60) - 1;
 
     public override string Name => "Schedule Event Rule";
@@ -185,15 +184,32 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             || !TryParseHoursField(cron.Slice(fields[1].Start, fields[1].Length), ref result.Hours, out reason)
             || !TryParseDomField(cron.Slice(fields[2].Start, fields[2].Length), ref result.DayOfMonth, out reason)
             || !TryParseMonthsField(cron.Slice(fields[3].Start, fields[3].Length), ref result.Months, out reason)
-            || !TryParseDowField(cron.Slice(fields[4].Start, fields[4].Length), ref result.DayOfWeekRaw, out reason))
+            || !TryParseDowField(cron.Slice(fields[4].Start, fields[4].Length), ref result.DayOfWeek, out reason))
         {
             return false;
         }
 
-        result.NormalizeDayOfWeek();
-        result.AnyDayOfMonth = result.DayOfMonth == AllDomMask && cron.Slice(fields[2].Start, fields[2].Length).Contains((byte)'*');
-        result.AnyDayOfWeek = result.DayOfWeekNorm == AllDowNormMask && cron.Slice(fields[4].Start, fields[4].Length).Contains((byte)'*');
+        result.AnyDayOfMonth = HasUnrestrictedItem(cron.Slice(fields[2].Start, fields[2].Length));
+        result.AnyDayOfWeek = HasUnrestrictedItem(cron.Slice(fields[4].Start, fields[4].Length));
         return true;
+    }
+
+    /// <summary>
+    /// Whether an item of the field's list is * or */1. The items are read one by one, because restricted items such as
+    /// 2-30/2 and */2 can cover every value together. The field must be valid.
+    /// </summary>
+    private static bool HasUnrestrictedItem(ReadOnlySpan<byte> field)
+    {
+        foreach (var range in field.Split((byte)','))
+        {
+            var item = field[range];
+            if (item.StartsWith("*"u8) && (item.Length == 1 || (TryParseUtf8Int(item[2..], out var step) && step == 1)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool TrySplitCronFields(ReadOnlySpan<byte> cron, Span<(int Start, int Length)> fields, out string reason)
@@ -362,22 +378,9 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             return false;
         }
 
-        while (!field.IsEmpty)
+        foreach (var range in field.Split((byte)','))
         {
-            var comma = field.IndexOf((byte)',');
-            ReadOnlySpan<byte> segment;
-            if (comma < 0)
-            {
-                segment = field;
-                field = default;
-            }
-            else
-            {
-                segment = field[..comma];
-                field = field[(comma + 1)..];
-            }
-
-            segment = TrimAscii(segment);
+            var segment = TrimAscii(field[range]);
             if (segment.IsEmpty)
             {
                 reason = "cron field segment is empty";
@@ -415,7 +418,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
 
     private static bool TryApplyDowSegment(ReadOnlySpan<byte> segment, ref byte mask, out string reason)
     {
-        return TryApplyNamedOrNumericSegment(segment, 0, 7, CronNames.DayOfWeek, ref mask, static (ref byte m, int v) => m |= (byte)(1 << v), out reason);
+        return TryApplyNamedOrNumericSegment(segment, 0, 6, CronNames.DayOfWeek, ref mask, static (ref byte m, int v) => m |= (byte)(1 << v), out reason);
     }
 
     private delegate void SetBit<T>(ref T mask, int value);
@@ -493,9 +496,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
                 }
 
                 // A step after one value runs to the end of the field: 20/15 in minutes is 20, 35, and 50.
-                // 7 in day of week is a second name for Sunday, so that field ends at 6.
-                var fieldEnd = names == CronNames.DayOfWeek ? 6 : max;
-                rangeMax = slash >= 0 ? Math.Max(rangeMin, fieldEnd) : rangeMin;
+                rangeMax = slash >= 0 ? max : rangeMin;
             }
         }
 
@@ -532,7 +533,9 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             return true;
         }
 
-        reason = "invalid cron value";
+        reason = names == CronNames.DayOfWeek && TryParseUtf8Int(text, out _)
+            ? "day of week must be 0 to 6. Sunday is 0"
+            : "invalid cron value";
         return false;
     }
 
@@ -681,33 +684,13 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
         public uint Hours;
         public uint DayOfMonth;
         public ushort Months;
-        public byte DayOfWeekRaw;
-        public byte DayOfWeekNorm;
+        public byte DayOfWeek;
 
-        /// <summary>The field is written as *. A list or range that has every value, such as 1-31, is not.</summary>
+        /// <summary>The field is unrestricted: an item of its list is * or */1. 1-31 has every value, but is a restriction.</summary>
         public bool AnyDayOfMonth;
 
         /// <inheritdoc cref="AnyDayOfMonth"/>
         public bool AnyDayOfWeek;
-
-        public void NormalizeDayOfWeek()
-        {
-            byte norm = 0;
-            for (var i = 0; i <= 6; i++)
-            {
-                if ((DayOfWeekRaw & (1 << i)) != 0)
-                {
-                    norm |= (byte)(1 << i);
-                }
-            }
-
-            if ((DayOfWeekRaw & (1 << 7)) != 0)
-            {
-                norm |= 1;
-            }
-
-            DayOfWeekNorm = norm;
-        }
 
         /// <summary>The days of week (bit 0 is Sunday) on which the date matches. 0 when the date never matches.</summary>
         public readonly int MatchingDaysOfWeek(int month, int day)
@@ -720,16 +703,16 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             var dayOfMonthMatch = (DayOfMonth & (1u << day)) != 0;
             if (AnyDayOfMonth)
             {
-                return DayOfWeekNorm;
+                return DayOfWeek;
             }
 
             if (AnyDayOfWeek)
             {
-                return dayOfMonthMatch ? AllDowNormMask : 0;
+                return dayOfMonthMatch ? AllDowMask : 0;
             }
 
             // cron runs on a day that matches either field when both are restricted.
-            return dayOfMonthMatch ? AllDowNormMask : DayOfWeekNorm;
+            return dayOfMonthMatch ? AllDowMask : DayOfWeek;
         }
     }
 }
