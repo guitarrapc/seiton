@@ -11,7 +11,6 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
     private const int MinIntervalMinutes = 5;
 
     private const byte AllDowMask = 0x7F;
-    private const ulong AllMinutesMask = (1UL << 60) - 1;
 
     public override string Name => "Schedule Event Rule";
 
@@ -262,7 +261,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
     /// </summary>
     private static bool TryGetTooShortIntervalMinutes(in CronBitset cron, out int intervalMinutes)
     {
-        var minutes = cron.Minutes & AllMinutesMask;
+        var minutes = cron.Minutes;
         var withinHour = int.MaxValue;
         for (var gap = 1; gap < MinIntervalMinutes; gap++)
         {
