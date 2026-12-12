@@ -191,6 +191,8 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
         }
 
         result.NormalizeDayOfWeek();
+        result.AnyDayOfMonth = result.DayOfMonth == AllDomMask && cron.Slice(fields[2].Start, fields[2].Length).Contains((byte)'*');
+        result.AnyDayOfWeek = result.DayOfWeekNorm == AllDowNormMask && cron.Slice(fields[4].Start, fields[4].Length).Contains((byte)'*');
         return true;
     }
 
@@ -408,12 +410,12 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
 
     private static bool TryApplyMonthsSegment(ReadOnlySpan<byte> segment, ref ushort mask, out string reason)
     {
-        return TryApplyNamedOrNumericSegment(segment, 1, 12, true, ref mask, static (ref ushort m, int v) => m |= (ushort)(1 << v), out reason);
+        return TryApplyNamedOrNumericSegment(segment, 1, 12, CronNames.Month, ref mask, static (ref ushort m, int v) => m |= (ushort)(1 << v), out reason);
     }
 
     private static bool TryApplyDowSegment(ReadOnlySpan<byte> segment, ref byte mask, out string reason)
     {
-        return TryApplyNamedOrNumericSegment(segment, 0, 7, false, ref mask, static (ref byte m, int v) => m |= (byte)(1 << v), out reason);
+        return TryApplyNamedOrNumericSegment(segment, 0, 7, CronNames.DayOfWeek, ref mask, static (ref byte m, int v) => m |= (byte)(1 << v), out reason);
     }
 
     private delegate void SetBit<T>(ref T mask, int value);
@@ -426,14 +428,14 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
         SetBit<T> setBit,
         out string reason)
     {
-        return TryApplyNamedOrNumericSegment(segment, min, max, false, ref mask, setBit, out reason);
+        return TryApplyNamedOrNumericSegment(segment, min, max, CronNames.None, ref mask, setBit, out reason);
     }
 
     private static bool TryApplyNamedOrNumericSegment<T>(
         ReadOnlySpan<byte> segment,
         int min,
         int max,
-        bool monthNames,
+        CronNames names,
         ref T mask,
         SetBit<T> setBit,
         out string reason)
@@ -466,8 +468,8 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             {
                 var left = basePart[..dash];
                 var right = basePart[(dash + 1)..];
-                if (!TryParseCronIntOrName(left, min, max, monthNames, out rangeMin, out reason)
-                    || !TryParseCronIntOrName(right, min, max, monthNames, out rangeMax, out reason)
+                if (!TryParseCronIntOrName(left, min, max, names, out rangeMin, out reason)
+                    || !TryParseCronIntOrName(right, min, max, names, out rangeMax, out reason)
                     || rangeMin > rangeMax)
                 {
                     if (string.IsNullOrEmpty(reason))
@@ -480,7 +482,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             }
             else
             {
-                if (!TryParseCronIntOrName(basePart, min, max, monthNames, out rangeMin, out reason))
+                if (!TryParseCronIntOrName(basePart, min, max, names, out rangeMin, out reason))
                 {
                     if (string.IsNullOrEmpty(reason))
                     {
@@ -492,7 +494,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
 
                 // A step after one value runs to the end of the field: 20/15 in minutes is 20, 35, and 50.
                 // 7 in day of week is a second name for Sunday, so that field ends at 6.
-                var fieldEnd = max == 7 ? 6 : max;
+                var fieldEnd = names == CronNames.DayOfWeek ? 6 : max;
                 rangeMax = slash >= 0 ? Math.Max(rangeMin, fieldEnd) : rangeMin;
             }
         }
@@ -510,7 +512,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
         ReadOnlySpan<byte> text,
         int min,
         int max,
-        bool monthNames,
+        CronNames names,
         out int value,
         out string reason)
     {
@@ -520,12 +522,12 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             return true;
         }
 
-        if (monthNames && TryParseMonthName(text, out value) && value >= min && value <= max)
+        if (names == CronNames.Month && TryParseMonthName(text, out value) && value >= min && value <= max)
         {
             return true;
         }
 
-        if (!monthNames && TryParseDowName(text, out value) && value >= min && value <= max)
+        if (names == CronNames.DayOfWeek && TryParseDowName(text, out value) && value >= min && value <= max)
         {
             return true;
         }
@@ -665,6 +667,14 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
         return dow >= 0;
     }
 
+    /// <summary>The names that a cron field accepts in place of numbers.</summary>
+    private enum CronNames
+    {
+        None,
+        Month,
+        DayOfWeek,
+    }
+
     private struct CronBitset
     {
         public ulong Minutes;
@@ -673,6 +683,12 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
         public ushort Months;
         public byte DayOfWeekRaw;
         public byte DayOfWeekNorm;
+
+        /// <summary>The field is written as *. A list or range that has every value, such as 1-31, is not.</summary>
+        public bool AnyDayOfMonth;
+
+        /// <inheritdoc cref="AnyDayOfMonth"/>
+        public bool AnyDayOfWeek;
 
         public void NormalizeDayOfWeek()
         {
@@ -702,12 +718,12 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             }
 
             var dayOfMonthMatch = (DayOfMonth & (1u << day)) != 0;
-            if (DayOfMonth == AllDomMask)
+            if (AnyDayOfMonth)
             {
                 return DayOfWeekNorm;
             }
 
-            if (DayOfWeekNorm == AllDowNormMask)
+            if (AnyDayOfWeek)
             {
                 return dayOfMonthMatch ? AllDowNormMask : 0;
             }

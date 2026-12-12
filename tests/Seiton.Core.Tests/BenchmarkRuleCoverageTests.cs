@@ -46,10 +46,10 @@ public sealed class BenchmarkRuleCoverageTests
     public async Task ScheduleCrons_MakeTheRuleCheckEveryDate(RuleCoverageInputs.Variant variant, string first, string second)
     {
         var document = RuleCoverageInputs.Load(variant)[0];
-        var result = WorkflowParser.ParseDirect(document.Utf8Yaml, document.FilePath, out var arena);
+        using var result = WorkflowParser.Parse(document.Utf8Yaml, document.FilePath);
 
         var crons = new List<string>();
-        var events = new EventRefList(arena, result.Workflow!.On);
+        var events = result.Workflow.On;
         for (var i = 0; i < events.Count; i++)
         {
             if (events[i].Kind != EventKind.Scheduled)

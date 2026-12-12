@@ -167,6 +167,18 @@ public sealed partial class RuleInterfaceTests
             Case("ng-across-midnight", "1,58 0,23 * * *", ["shortest interval between two times in the cron expression is 3 minutes"]),
             // Sunday the 15th and Monday the 16th are adjacent only when a day matches either field.
             Case("ng-day-of-month-or-day-of-week", "1,58 0,23 15 * 1", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            // Only a field written as * gives way to the other day field. A list or range that has every value is
+            // still a restriction, so a day that matches either field matches.
+            Case("ng-every-day-of-month-by-step", "1,58 0,23 1/1 * 2", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-every-day-of-month-by-range", "1,58 0,23 1-31 * 2", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-every-day-of-week-by-step", "1,58 0,23 1 * 0/1", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-every-day-of-week-by-range", "1,58 0,23 1 * 0-6", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ok-any-day-of-month", "1,58 0,23 * * 2", []),
+            Case("ok-any-day-of-month-step-1", "1,58 0,23 */1 * 2", []),
+            Case("ok-any-day-of-week", "1,58 0,23 1 * *", []),
+            Case("ok-any-day-of-week-step-1", "1,58 0,23 1 * */1", []),
+            // */2 leaves days out, so it is a restriction too. POSIX has no steps and GitHub does not describe this case.
+            Case("ng-day-of-month-step-or-day-of-week", "1,58 0,23 */2 * 2", ["shortest interval between two times in the cron expression is 3 minutes"]),
             Case("ng-leap-day-only", "0,4 0 29 2 *", ["shortest interval between two times in the cron expression is 4 minutes"]),
             Case("ng-december-only", "0,4 0 * 12 *", ["shortest interval between two times in the cron expression is 4 minutes"]),
             // The short interval comes after many longer ones.
@@ -203,10 +215,19 @@ public sealed partial class RuleInterfaceTests
             Case("ok-step-from-minute", "20/15 * * * *", []),
             // Saturday is the last day of the field. 7 is a second name for Sunday, not a day after Saturday.
             Case("ok-step-from-saturday", "1,58 0,23 * * 6/1", []),
-            Case("ng-step-from-day-of-week-7", "0,3 0 * * 7/2", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            // 7/2 is Sunday only: it is adjacent to Saturday, and not to Friday.
+            Case("ng-step-from-day-of-week-7", "1,58 0,23 * * 6,7/2", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ok-step-from-day-of-week-7", "1,58 0,23 * * 5,7/2", []),
             // A step past the end of the field leaves the first value only.
             Case("ok-step-larger-than-field", "1/2147483647 * * * *", []),
             Case("ok-range-step-larger-than-field", "1-5/2147483647 * * * *", []),
+            // Names are valid only in the month and day of week fields, each with its own names.
+            Case("ng-name-in-minute", "MON/1 * * * *", ["cron 'MON/1 * * * *' is invalid: invalid cron value"]),
+            Case("ng-name-in-hour", "1,58 MON/1 * * *", ["is invalid: invalid cron value"]),
+            Case("ng-name-in-day-of-month", "0 0 MON * *", ["is invalid: invalid cron value"]),
+            Case("ng-day-name-in-month", "0 0 * MON *", ["is invalid: invalid cron value"]),
+            Case("ng-month-name-in-day-of-week", "0 0 * * JAN", ["is invalid: invalid cron value"]),
+            Case("ok-names", "0 0 * JAN-MAR MON-FRI", []),
             // In spring, 02:01 moves to 03:00 in this time zone. Only the times in the cron expression are compared.
             new RuleCase(
             "ok-daylight-saving-time-not-applied",
