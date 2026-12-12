@@ -48,7 +48,7 @@ public sealed partial class RuleInterfaceTests
                     steps:
                         - run: echo ng
             """,
-            ["runs too frequently", "shortest interval between two runs is 1 minute.", "minimum interval is 5 minutes"]),
+            ["runs too frequently", "shortest interval between two times in the cron expression is 1 minute.", "minimum interval is 5 minutes"]),
             new RuleCase(
             "ng-invalid-timezone",
             """
@@ -163,33 +163,52 @@ public sealed partial class RuleInterfaceTests
             Case("ok-monthly", "0 0 1 * *", []),
             Case("ok-yearly", "0 0 1 1 *", []),
             Case("ok-never-matches", "0 0 30 2 *", []),
-            Case("ng-across-hour", "58,1 * * * *", ["shortest interval between two runs is 3 minutes"]),
-            Case("ng-across-midnight", "1,58 0,23 * * *", ["shortest interval between two runs is 3 minutes"]),
-            Case("ng-day-of-month-or-day-of-week", "0,2 0 31 * 1", ["shortest interval between two runs is 2 minutes"]),
-            Case("ng-leap-day-only", "0,4 0 29 2 *", ["shortest interval between two runs is 4 minutes"]),
-            Case("ng-december-only", "0,4 0 * 12 *", ["shortest interval between two runs is 4 minutes"]),
+            Case("ng-across-hour", "58,1 * * * *", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-across-midnight", "1,58 0,23 * * *", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            // Sunday the 15th and Monday the 16th are adjacent only when a day matches either field.
+            Case("ng-day-of-month-or-day-of-week", "1,58 0,23 15 * 1", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-leap-day-only", "0,4 0 29 2 *", ["shortest interval between two times in the cron expression is 4 minutes"]),
+            Case("ng-december-only", "0,4 0 * 12 *", ["shortest interval between two times in the cron expression is 4 minutes"]),
             // The short interval comes after many longer ones.
-            Case("ng-late-in-hour", "0,10,20,30,40,50,53 * * * *", ["shortest interval between two runs is 3 minutes"]),
-            Case("ng-late-across-hour", "1,10,20,30,40,50,58 3,4 * * *", ["shortest interval between two runs is 3 minutes"]),
-            Case("ng-late-across-midnight", "1,30,58 0,2,4,6,23 * * *", ["shortest interval between two runs is 3 minutes"]),
-            Case("ng-late-in-year", "1,58 0,23 1,10,20,28,29 2,3 *", ["shortest interval between two runs is 3 minutes"]),
+            Case("ng-late-in-hour", "0,10,20,30,40,50,53 * * * *", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-late-across-hour", "1,10,20,30,40,50,58 3,4 * * *", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-late-across-midnight", "1,30,58 0,2,4,6,23 * * *", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-late-in-year", "1,58 0,23 1,10,20,28,29 2,3 *", ["shortest interval between two times in the cron expression is 3 minutes"]),
             // Adjacent days that one calendar year does not show: the turn of the year, and the end of February in
             // common years and in leap years.
-            Case("ng-across-year", "1,58 0,23 1,31 1,12 *", ["shortest interval between two runs is 3 minutes"]),
-            Case("ng-february-28-to-march-1", "1,58 0,23 1,28 2,3 *", ["shortest interval between two runs is 3 minutes"]),
-            Case("ng-february-28-to-29", "1,58 0,23 28,29 2 *", ["shortest interval between two runs is 3 minutes"]),
-            Case("ng-february-29-to-march-1", "1,58 0,23 1,29 2,3 *", ["shortest interval between two runs is 3 minutes"]),
-            Case("ng-saturday-to-sunday", "1,58 0,23 * * 0,6", ["shortest interval between two runs is 3 minutes"]),
+            Case("ng-across-year", "1,58 0,23 1,31 1,12 *", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-february-28-to-march-1", "1,58 0,23 1,28 2,3 *", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-february-28-to-29", "1,58 0,23 28,29 2 *", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-february-29-to-march-1", "1,58 0,23 1,29 2,3 *", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-saturday-to-sunday", "1,58 0,23 * * 0,6", ["shortest interval between two times in the cron expression is 3 minutes"]),
             Case("ok-february-27-and-march-1", "1,58 0,23 1,27 2,3 *", []),
             Case("ok-december-31-only", "1,58 0,23 31 12 *", []),
             Case("ok-one-day-of-week", "1,58 0,23 * 1,12 2", []),
             // The shortest interval is reported, not the first one under the limit.
-            Case("ng-shortest-of-several", "0,4,6 * * * *", ["shortest interval between two runs is 2 minutes"]),
+            Case("ng-shortest-of-several", "0,4,6 * * * *", ["shortest interval between two times in the cron expression is 2 minutes"]),
+            // 1 to 5 is 4 minutes, and 23:58 to 00:01 is 3 minutes when two matching days are adjacent.
+            Case("ng-across-midnight-shorter-than-in-hour", "1,5,58 0,23 * * *", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-in-hour-when-days-not-adjacent", "1,5,58 0,23 1,3 * *", ["shortest interval between two times in the cron expression is 4 minutes"]),
             // The last and first minutes are close, but no two matching hours or days are adjacent.
             Case("ok-hours-not-adjacent", "1,58 0,2,4 * * *", []),
             Case("ok-days-not-adjacent", "1,58 0,23 1,3 * *", []),
             Case("ok-midnight-hour-missing", "1,58 23 * * *", []),
             Case("ok-short-interval-never-matches", "0,3 0 30 2 *", []),
+            // In spring, 02:01 moves to 03:00 in this time zone. Only the times in the cron expression are compared.
+            new RuleCase(
+            "ok-daylight-saving-time-not-applied",
+            """
+            on:
+                schedule:
+                    - cron: "1 2,3 * * *"
+                      timezone: "America/New_York"
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo ok
+            """,
+            []),
         };
 
         await AssertRuleCases(new ScheduleEventRule(), "schedule-event", cases);

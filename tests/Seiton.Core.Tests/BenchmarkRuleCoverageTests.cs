@@ -35,6 +35,20 @@ public sealed class BenchmarkRuleCoverageTests
         await Assert.That(missing).IsEmpty();
     }
 
+    // The other cron of each input ends before schedule-event reads the dates, and the tests above pass without these two.
+    [Test]
+    public async Task ScheduleCrons_ReachTheDateCheck()
+    {
+        var violations = RuleCoverageInputs.Load(RuleCoverageInputs.Variant.Violations)[0];
+        using var result = new LintEngine().Check(violations.Utf8Yaml, violations.FilePath, RuleCoverageInputs.CreateConfig(violations, fixEnabled: false));
+        var messages = result.Diagnostics.ToArray().Where(d => d.RuleId == "schedule-event").Select(d => d.Message).ToArray();
+        await Assert.That(messages.Count(m => m.Contains("shortest interval between two times in the cron expression is 3 minutes", StringComparison.Ordinal))).IsEqualTo(1);
+
+        // Nothing is reported for the clean cron, so its text is the only sign that it is there.
+        var clean = System.Text.Encoding.UTF8.GetString(RuleCoverageInputs.Load(RuleCoverageInputs.Variant.Clean)[0].Utf8Yaml);
+        await Assert.That(clean).Contains("- cron: '1,58 0,23 1 * *'\n");
+    }
+
     [Test]
     public async Task NotCoveredRuleIds_AreLocalRules()
     {

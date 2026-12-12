@@ -64,7 +64,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             var unit = intervalMinutes == 1 ? "minute" : "minutes";
             AddEventError(
                 scheduleEvent,
-                $"scheduled job runs too frequently. the shortest interval between two runs is {intervalMinutes} {unit}. the minimum interval is {MinIntervalMinutes} minutes",
+                $"scheduled job runs too frequently. the shortest interval between two times in the cron expression is {intervalMinutes} {unit}. the minimum interval is {MinIntervalMinutes} minutes",
                 cronNode.Range);
         }
     }
@@ -237,9 +237,10 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
     }
 
     /// <summary>
-    /// Finds the shortest interval between two runs when it is under <see cref="MinIntervalMinutes"/>.
-    /// Two runs that close are in one hour, or in two adjacent hours, so only the minute and hour masks
-    /// and the dates that can match are read. No run is left out, however many come before it.
+    /// Finds the shortest interval between two times in the cron expression when it is under <see cref="MinIntervalMinutes"/>.
+    /// Two times that close are in one hour, or in two adjacent hours, so only the minute and hour masks
+    /// and the dates that can match are read. No time is left out, however many come before it.
+    /// The time zone is not read, so a clock change that moves a run is not counted.
     /// </summary>
     private static bool TryGetTooShortIntervalMinutes(in CronBitset cron, out int intervalMinutes)
     {
