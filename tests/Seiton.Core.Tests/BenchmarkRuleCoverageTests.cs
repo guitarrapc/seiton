@@ -1,5 +1,7 @@
 ﻿using Seiton.Benchmark;
 using Seiton.Core.Linting;
+using Seiton.Core.Parsing;
+using Seiton.Core.Parsing.Ast;
 
 namespace Seiton.Core.Tests;
 
@@ -35,18 +37,34 @@ public sealed class BenchmarkRuleCoverageTests
         await Assert.That(missing).IsEmpty();
     }
 
-    // The other cron of each input ends before schedule-event reads the dates, and the tests above pass without these two.
+    // Clean_ReportsNoDiagnostics and Violations_ReportEveryLocalRule pass without the second cron of each input.
+    // Only that cron makes schedule-event check every date: the first one ends before the dates, and a cron whose
+    // matching days are adjacent early in the year, such as '1,58 0,23 * * *', ends at the first pair.
     [Test]
-    public async Task ScheduleCrons_ReachTheDateCheck()
+    [Arguments(RuleCoverageInputs.Variant.Clean, "0 3 * * 1", "1,58 0,23 1 * *")]
+    [Arguments(RuleCoverageInputs.Variant.Violations, "0 3 * *", "1,58 0,23 1,28 2,3 *")]
+    public async Task ScheduleCrons_MakeTheRuleCheckEveryDate(RuleCoverageInputs.Variant variant, string first, string second)
     {
-        var violations = RuleCoverageInputs.Load(RuleCoverageInputs.Variant.Violations)[0];
-        using var result = new LintEngine().Check(violations.Utf8Yaml, violations.FilePath, RuleCoverageInputs.CreateConfig(violations, fixEnabled: false));
-        var messages = result.Diagnostics.ToArray().Where(d => d.RuleId == "schedule-event").Select(d => d.Message).ToArray();
-        await Assert.That(messages.Count(m => m.Contains("shortest interval between two times in the cron expression is 3 minutes", StringComparison.Ordinal))).IsEqualTo(1);
+        var document = RuleCoverageInputs.Load(variant)[0];
+        var result = WorkflowParser.ParseDirect(document.Utf8Yaml, document.FilePath, out var arena);
 
-        // Nothing is reported for the clean cron, so its text is the only sign that it is there.
-        var clean = System.Text.Encoding.UTF8.GetString(RuleCoverageInputs.Load(RuleCoverageInputs.Variant.Clean)[0].Utf8Yaml);
-        await Assert.That(clean).Contains("- cron: '1,58 0,23 1 * *'\n");
+        var crons = new List<string>();
+        var events = new EventRefList(arena, result.Workflow!.On);
+        for (var i = 0; i < events.Count; i++)
+        {
+            if (events[i].Kind != EventKind.Scheduled)
+            {
+                continue;
+            }
+
+            var schedules = events[i].AsScheduled().Schedules;
+            for (var j = 0; j < schedules.Count; j++)
+            {
+                crons.Add(schedules[j].Cron.Decode());
+            }
+        }
+
+        await Assert.That(string.Join('\n', crons)).IsEqualTo($"{first}\n{second}");
     }
 
     [Test]

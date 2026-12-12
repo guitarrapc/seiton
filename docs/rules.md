@@ -1458,7 +1458,7 @@ on:
 
 Validates `schedule` cron expressions for syntax correctness, minimum interval enforcement (5 minutes), and timezone validity.
 
-The interval is the shortest one between two times in the cron expression. The rule does not apply `timezone` to it, so it does not report runs that a daylight saving change moves closer together.
+The interval is the shortest one between two times in the cron expression. The rule does not apply `timezone` to it: when a daylight saving change makes an interval shorter than in the cron expression, the shorter interval is not counted.
 
 **Why:** Invalid or overly frequent schedules can either never run or overrun CI budgets and rate limits.
 

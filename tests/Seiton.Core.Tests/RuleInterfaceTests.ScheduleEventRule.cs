@@ -194,6 +194,19 @@ public sealed partial class RuleInterfaceTests
             Case("ok-days-not-adjacent", "1,58 0,23 1,3 * *", []),
             Case("ok-midnight-hour-missing", "1,58 23 * * *", []),
             Case("ok-short-interval-never-matches", "0,3 0 30 2 *", []),
+            // A step after one value runs to the end of the field: 20/15 is 20, 35, and 50.
+            Case("ng-step-from-minute", "0,10,20/15,30,40,49,52 * * * *", ["shortest interval between two times in the cron expression is 1 minute."]),
+            Case("ng-step-from-hour", "1,58 22/1 * * *", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-step-from-day-of-month", "1,58 0,23 30/1 * *", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-step-from-month", "1,58 0,23 1,31 7/1 *", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-step-from-day-of-week", "1,58 0,23 * * 5/1", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ok-step-from-minute", "20/15 * * * *", []),
+            // Saturday is the last day of the field. 7 is a second name for Sunday, not a day after Saturday.
+            Case("ok-step-from-saturday", "1,58 0,23 * * 6/1", []),
+            Case("ng-step-from-day-of-week-7", "0,3 0 * * 7/2", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            // A step past the end of the field leaves the first value only.
+            Case("ok-step-larger-than-field", "1/2147483647 * * * *", []),
+            Case("ok-range-step-larger-than-field", "1-5/2147483647 * * * *", []),
             // In spring, 02:01 moves to 03:00 in this time zone. Only the times in the cron expression are compared.
             new RuleCase(
             "ok-daylight-saving-time-not-applied",
@@ -209,6 +222,21 @@ public sealed partial class RuleInterfaceTests
                         - run: echo ok
             """,
             []),
+            // The check itself still runs for a cron with a time zone.
+            new RuleCase(
+            "ng-too-frequent-with-timezone",
+            """
+            on:
+                schedule:
+                    - cron: "1,5 2,3 * * *"
+                      timezone: "America/New_York"
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo ng
+            """,
+            ["shortest interval between two times in the cron expression is 4 minutes"]),
         };
 
         await AssertRuleCases(new ScheduleEventRule(), "schedule-event", cases);

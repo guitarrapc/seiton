@@ -490,13 +490,17 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
                     return false;
                 }
 
-                rangeMax = rangeMin;
+                // A step after one value runs to the end of the field: 20/15 in minutes is 20, 35, and 50.
+                // 7 in day of week is a second name for Sunday, so that field ends at 6.
+                var fieldEnd = max == 7 ? 6 : max;
+                rangeMax = slash >= 0 ? Math.Max(rangeMin, fieldEnd) : rangeMin;
             }
         }
 
-        for (var v = rangeMin; v <= rangeMax; v += step)
+        // long: the step can be near int.MaxValue.
+        for (long v = rangeMin; v <= rangeMax; v += step)
         {
-            setBit(ref mask, v);
+            setBit(ref mask, (int)v);
         }
 
         return true;
