@@ -136,4 +136,40 @@ public sealed partial class RuleInterfaceTests
 
         await AssertRuleCases(new ScheduleEventRule(), "schedule-event", cases);
     }
+
+    // The shortest interval between runs, for crons whose runs are far apart, cross an hour or a day,
+    // or happen on only a few days of the year.
+    [Test]
+    public async Task RuleRegression_ScheduleEventRule_MinimumInterval()
+    {
+        static RuleCase Case(string name, string cron, string[] expected) => new(
+            name,
+            $"""
+            on:
+                schedule:
+                    - cron: "{cron}"
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo ok
+            """,
+            expected);
+
+        var cases = new[]
+        {
+            Case("ok-every-5-minutes", "*/5 * * * *", []),
+            Case("ok-weekly", "0 3 * * 1", []),
+            Case("ok-monthly", "0 0 1 * *", []),
+            Case("ok-yearly", "0 0 1 1 *", []),
+            Case("ok-never-matches", "0 0 30 2 *", []),
+            Case("ng-across-hour", "58,1 * * * *", ["once per 180 seconds"]),
+            Case("ng-across-midnight", "1,58 0,23 * * *", ["once per 180 seconds"]),
+            Case("ng-day-of-month-or-day-of-week", "0,2 0 31 * 1", ["once per 120 seconds"]),
+            Case("ng-leap-day-only", "0,4 0 29 2 *", ["once per 240 seconds"]),
+            Case("ng-december-only", "0,4 0 * 12 *", ["once per 240 seconds"]),
+        };
+
+        await AssertRuleCases(new ScheduleEventRule(), "schedule-event", cases);
+    }
 }

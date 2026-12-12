@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Numerics;
+using System.Text;
 using Seiton.Core.Parsing;
 using Seiton.Core.Parsing.Ast;
 
@@ -11,6 +12,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
 
     private const uint AllDomMask = uint.MaxValue ^ 1u;
     private const byte AllDowNormMask = 0x7F;
+    private const ulong AllMinutesMask = (1UL << 60) - 1;
 
     public override string Name => "Schedule Event Rule";
 
@@ -243,36 +245,53 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
     {
         minimumIntervalMinutes = int.MaxValue;
         var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        DateTime? previous = null;
+        var previous = -1;
         var matches = 0;
 
-        for (var i = 0; i < 366 * 24 * 60; i++)
+        // Visits the matching minutes of the 366 days from the start in time order.
+        // Days and hours that do not match are skipped whole: stepping one minute at a time cost about 1 ms for a yearly cron.
+        for (var day = 0; day < 366; day++)
         {
-            var current = start.AddMinutes(i);
-            if (!cron.IsMatch(current))
+            if (!cron.IsDayMatch(start.AddDays(day)))
             {
                 continue;
             }
 
-            matches++;
-            if (previous is not null)
+            for (var hour = 0; hour < 24; hour++)
             {
-                var delta = (int)(current - previous.Value).TotalMinutes;
-                if (delta < minimumIntervalMinutes)
+                if ((cron.Hours & (1u << hour)) == 0)
                 {
-                    minimumIntervalMinutes = delta;
+                    continue;
                 }
 
-                if (minimumIntervalMinutes < MinIntervalMinutes)
+                var minutes = cron.Minutes & AllMinutesMask;
+                while (minutes != 0)
                 {
-                    return true;
-                }
-            }
+                    var minute = BitOperations.TrailingZeroCount(minutes);
+                    minutes &= minutes - 1;
+                    var current = ((day * 24) + hour) * 60 + minute;
 
-            previous = current;
-            if (matches >= 6 && minimumIntervalMinutes != int.MaxValue)
-            {
-                return true;
+                    matches++;
+                    if (previous >= 0)
+                    {
+                        var delta = current - previous;
+                        if (delta < minimumIntervalMinutes)
+                        {
+                            minimumIntervalMinutes = delta;
+                        }
+
+                        if (minimumIntervalMinutes < MinIntervalMinutes)
+                        {
+                            return true;
+                        }
+                    }
+
+                    previous = current;
+                    if (matches >= 6 && minimumIntervalMinutes != int.MaxValue)
+                    {
+                        return true;
+                    }
+                }
             }
         }
 
@@ -644,11 +663,10 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             DayOfWeekNorm = norm;
         }
 
-        public readonly bool IsMatch(DateTime dt)
+        /// <summary>Whether the month, day of month, and day of week of <paramref name="dt"/> match. The time of day is not read.</summary>
+        public readonly bool IsDayMatch(DateTime dt)
         {
-            if ((Minutes & (1UL << dt.Minute)) == 0
-                || (Hours & (1u << dt.Hour)) == 0
-                || (Months & (ushort)(1 << dt.Month)) == 0)
+            if ((Months & (ushort)(1 << dt.Month)) == 0)
             {
                 return false;
             }
