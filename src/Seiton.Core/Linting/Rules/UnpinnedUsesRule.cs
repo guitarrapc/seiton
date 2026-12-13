@@ -503,6 +503,13 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
             return;
         }
 
+        if (!ActionRefHelpers.IsSelfRepositoryUses(uses)
+            && ActionRefHelpers.HasLinkOutsideLocalReferenceRoot(Config.FilePath, repositoryRoot, baseDirectory, resolvedPath))
+        {
+            AddStepWarning(step, $"local action path '{relativePath}' is a link to a path outside the repository", location);
+            return;
+        }
+
         if (!Directory.Exists(resolvedPath))
         {
             AddStepWarning(step, $"local action path '{relativePath}' does not exist", location);

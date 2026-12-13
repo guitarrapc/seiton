@@ -185,6 +185,13 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
             return;
         }
 
+        if (!ActionRefHelpers.IsSelfRepositoryUses(uses)
+            && ActionRefHelpers.HasLinkOutsideLocalReferenceRoot(Config.FilePath, Config.GetRepositoryRoot(), Path.GetDirectoryName(Config.FilePath) ?? string.Empty, resolvedPath))
+        {
+            AddJobError(job, $"jobs.'{jobId}' references local reusable workflow '{relativePath}' but it is a link to a file outside the repository", BuildUsesLocation(workflowCall));
+            return;
+        }
+
         var contract = GetLocalWorkflowContract(job, workflowCall, jobId, relativePath, resolvedPath);
         if (contract is null)
         {

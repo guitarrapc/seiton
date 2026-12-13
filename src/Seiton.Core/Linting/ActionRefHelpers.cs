@@ -725,6 +725,56 @@ internal static class ActionRefHelpers
         }
     }
 
+    /// <summary>
+    /// Whether an entry on the way to <paramref name="fullPath"/> is a symbolic link or junction whose target is outside the root that
+    /// <c>./</c> starts from. Call it only for a path that <see cref="IsWithinLocalReferenceRoot"/> accepted: it reads the disk.
+    /// A link that stays inside, such as a shared action linked into <c>.github/actions</c>, is accepted.
+    /// </summary>
+    internal static bool HasLinkOutsideLocalReferenceRoot(string filePath, string? repositoryRoot, string fallbackBase, string fullPath)
+    {
+        var githubDirectoryRoot = TryGetGithubDirectoryRoot(NormalizePath(filePath), out var markerRoot) ? markerRoot : null;
+        return HasLinkOutside(SelectLocalReferenceRoot(githubDirectoryRoot, repositoryRoot) ?? fallbackBase, fullPath);
+    }
+
+    /// <summary>
+    /// Whether an entry between <paramref name="root"/> (excluded) and <paramref name="fullPath"/> (included) is a link whose final target
+    /// is outside <paramref name="root"/>. <paramref name="fullPath"/> must be lexically inside <paramref name="root"/>.
+    /// </summary>
+    internal static bool HasLinkOutside(string root, string fullPath)
+    {
+        try
+        {
+            var normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+            var current = Path.TrimEndingDirectorySeparator(Path.GetFullPath(fullPath));
+            while (!FileSystemPathComparer.Equals(current, normalizedRoot))
+            {
+                FileSystemInfo entry = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
+                if (entry.LinkTarget is not null)
+                {
+                    var target = entry.ResolveLinkTarget(returnFinalTarget: true);
+                    if (target is null || !IsPathLexicallyWithin(normalizedRoot, target.FullName))
+                    {
+                        return true;
+                    }
+                }
+
+                var parent = Path.GetDirectoryName(current);
+                if (string.IsNullOrEmpty(parent) || FileSystemPathComparer.Equals(parent, current))
+                {
+                    return true;
+                }
+
+                current = parent;
+            }
+
+            return false;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
     /// <summary>Whether the full path <paramref name="fullPath"/> is in <paramref name="baseDirectory"/>, by the text of the paths only.</summary>
     internal static bool IsPathLexicallyWithin(string baseDirectory, string fullPath)
     {

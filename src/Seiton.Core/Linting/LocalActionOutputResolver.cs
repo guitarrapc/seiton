@@ -103,6 +103,13 @@ internal sealed class LocalActionOutputResolver
             return null;
         }
 
+        // A './' or '../' path accepts a link that stays inside the bound, but not one that leads outside.
+        if (!isSelfRepository
+            && ActionRefHelpers.HasLinkOutside(traversalBase, FindActionYaml(resolvedPath) ?? resolvedPath))
+        {
+            return null;
+        }
+
         // NormalizeFullPath checks a $/ path up to the directory. The metadata file in it can be a reparse point too.
         if (isSelfRepository
             && FindActionYaml(resolvedPath) is { } actionYamlPath

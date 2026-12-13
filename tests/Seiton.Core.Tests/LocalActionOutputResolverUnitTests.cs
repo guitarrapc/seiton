@@ -399,6 +399,36 @@ public sealed class LocalActionOutputResolverUnitTests
         }
     }
 
+    // A './' path is lexically inside the repository, but its action.yml is a link to a file outside.
+    [Test]
+    public async Task ResolveOutputNames_DotSlashMetadataLinkOutsideRepository_ReturnsNull()
+    {
+        var testRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var repositoryRoot = Path.Combine(testRoot, "repository");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(repositoryRoot, ".git"));
+            Directory.CreateDirectory(Path.Combine(testRoot, "outside"));
+            var outsideMetadata = Path.Combine(testRoot, "outside", "action.yml");
+            File.WriteAllText(outsideMetadata, BuildActionYaml("outside_output"));
+            var actionDirectory = Path.Combine(repositoryRoot, ".github", "actions", "linked");
+            Directory.CreateDirectory(actionDirectory);
+            Directory.CreateDirectory(Path.Combine(repositoryRoot, ".github", "workflows"));
+            if (!TryCreateFileSymbolicLink(Path.Combine(actionDirectory, "action.yml"), outsideMetadata))
+            {
+                Skip.Test("Creating symbolic links is not permitted in this environment.");
+            }
+
+            var resolver = new LocalActionOutputResolver(Path.Combine(repositoryRoot, ".github", "workflows", "caller.yml"));
+
+            await Assert.That(resolver.ResolveOutputNames("./.github/actions/linked"u8)).IsNull();
+        }
+        finally
+        {
+            TryDeleteDirectory(testRoot);
+        }
+    }
+
     [Test]
     public async Task ResolveOutputNames_RelativeParentWithinRepo_NotBlockedByTraversalCheck()
     {
