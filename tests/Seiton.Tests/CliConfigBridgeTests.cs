@@ -461,4 +461,45 @@ public sealed class CliConfigBridgeTests
         Directory.CreateDirectory(dir);
         return dir;
     }
+
+    // A discovered config file can come from the linted repository, so its ghes-api-url does not receive the token.
+    [Test]
+    [Arguments(ConfigPathSource.ExplicitFlag, "https://config.example/api/v3")]
+    [Arguments(ConfigPathSource.EnvironmentVariable, "https://config.example/api/v3")]
+    [Arguments(ConfigPathSource.Discovery, "https://env.example/api/v3")]
+    [Arguments(ConfigPathSource.None, "https://env.example/api/v3")]
+    public async Task ResolveTrustedGhesApiUrl_TrustsOnlyNamedConfigOrEnvironment(ConfigPathSource source, string expected)
+    {
+        var config = new Seiton.Core.Linting.LintConfig
+        {
+            Network = new Seiton.Core.Linting.NetworkConfig
+            {
+                GitHub = new Seiton.Core.Linting.GitHubNetworkConfig { GhesApiUrl = "https://config.example/api/v3" },
+            },
+        };
+
+        var trusted = CliConfigBridge.ResolveTrustedGhesApiUrl(source, config, "https://env.example/api/v3");
+
+        await Assert.That(trusted).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments("https://ghes.example/api/v3", null, true, true)]
+    [Arguments("https://ghes.example/api/v3", "https://ghes.example/api/v3", true, false)]
+    [Arguments("https://ghes.example/api/v3", null, false, false)]
+    [Arguments(null, null, true, false)]
+    public async Task GetUntrustedGhesTokenWarning_WarnsOnlyWhenTokenIsWithheld(string? ghesApiUrl, string? trusted, bool hasToken, bool expectWarning)
+    {
+        var config = new Seiton.Core.Linting.LintConfig
+        {
+            Network = new Seiton.Core.Linting.NetworkConfig
+            {
+                GitHub = new Seiton.Core.Linting.GitHubNetworkConfig { GhesApiUrl = ghesApiUrl },
+            },
+        };
+
+        var warning = CliConfigBridge.GetUntrustedGhesTokenWarning(config, trusted, hasToken);
+
+        await Assert.That(warning is not null).IsEqualTo(expectWarning);
+    }
 }

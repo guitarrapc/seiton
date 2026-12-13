@@ -28,9 +28,10 @@ internal sealed class OnlineAuditSession : IDisposable
 
     /// <summary>Creates a session when <paramref name="config"/> enables an online rule that has data to read; otherwise returns null.</summary>
     /// <param name="refResolver">A resolver to use instead of the GitHub API, for tests.</param>
-    internal static OnlineAuditSession? Create(LintConfig? config, IActionRefResolver? refResolver = null)
+    /// <param name="trustedGhesApiUrl">The GHES API URL that may receive the GitHub token (<see cref="Config.CliConfigBridge.ResolveTrustedGhesApiUrl"/>).</param>
+    internal static OnlineAuditSession? Create(LintConfig? config, IActionRefResolver? refResolver = null, string? trustedGhesApiUrl = null)
     {
-        if (config is null || !Array.Exists(RefResolutionRules, id => LintEngine.IsRuleEnabled(id, config)))
+        if (config is null || !HasRefResolutionRule(config))
         {
             return null;
         }
@@ -40,7 +41,7 @@ internal sealed class OnlineAuditSession : IDisposable
         {
             httpClient = GitHubApiHttpClientFactory.CreateForGitHubApi();
             var requestTimeout = config.Network.TimeoutSeconds > 0 ? TimeSpan.FromSeconds(config.Network.TimeoutSeconds) : (TimeSpan?)null;
-            refResolver = new ActionRefResolver(httpClient, config.Network.GitHub, requestTimeout);
+            refResolver = new ActionRefResolver(httpClient, config.Network.GitHub, requestTimeout, trustedGhesApiUrl);
         }
 
         var engine = new OnlineAuditEngine(null, refResolver, config.Network, config.Fix.Pinning.IgnoreActions);
@@ -135,6 +136,10 @@ internal sealed class OnlineAuditSession : IDisposable
             throw new OnlineAuditFailedException(ex.Message, ex);
         }
     }
+
+    /// <summary>Whether <paramref name="config"/> enables an online rule that has data to read.</summary>
+    internal static bool HasRefResolutionRule(LintConfig config)
+        => Array.Exists(RefResolutionRules, id => LintEngine.IsRuleEnabled(id, config));
 
     private static bool HasToken()
     {

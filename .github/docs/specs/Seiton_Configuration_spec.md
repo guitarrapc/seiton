@@ -356,6 +356,7 @@ If a limit is exceeded, validation fails and the configuration is not loaded.
 - Configuration files are recommended to be committed files subject to review
 - `SEITON_CONFIG` / `--config` accept arbitrary paths, so on shared runners, specify only trusted paths
 - Be careful when reading configuration from the merge ref of a fork PR
+- The GitHub token goes to `network.github.ghes-api-url` only when the config file is named by `--config` or `SEITON_CONFIG`, or when `GITHUB_API_URL` has the same origin. A discovered config file can come from the linted repository (`Seiton_Linter_spec.md` §5.13)
 - `seiton check --verbose` / `seiton fix --verbose` output the resolved `config:` path to stderr
 
 ---

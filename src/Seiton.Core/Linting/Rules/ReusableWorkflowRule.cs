@@ -177,6 +177,14 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
             return;
         }
 
+        // NormalizeFullPath bounds '$/' only. GitHub reads './' from '.github/workflows', so a path outside the repository has the wrong format.
+        if (!ActionRefHelpers.IsSelfRepositoryUses(uses)
+            && !ActionRefHelpers.IsWithinLocalReferenceRoot(Config.FilePath, Config.GetRepositoryRoot(), Path.GetDirectoryName(Config.FilePath) ?? string.Empty, resolvedPath))
+        {
+            AddReusableWorkflowUsesFormatError(job, workflowCall);
+            return;
+        }
+
         var contract = GetLocalWorkflowContract(job, workflowCall, jobId, relativePath, resolvedPath);
         if (contract is null)
         {

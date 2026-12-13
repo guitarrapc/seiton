@@ -110,6 +110,13 @@ internal static class FixCommand
         HttpClient? ociHttpClient = null;
         var effectivePinNetwork = enablePinNetwork || (lintConfig?.Fix.Pinning.EnableNetwork ?? false);
         var effectiveImageNetwork = enableImageNetwork || (lintConfig?.Fix.Images.EnableNetwork ?? false);
+        var trustedGhesApiUrl = CliConfigBridge.ResolveTrustedGhesApiUrl(configResolution.Source, lintConfig, Environment.GetEnvironmentVariable("GITHUB_API_URL"));
+        var hasOnlineRule = lintConfig is not null && OnlineAuditSession.HasRefResolutionRule(lintConfig);
+        if ((effectivePinNetwork || hasOnlineRule)
+            && CliConfigBridge.GetUntrustedGhesTokenWarning(lintConfig, trustedGhesApiUrl, CliConfigBridge.HasGitHubToken()) is { } tokenWarning)
+        {
+            errorWriter.WriteLine(tokenWarning);
+        }
 
         if (verboseLogger.IsEnabled)
         {
@@ -128,7 +135,7 @@ internal static class FixCommand
             var imagesConfig = lintConfig?.Fix.Images ?? new FixImagesConfig();
 
             IActionShaResolver? shaResolver = effectivePinNetwork
-                ? new GitHubActionShaResolver(githubHttpClient!, pinningConfig, networkConfig.GitHub)
+                ? new GitHubActionShaResolver(githubHttpClient!, pinningConfig, networkConfig.GitHub, trustedGhesApiUrl)
                 : null;
             IImageDigestResolver? imageResolver = effectiveImageNetwork
                 ? new OciImageDigestResolver(ociHttpClient!, imagesConfig)
@@ -178,7 +185,7 @@ internal static class FixCommand
             };
 
             // Online rules need their targets resolved before the lint that reports on them.
-            using var onlineAudit = OnlineAuditSession.Create(fixEnabledLintConfig, onlineRefResolver);
+            using var onlineAudit = OnlineAuditSession.Create(fixEnabledLintConfig, onlineRefResolver, trustedGhesApiUrl);
             if (onlineAudit is not null)
             {
                 // The final lint of each file resolves the refs that this preparation did not see.

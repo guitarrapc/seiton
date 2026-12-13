@@ -703,13 +703,41 @@ internal static class ActionRefHelpers
         }
     }
 
-    private static bool IsPathWithinBaseDirectory(string baseDirectory, string fullPath)
+    /// <summary>
+    /// Whether <paramref name="fullPath"/> is inside the root that <c>./</c> starts from for <paramref name="filePath"/>: the bound of <c>./</c> and <c>../</c>.
+    /// Call it before any disk access on a <c>./</c> or <c>../</c> path. The check is lexical, so a path outside, such as a UNC path, is never opened.
+    /// </summary>
+    /// <param name="filePath">The linted file.</param>
+    /// <param name="repositoryRoot">The repository root of the linted file, or null or empty when it has none.</param>
+    /// <param name="fallbackBase">The bound when the file has no repository root and no <c>.github</c> directory.</param>
+    /// <param name="fullPath">A full path from <see cref="NormalizeFullPath"/>.</param>
+    internal static bool IsWithinLocalReferenceRoot(string filePath, string? repositoryRoot, string fallbackBase, string fullPath)
+    {
+        var githubDirectoryRoot = TryGetGithubDirectoryRoot(NormalizePath(filePath), out var markerRoot) ? markerRoot : null;
+        var bound = SelectLocalReferenceRoot(githubDirectoryRoot, repositoryRoot) ?? fallbackBase;
+        try
+        {
+            return IsPathLexicallyWithin(bound, fullPath);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Whether the full path <paramref name="fullPath"/> is in <paramref name="baseDirectory"/>, by the text of the paths only.</summary>
+    internal static bool IsPathLexicallyWithin(string baseDirectory, string fullPath)
     {
         var relative = Path.GetRelativePath(baseDirectory, fullPath);
-        if (Path.IsPathRooted(relative)
+        return !(Path.IsPathRooted(relative)
             || string.Equals(relative, "..", StringComparison.Ordinal)
             || relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
-            || relative.StartsWith($"..{Path.AltDirectorySeparatorChar}", StringComparison.Ordinal))
+            || relative.StartsWith($"..{Path.AltDirectorySeparatorChar}", StringComparison.Ordinal));
+    }
+
+    private static bool IsPathWithinBaseDirectory(string baseDirectory, string fullPath)
+    {
+        if (!IsPathLexicallyWithin(baseDirectory, fullPath))
         {
             return false;
         }

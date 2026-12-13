@@ -123,6 +123,41 @@ public sealed class GitHubActionShaResolverTests
         await Assert.That(handler.RequestedUris).Contains("https://api.github.com/repos/actions/setup-go/git/ref/tags/v5");
     }
 
+    // A config file in the linted repository can set ghes-api-url and fix.pinning.enable-network. The token goes to
+    // the GHES origin only when a trusted source names it, and always to api.github.com.
+    [Test]
+    [Arguments(null, false)]
+    [Arguments("https://ghes.example.com/api/v3", true)]
+    [Arguments("https://other.example.com/api/v3", false)]
+    [NotInParallel("SEITON_GITHUB_TOKEN")]
+    public async Task ResolveAsync_Ghes_SendsTokenOnlyToTrustedOrigin(string? trustedGhesApiUrl, bool expectGhesToken)
+    {
+        const string Ghes = "https://ghes.example.com/api/v3/repos/actions/setup-go/git/ref/tags/v5";
+        const string Public = "https://api.github.com/repos/actions/setup-go/git/ref/tags/v5";
+        var handler = new StubHttpMessageHandler();
+        handler.AddStatus(Ghes, HttpStatusCode.NotFound);
+        handler.AddJson(Public, """{ "object": { "type": "commit", "sha": "1111111111111111111111111111111111111111" } }""");
+        var previous = Environment.GetEnvironmentVariable("SEITON_GITHUB_TOKEN");
+        try
+        {
+            Environment.SetEnvironmentVariable("SEITON_GITHUB_TOKEN", "test-token");
+            var resolver = new GitHubActionShaResolver(
+                new HttpClient(handler),
+                new FixPinningConfig { MinAgeDays = 0 },
+                new GitHubNetworkConfig { GhesApiUrl = "https://ghes.example.com/api/v3", GhesFallback = true },
+                trustedGhesApiUrl);
+            _ = await resolver.ResolveAsync("actions", "setup-go", "v5");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("SEITON_GITHUB_TOKEN", previous);
+        }
+
+        await Assert.That(handler.RequestedUris).Contains(Ghes);
+        await Assert.That(handler.AuthorizedUris.Contains(Ghes)).IsEqualTo(expectGhesToken);
+        await Assert.That(handler.AuthorizedUris).Contains(Public);
+    }
+
     [Test]
     public async Task ResolveAsync_ReturnsNull_WhenReferenceMatchesSkipRules()
     {
@@ -829,6 +864,8 @@ public sealed class GitHubActionShaResolverTests
 
         public List<string> RequestedUris { get; } = [];
 
+        public List<string> AuthorizedUris { get; } = [];
+
         public void AddJson(string uri, string json, HttpStatusCode statusCode = HttpStatusCode.OK)
         {
             _responses[uri] = () => new HttpResponseMessage(statusCode)
@@ -846,6 +883,11 @@ public sealed class GitHubActionShaResolverTests
         {
             var uri = request.RequestUri!.ToString();
             RequestedUris.Add(uri);
+            if (request.Headers.Authorization is not null)
+            {
+                AuthorizedUris.Add(uri);
+            }
+
             if (_responses.TryGetValue(uri, out var responseFactory))
             {
                 return Task.FromResult(responseFactory());

@@ -28,6 +28,39 @@ public sealed class ActionRefHelpersTests
         await Assert.That(resolved).IsNull();
     }
 
+    // On Windows these become UNC paths. The check is lexical, so it never opens them.
+    [Test]
+    [Arguments(".///attacker.example/share/x")]
+    [Arguments("./\\\\attacker.example\\share\\x")]
+    [Arguments("./../outside")]
+    [Arguments("../../../outside")]
+    public async Task IsWithinLocalReferenceRoot_PathOutsideRepository_ReturnsFalse(string uses)
+    {
+        var repositoryRoot = ActionRefHelpers.NormalizePath(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        var workflowPath = Path.Combine(repositoryRoot, ".github", "workflows", "caller.yml");
+
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, uses, repositoryRoot);
+        var resolved = ActionRefHelpers.NormalizeFullPath(baseDirectory, uses);
+
+        await Assert.That(resolved).IsNotNull();
+        await Assert.That(ActionRefHelpers.IsWithinLocalReferenceRoot(workflowPath, repositoryRoot, baseDirectory, resolved!)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("./.github/actions/sample")]
+    [Arguments("../actions/sample")]
+    [Arguments("./")]
+    public async Task IsWithinLocalReferenceRoot_PathInsideRepository_ReturnsTrue(string uses)
+    {
+        var repositoryRoot = ActionRefHelpers.NormalizePath(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        var workflowPath = Path.Combine(repositoryRoot, ".github", "workflows", "caller.yml");
+
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, uses, repositoryRoot);
+        var resolved = ActionRefHelpers.NormalizeFullPath(baseDirectory, uses);
+
+        await Assert.That(ActionRefHelpers.IsWithinLocalReferenceRoot(workflowPath, repositoryRoot, baseDirectory, resolved!)).IsTrue();
+    }
+
     [Test]
     public async Task TryParseRemoteUses_SelfRepositoryReference_ReturnsFalse()
     {

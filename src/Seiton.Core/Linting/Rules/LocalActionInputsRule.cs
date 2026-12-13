@@ -322,10 +322,21 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
         string fullPath;
         try
         {
-            fullPath = Path.GetFullPath(Path.Combine(actionDir, fileName));
+            fullPath = ActionRefHelpers.NormalizePath(Path.GetFullPath(Path.Combine(actionDir, fileName)));
         }
         catch
         {
+            return;
+        }
+
+        // A rooted or UNC entry point would be opened as is. Check the bound before the disk is touched.
+        // A '$/' action can be outside the root of './' in a nested copy of a repository, so the repository root is a bound too.
+        var repositoryRoot = Config.GetRepositoryRoot();
+        if (Path.IsPathRooted(fileName)
+            || !(ActionRefHelpers.IsWithinLocalReferenceRoot(Config.FilePath!, repositoryRoot, actionDir, fullPath)
+                || (!string.IsNullOrEmpty(repositoryRoot) && ActionRefHelpers.IsPathLexicallyWithin(repositoryRoot, fullPath))))
+        {
+            AddStepError(step, $"file \"{fileName}\" is outside the repository. it is specified at \"{keyName}\" key in \"runs\" section in \"{actionName}\" action", usesLocation);
             return;
         }
 
@@ -441,6 +452,13 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
 
         var normalizedResolvedPath = ActionRefHelpers.NormalizeFullPath(baseDirectory, usesStr);
         if (normalizedResolvedPath is null)
+        {
+            return false;
+        }
+
+        // NormalizeFullPath bounds '$/' only. unpinned-uses reports a './' or '../' path outside the repository.
+        if (!ActionRefHelpers.IsSelfRepositoryUses(uses)
+            && !ActionRefHelpers.IsWithinLocalReferenceRoot(Config.FilePath!, repositoryRoot, baseDirectory, normalizedResolvedPath))
         {
             return false;
         }

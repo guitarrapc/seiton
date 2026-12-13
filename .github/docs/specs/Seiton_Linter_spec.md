@@ -296,6 +296,10 @@ A `$/` reusable workflow call (`jobs.<job_id>.uses`) reads the calling workflow'
 
 Seiton lints a file in its own repository, so every row reads from the repository root of the linted file. The first and last rows can differ from that when a reusable workflow or a `./` action comes from another repository; Seiton does not know the caller, as for `./`. A nested copy of a repository does not narrow `$/`.
 
+Every rule checks the bound before it touches the disk. `unpinned-uses` reports a `./` or `../` action path outside the bound as a warning, and `reusable-workflow` reports such a workflow path as a format error. `local-action-inputs` does not read the metadata there. A JavaScript entry point (`runs.main`, `pre`, `post`) that is rooted or leaves the bound of `./` and the repository root is an error of `local-action-inputs`. The check of the bound is lexical, so a path outside is never opened.
+
+Lesson learned: until 2026-12-14 only the output resolvers checked the bound of `./` and `../`. `unpinned-uses`, `reusable-workflow` and `local-action-inputs` checked whether the path existed and read the file there. `uses: .///host/share/x` resolves to the UNC path `\\host\share\x` on Windows, and a check of its existence sends the user's NTLM credentials to that host. A JavaScript entry point was used as written, so a rooted value did the same.
+
 The guard checks each entry on the way to the file that Seiton reads, the metadata file that it selects in an action directory included. The resolvers cache results by full path, which `$/` and `./` can share, so each prefix checks its bound before the cache is read.
 
 Lesson learned: the output resolver for local actions once checked a resolved `$/` path against the base of `./`. In a nested copy of a repository, such as a test fixture, that base is the copy. It did not read the outputs of a `$/` action outside the copy, so `expr-undefined-var` did not report a read of an output that the action does not define, while `local-action-inputs` read the same action. After that fix, the cache by full path still gave the result of a `./../..` path outside the copy to a `$/` path to the same directory, and the reverse. The reparse point check of `$/` also stopped at the action directory, so `local-action-inputs` and the output resolver read an `action.yml` that was a symbolic link to a file outside the repository.
@@ -1236,6 +1240,8 @@ Token resolution:
 - GitHub API token is resolved from environment variables in hardcoded order: `SEITON_GITHUB_TOKEN` → `GITHUB_TOKEN`.
 - This order is not configurable. If no variable yields a token, API calls are made unauthenticated (lower rate limit).
 - Rationale: exposing token env var selection in config creates an attack surface where a malicious config redirects token resolution to unintended environment variables.
+- The token goes only to `https://api.github.com` and to the origin (https scheme, host and port, compared whole) of a GHES API URL from a trusted source: `ghes-api-url` of a config file named by `--config` or `SEITON_CONFIG`, or else `GITHUB_API_URL`. A discovered config file can come from the linted repository, such as a pull request from a fork, so its `ghes-api-url` gets requests without the token. The CLI then prints a warning on stderr.
+- Lesson learned: until 2026-12-14 the token went to any `ghes-api-url`. A config file in a cloned repository or a fork pull request could enable an online rule and send the user's token to its own host.
 
 Configuration parsing enforces resource caps on YAML payloads: **`1 048 576`** UTF-8 bytes total, **`64`** compound nesting depth, and **`50 000`** counted structural units. Oversized payloads fail validation with deterministic error messages. Wildcard pattern matching for `fix.pinning.ignore-actions` uses deterministic, bounded evaluation under these limits, so pattern evaluation cannot stall the process.
 
