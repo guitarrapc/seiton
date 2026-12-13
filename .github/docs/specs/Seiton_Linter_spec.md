@@ -300,6 +300,10 @@ Every rule checks the bound before it touches the disk. `unpinned-uses` reports 
 
 A `./` or `../` path that is lexically inside its bound can still pass a symbolic link or junction. Such a link is accepted when its final target stays inside the bound, because a shared action linked into `.github/actions` is a normal layout. A link that leads outside is treated like a path outside: `unpinned-uses` warns that the path is a link to a path outside the repository, `reusable-workflow` reports an error, and `local-action-inputs`, the output resolvers and the JavaScript entry point check do not read through it. `$/` keeps its stricter rule and rejects every reparse point.
 
+The link check runs before any other disk access on the path, and it never opens a link target. It walks from the bound down one entry at a time, reads the attributes of each entry and the text of each link, and checks the target text before it goes on.
+
+Lesson learned: the first version of the link check walked up from the path and resolved each link to its final target. Both open the target, and some rules checked whether the path existed before the link check. On Windows, a link in the checkout to a UNC path still sent the user's NTLM credentials to that host, before Seiton reported the link.
+
 Lesson learned: until 2026-12-14 only the output resolvers checked the bound of `./` and `../`. `unpinned-uses`, `reusable-workflow` and `local-action-inputs` checked whether the path existed and read the file there. `uses: .///host/share/x` resolves to the UNC path `\\host\share\x` on Windows, and a check of its existence sends the user's NTLM credentials to that host. A JavaScript entry point was used as written, so a rooted value did the same.
 
 The guard checks each entry on the way to the file that Seiton reads, the metadata file that it selects in an action directory included. The resolvers cache results by full path, which `$/` and `./` can share, so each prefix checks its bound before the cache is read.

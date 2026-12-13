@@ -380,6 +380,54 @@ public sealed partial class RuleInterfaceTests
         }
     }
 
+    // Every rule that reads a './' path must check its links before any other disk access. On Windows, opening a link to a UNC path
+    // sends the user's NTLM credentials to that host. 192.0.2.1 is a documentation address, so a connection to it can only time out.
+    [Test]
+    public async Task LocalPathRules_LinkToUncHost_DoNotOpenTarget()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip.Test("UNC paths exist on Windows only.");
+        }
+
+        var (testRoot, callerPath) = CreateOutsideFixture("""
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - id: evil
+                    uses: ./.github/actions/linked
+                  - run: echo ${{ steps.evil.outputs.x }}
+              call:
+                uses: ./.github/workflows/linked.yml
+            """);
+        try
+        {
+            var actionsDirectory = Path.Combine(testRoot, "repository", ".github", "actions");
+            Directory.CreateDirectory(actionsDirectory);
+            if (!TryCreateLink(Path.Combine(actionsDirectory, "linked"), @"\\192.0.2.1\share\a", directory: true)
+                || !TryCreateLink(Path.Combine(testRoot, "repository", ".github", "workflows", "linked.yml"), @"\\192.0.2.1\share\w.yml", directory: false))
+            {
+                Skip.Test("Creating symbolic links is not permitted in this environment.");
+            }
+
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            using var result = new LintEngine([new LocalActionInputsRule(), new UnpinnedUsesRule(), new ReusableWorkflowRule(), new ExprUndefinedVarRule()])
+                .Check(File.ReadAllBytes(callerPath), callerPath);
+            stopwatch.Stop();
+
+            await Assert.That(stopwatch.Elapsed).IsLessThan(TimeSpan.FromSeconds(3));
+            await Assert.That(result.Diagnostics.Any(x =>
+                x.RuleId == "unpinned-uses"
+                && x.Message.Contains("is a link to a path outside the repository", StringComparison.Ordinal))).IsTrue();
+        }
+        finally
+        {
+            TryDeleteDirectory(testRoot);
+        }
+    }
+
     [Test]
     public async Task LocalActionInputsRule_JavaScriptEntryPointInsideRepository_NoDiagnostics()
     {

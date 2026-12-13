@@ -467,6 +467,14 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
             return false;
         }
 
+        // Check the links on the way before any other disk access: the checks below would follow a link to outside.
+        // The metadata file in the directory is checked again below, because it can be a link itself.
+        if (!ActionRefHelpers.IsSelfRepositoryUses(uses)
+            && ActionRefHelpers.HasLinkOutsideLocalReferenceRoot(Config.FilePath!, repositoryRoot, baseDirectory, normalizedResolvedPath))
+        {
+            return false;
+        }
+
         var resolvedPath = normalizedResolvedPath;
 
         if (File.Exists(resolvedPath))

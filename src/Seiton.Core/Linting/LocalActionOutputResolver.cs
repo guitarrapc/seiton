@@ -104,8 +104,10 @@ internal sealed class LocalActionOutputResolver
         }
 
         // A './' or '../' path accepts a link that stays inside the bound, but not one that leads outside.
+        // Check the directory before FindActionYaml touches the disk, then the metadata file, which can be a link itself.
         if (!isSelfRepository
-            && ActionRefHelpers.HasLinkOutside(traversalBase, FindActionYaml(resolvedPath) ?? resolvedPath))
+            && (ActionRefHelpers.HasLinkOutside(traversalBase, resolvedPath)
+                || (FindActionYaml(resolvedPath) is { } metadataPath && ActionRefHelpers.HasLinkOutside(traversalBase, metadataPath))))
         {
             return null;
         }
