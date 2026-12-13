@@ -1458,16 +1458,20 @@ on:
 
 Validates `schedule` cron expressions for syntax correctness, minimum interval enforcement (5 minutes), and timezone validity.
 
-**Why:** Invalid or overly frequent schedules can either never run or overrun CI budgets and rate limits.
+The interval is the shortest one between two times in the cron expression. The rule does not apply `timezone` to it: when a daylight saving change makes an interval shorter than in the cron expression, the shorter interval is not counted.
+
+**Why:** An invalid schedule never runs. The shortest interval that GitHub Actions supports is 5 minutes, so a cron with a shorter one does not run as often as it asks for.
 
 **Example trigger:**
 
 ```yaml
 on:
   schedule:
-    - cron: "* * * * *"           # ERROR: runs too frequently (once per 60 seconds)
+    - cron: "* * * * *"           # ERROR: more frequent than GitHub supports (the shortest interval is 1 minute)
+    - cron: "0,30,33 * * * *"     # ERROR: the shortest interval is 3 minutes (from 30 to 33)
     - cron: "0 0 31 2 *"         # valid syntax but Feb 31 never triggers (no error, but suspicious)
     - cron: "0 25 * * *"         # ERROR: invalid hour value (0-23)
+    - cron: "0 0 * * 7"          # ERROR: day of week is 0-6 (Sunday is 0)
 ```
 
 **Remediation:**

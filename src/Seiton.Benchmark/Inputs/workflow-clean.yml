@@ -10,6 +10,8 @@ on:
   merge_group:
   schedule:
     - cron: '0 3 * * 1'
+    # Runs at 23:58 and 00:01, but never on adjacent days: schedule-event must check every date.
+    - cron: '1,58 0,23 1 * *'
   workflow_dispatch:
     inputs:
       target:

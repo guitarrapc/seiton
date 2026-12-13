@@ -185,7 +185,7 @@ Column definitions:
 | `id-naming` | ✓ | — | Error when `job.id` or `step.id` contains invalid identifier characters. |
 | `glob-pattern` | ✓ | — | Error on invalid event filter configuration: glob syntax errors, ref-name forbidden chars, path segment issues, unsupported options, and incompatible filter combinations. |
 | `dispatch-inputs` | ✓ | — | Validate `on.workflow_dispatch.inputs` schema: types, required flags, choice options/defaults, boolean/number literals, duplicates, and max count. |
-| `schedule-event` | ✓ | — | Validate `schedule` entries: five-field cron syntax, minimum interval, and timezone strings against IANA TZ database. |
+| `schedule-event` | ✓ | — | Validate `schedule` entries: five-field cron syntax, a minimum interval of 5 minutes, and timezone strings against IANA TZ database. See §4.5.8. |
 | `workflow-call-input-default` | ✓ | — | Validate `on.workflow_call.inputs` defaults: required inputs reject defaults, type-match enforcement for boolean/number. |
 | `deny-write-all` | ✓ | — | Error when workflow/job permissions use `write-all`. |
 | `credentials` | ✓ | — | Warn on missing credentials for private registry images; error when `credentials.password` is a hardcoded literal. |
@@ -443,6 +443,29 @@ Only step 2 can show that no branch or tag contains the commit. When no step dec
 **`stale-action-refs` and `impostor-commit`.** A commit that the repository does not have, or that no branch or tag contains, is no tag's commit. `impostor-commit` reports it as an error. When `impostor-commit` is enabled, `stale-action-refs` does not report it again. When it is disabled, `stale-action-refs` reports it, so that enabling only `stale-action-refs` does not hide the commits that are furthest from a tag.
 
 **Advisories.** `known-vulnerable-actions` has no advisory source yet. It is accepted in the config, reports nothing, and sends no request.
+
+#### 4.5.8 Cron Expressions of `schedule`
+
+**Design decision**: `schedule-event` reads a cron expression as GitHub documents it: POSIX cron with five fields, steps, and the names JAN-DEC and SUN-SAT. It compares the times in the expression and reports an interval under 5 minutes, the shortest that GitHub supports.
+
+**Syntax**
+
+- A step after one value runs to the end of the field: `20/15` in minutes is 20, 35, and 50.
+- Names are valid only in the month and day of week fields.
+- Day of week is 0 to 6, and 7 is invalid. Other cron tools read 7 as Sunday, so the message says that Sunday is 0.
+- Each item of a list must have a value, so `1,` is invalid.
+
+GitHub does not describe the last two cases as errors. They follow from its documented range and from the POSIX grammar, and GitHub's editor tooling (`actions/languageservices`) rejects both.
+
+**Days.** The month must always match. When day of month and day of week are both restricted, a day that matches either one matches. When one of them is unrestricted, only the other one counts. A field is unrestricted when an item of its list is `*` or `*/1`. `1-31`, `*/2`, and `2-30/2,*/2` are restricted, whatever days they cover. GitHub does not describe how the fields combine. The rule takes the either-one behavior and the test on the written `*` from POSIX. The rest is a choice: POSIX has no steps and no `*` in a list, and its text read literally makes `* 2 1` match every day of February and every Monday of the year, where this rule reads Mondays in February.
+
+**Interval**
+
+- The interval is the shortest one between any two times, also across an hour, midnight, the end of February in common and leap years, and the turn of the year. The message gives the interval and the minimum.
+- An expression that never matches a date, such as `0,3 0 30 2 *`, has no interval and is not reported.
+- `timezone` is not applied. GitHub moves a time that a daylight saving change skips to the next valid time. When this makes an interval shorter than in the expression, the shorter interval is not counted.
+
+**Still open**: a step larger than the field, such as `*/60` in minutes or `*/24` in hours, is accepted and matches only the first value. GitHub's documentation gives no limit for a step, but its editor tooling rejects a step outside the range of the field. Nothing was run on GitHub for this case.
 
 ## 5. Lint Configuration Contract
 

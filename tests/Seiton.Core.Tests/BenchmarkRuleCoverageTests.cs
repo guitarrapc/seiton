@@ -1,5 +1,7 @@
 ﻿using Seiton.Benchmark;
 using Seiton.Core.Linting;
+using Seiton.Core.Parsing;
+using Seiton.Core.Parsing.Ast;
 
 namespace Seiton.Core.Tests;
 
@@ -33,6 +35,36 @@ public sealed class BenchmarkRuleCoverageTests
             .ToArray();
 
         await Assert.That(missing).IsEmpty();
+    }
+
+    // Clean_ReportsNoDiagnostics and Violations_ReportEveryLocalRule pass without the second cron of each input.
+    // Only that cron makes schedule-event check every date: the first one ends before the dates, and a cron whose
+    // matching days are adjacent early in the year, such as '1,58 0,23 * * *', ends at the first pair.
+    [Test]
+    [Arguments(RuleCoverageInputs.Variant.Clean, "0 3 * * 1", "1,58 0,23 1 * *")]
+    [Arguments(RuleCoverageInputs.Variant.Violations, "0 3 * *", "1,58 0,23 1,28 2,3 *")]
+    public async Task ScheduleCrons_StayAsWritten(RuleCoverageInputs.Variant variant, string first, string second)
+    {
+        var document = RuleCoverageInputs.Load(variant)[0];
+        using var result = WorkflowParser.Parse(document.Utf8Yaml, document.FilePath);
+
+        var crons = new List<string>();
+        var events = result.Workflow.On;
+        for (var i = 0; i < events.Count; i++)
+        {
+            if (events[i].Kind != EventKind.Scheduled)
+            {
+                continue;
+            }
+
+            var schedules = events[i].AsScheduled().Schedules;
+            for (var j = 0; j < schedules.Count; j++)
+            {
+                crons.Add(schedules[j].Cron.Decode());
+            }
+        }
+
+        await Assert.That(string.Join('\n', crons)).IsEqualTo($"{first}\n{second}");
     }
 
     [Test]

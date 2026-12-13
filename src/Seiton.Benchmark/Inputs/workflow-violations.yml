@@ -13,6 +13,8 @@ on:
     types: [created]
   schedule:
     - cron: '0 3 * *'
+    # 3 minutes from February 28 to March 1 in a common year: schedule-event finds it after every other date.
+    - cron: '1,58 0,23 1,28 2,3 *'
   workflow_dispatch:
     inputs:
       target:
