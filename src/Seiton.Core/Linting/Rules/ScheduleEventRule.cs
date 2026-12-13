@@ -62,7 +62,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             var unit = intervalMinutes == 1 ? "minute" : "minutes";
             AddEventError(
                 scheduleEvent,
-                $"scheduled job runs too frequently. the shortest interval between two times in the cron expression is {intervalMinutes} {unit}. the minimum interval is {MinIntervalMinutes} minutes",
+                $"on.schedule cron is more frequent than GitHub Actions supports. the shortest interval between two times in the cron expression is {intervalMinutes} {unit}. the minimum interval is {MinIntervalMinutes} minutes",
                 cronNode.Range);
         }
     }
@@ -685,7 +685,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
         public ushort Months;
         public byte DayOfWeek;
 
-        /// <summary>The field is unrestricted: an item of its list is * or */1. 1-31 has every value, but is a restriction.</summary>
+        /// <summary>The field is unrestricted: an item of its list is * or */1. A range that has every value is still a restriction.</summary>
         public bool AnyDayOfMonth;
 
         /// <inheritdoc cref="AnyDayOfMonth"/>

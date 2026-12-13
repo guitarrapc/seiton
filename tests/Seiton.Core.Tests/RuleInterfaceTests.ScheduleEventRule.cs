@@ -48,7 +48,7 @@ public sealed partial class RuleInterfaceTests
                     steps:
                         - run: echo ng
             """,
-            ["runs too frequently", "shortest interval between two times in the cron expression is 1 minute.", "minimum interval is 5 minutes"]),
+            ["on.schedule cron is more frequent than GitHub Actions supports", "shortest interval between two times in the cron expression is 1 minute.", "minimum interval is 5 minutes"]),
             new RuleCase(
             "ng-invalid-timezone",
             """
@@ -170,7 +170,9 @@ public sealed partial class RuleInterfaceTests
             Case("ng-across-midnight", "1,58 0,23 * * *", ["shortest interval between two times in the cron expression is 3 minutes"]),
             // Sunday the 15th and Monday the 16th are adjacent only when a day matches either field.
             Case("ng-day-of-month-or-day-of-week", "1,58 0,23 15 * 1", ["shortest interval between two times in the cron expression is 3 minutes"]),
-            Case("ng-day-of-week-before-day-of-month", "1,58 0,23 1 2 6", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            // Each case has one order only: January 31 and May 1 do not match.
+            Case("ng-day-of-month-before-day-of-week", "1,58 0,23 1 2 6", ["shortest interval between two times in the cron expression is 3 minutes"]),
+            Case("ng-day-of-week-before-day-of-month", "1,58 0,23 30 4 6", ["shortest interval between two times in the cron expression is 3 minutes"]),
             // Only an item written as * (or */1) makes a day field give way to the other one. A range that has every value is
             // still a restriction, so a day that matches either field matches.
             Case("ng-every-day-of-month-by-step", "1,58 0,23 1/1 * 2", ["shortest interval between two times in the cron expression is 3 minutes"]),
