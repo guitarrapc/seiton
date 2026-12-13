@@ -183,7 +183,7 @@ public sealed partial class RuleInterfaceTests
             Case("ok-any-day-of-month-step-1", "1,58 0,23 */1 * 2", []),
             Case("ok-any-day-of-week", "1,58 0,23 1 * *", []),
             Case("ok-any-day-of-week-step-1", "1,58 0,23 1 * */1", []),
-            // */2 leaves days out, so it is a restriction too. POSIX has no steps and GitHub does not describe this case.
+            // */2 is not written as * or */1, so it is a restriction too. POSIX has no steps and GitHub does not describe this case.
             Case("ng-day-of-month-step-or-day-of-week", "1,58 0,23 */2 * 2", ["shortest interval between two times in the cron expression is 3 minutes"]),
             // Two restricted items that cover every day together are still restricted.
             Case("ng-day-of-month-covered-by-steps", "1,58 0,23 2-30/2,*/2 * 2", ["shortest interval between two times in the cron expression is 3 minutes"]),
@@ -198,7 +198,7 @@ public sealed partial class RuleInterfaceTests
             Case("ng-list-has-empty-item", "0,,30 0 * * *", ["is invalid: cron field segment is empty"]),
             Case("ng-leap-day-only", "0,4 0 29 2 *", ["shortest interval between two times in the cron expression is 4 minutes"]),
             Case("ng-december-only", "0,4 0 * 12 *", ["shortest interval between two times in the cron expression is 4 minutes"]),
-            // The short interval comes after many longer ones.
+            // Many longer intervals come first, so a search that stops after the first few times misses the short one.
             Case("ng-late-in-hour", "0,10,20,30,40,50,53 * * * *", ["shortest interval between two times in the cron expression is 3 minutes"]),
             Case("ng-late-across-hour", "1,10,20,30,40,50,58 3,4 * * *", ["shortest interval between two times in the cron expression is 3 minutes"]),
             Case("ng-late-across-midnight", "1,30,58 0,2,4,6,23 * * *", ["shortest interval between two times in the cron expression is 3 minutes"]),

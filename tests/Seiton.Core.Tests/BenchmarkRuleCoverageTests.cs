@@ -43,7 +43,7 @@ public sealed class BenchmarkRuleCoverageTests
     [Test]
     [Arguments(RuleCoverageInputs.Variant.Clean, "0 3 * * 1", "1,58 0,23 1 * *")]
     [Arguments(RuleCoverageInputs.Variant.Violations, "0 3 * *", "1,58 0,23 1,28 2,3 *")]
-    public async Task ScheduleCrons_MakeTheRuleCheckEveryDate(RuleCoverageInputs.Variant variant, string first, string second)
+    public async Task ScheduleCrons_StayAsWritten(RuleCoverageInputs.Variant variant, string first, string second)
     {
         var document = RuleCoverageInputs.Load(variant)[0];
         using var result = WorkflowParser.Parse(document.Utf8Yaml, document.FilePath);
