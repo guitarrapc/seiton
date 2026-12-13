@@ -1640,6 +1640,7 @@ Resolve(owner, repo, ref) -> (sha, tagComment, error)
   - Default comment: resolved ref string.
   - Canonical promotion: for alias-like version refs (`vN`, `vN.M`), resolver chooses the highest compatible concrete tag on the same resolved SHA when available.
 - Returns `(null, null, SkippedError)` when the ref is excluded by configuration (matches `ignore_actions` patterns).
+- The SHA and the comment come from an API response, so the fix checks them before it writes them (DP-SAFE-FIX, DP-UNTRUSTED-INPUT). The SHA must be 40 hex characters. The comment must be non-empty and have no white space or control character, as a Git tag name has neither; a line break in it would add YAML to the workflow. When either check fails, the diagnostic gets no fix.
 
 #### 12.2.2 `IImageDigestResolver`
 

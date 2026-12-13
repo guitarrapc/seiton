@@ -34,6 +34,8 @@ public sealed class ActionRefHelpersTests
     [Arguments("./\\\\attacker.example\\share\\x")]
     [Arguments("./../outside")]
     [Arguments("../../../outside")]
+    [Arguments(".//etc/ssh")]
+    [Arguments("./../../../../../../../../etc/ssh")]
     public async Task IsWithinLocalReferenceRoot_PathOutsideRepository_ReturnsFalse(string uses)
     {
         var repositoryRoot = ActionRefHelpers.NormalizePath(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
