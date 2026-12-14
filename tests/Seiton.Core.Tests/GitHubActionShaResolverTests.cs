@@ -35,6 +35,35 @@ public sealed class GitHubActionShaResolverTests
         }
     }
 
+    // victim/repo answers, so a resolver that sent the normalized path would pin to its commit.
+    [Test]
+    [Arguments("evil", @"x\..\..\victim\repo")]
+    [Arguments("evil", "..")]
+    [Arguments("evil/../victim", "repo")]
+    public async Task ResolveAsync_NameGitHubCannotHave_SkipsWithoutRequest(string owner, string repo)
+    {
+        var handler = new StubHttpMessageHandler();
+        handler.AddJson(
+            "https://api.github.com/repos/victim/repo/git/ref/tags/v1",
+            """{ "object": { "type": "commit", "sha": "0123456789abcdef0123456789abcdef01234567" } }""");
+        var resolver = CreateResolver(handler, new FixPinningConfig { MinAgeDays = 0 });
+
+        var resolution = await resolver.ResolveAsync(owner, repo, "v1");
+
+        await Assert.That(resolution.Sha).IsNull();
+        await Assert.That(resolution.SkipReason).Contains("not a GitHub repository name");
+        await Assert.That(handler.RequestedUris).IsEmpty();
+    }
+
+    [Test]
+    public async Task TryGetSkipReasonForUsesRef_NameGitHubCannotHave_GivesReason()
+    {
+        var skipped = GitHubActionShaResolver.TryGetSkipReasonForUsesRef(@"evil/x\..\..\victim\repo@v1", new FixPinningConfig(), out var reason);
+
+        await Assert.That(skipped).IsTrue();
+        await Assert.That(reason).Contains("not a GitHub repository name");
+    }
+
     [Test]
     public async Task ResolveAsync_ReturnsCommitSha_ForDirectTagReference()
     {

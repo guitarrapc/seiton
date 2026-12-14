@@ -311,6 +311,32 @@ public sealed class OnlineAuditEngineTests
         }
     }
 
+    // The request URI turns `\` into `/` and drops `..`, so without the name check this target is looked up as victim/repo.
+    [Test]
+    [Arguments(@"evil/x\..\..\victim\repo@v1")]
+    [Arguments("evil/../victim@v1")]
+    [Arguments("evil/x%2F..%2Fvictim@v1")]
+    public async Task OnlineRules_DoNotCollect_UsesWhoseNameGitHubCannotHave(string uses)
+    {
+        var engine = new LintEngine();
+        var source = Encoding.UTF8.GetBytes(
+            $"""
+            jobs:
+              build:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: '{uses}'
+                  - uses: actions/checkout@v4
+            """);
+        using var ignored = engine.Check(source, "workflow.yml", EnableAllOnlineRules());
+
+        for (var i = 0; i < engine.ActiveOnlineRules.Count; i++)
+        {
+            await Assert.That(engine.ActiveOnlineRules[i].CollectedTargets.Count).IsEqualTo(1);
+            await Assert.That(engine.ActiveOnlineRules[i].CollectedTargets[0].Repo).IsEqualTo("checkout");
+        }
+    }
+
     [Test]
     public async Task ResolveAsync_MatchingIgnoreActions_Skips_DoesNotCallProviders()
     {

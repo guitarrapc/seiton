@@ -503,4 +503,32 @@ public sealed class ActionRefHelpersTests
 
         await Assert.That(baseDirectory).IsEqualTo(fileDirectory);
     }
+
+    [Test]
+    [Arguments("actions", "checkout")]
+    [Arguments("Octo-Org", "my_repo.js")]
+    [Arguments("user_shortcode", ".github")]
+    public async Task IsGitHubOwnerAndRepo_AcceptsNamesGitHubAllows(string owner, string repo)
+    {
+        await Assert.That(ActionRefHelpers.IsGitHubOwnerAndRepo(owner, repo)).IsTrue();
+    }
+
+    // Each of these changes the request path, or names no repository GitHub can have.
+    [Test]
+    [Arguments("evil", @"x\..\..\victim\repo")]
+    [Arguments("evil", "..")]
+    [Arguments("evil", ".")]
+    [Arguments("..", "repo")]
+    [Arguments("owner.name", "repo")]
+    [Arguments("evil", "x%2F..%2Fvictim")]
+    [Arguments("evil", "repo?per_page=1")]
+    [Arguments("evil", "repo#x")]
+    [Arguments("evil", "repo x")]
+    [Arguments("evil", "répo")]
+    [Arguments("", "repo")]
+    [Arguments("evil", "")]
+    public async Task IsGitHubOwnerAndRepo_RejectsNamesGitHubDoesNotAllow(string owner, string repo)
+    {
+        await Assert.That(ActionRefHelpers.IsGitHubOwnerAndRepo(owner, repo)).IsFalse();
+    }
 }

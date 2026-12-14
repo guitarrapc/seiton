@@ -56,7 +56,8 @@ public abstract class OnlineRuleBase : RuleBase, IOnlineRule
         var usesText = Encoding.UTF8.GetString(usesBytes);
         if (usesText.StartsWith("./", StringComparison.Ordinal)
             || usesText.StartsWith("docker://", StringComparison.OrdinalIgnoreCase)
-            || !TryParseActionReference(usesText, out var owner, out var repo, out var reference))
+            || !TryParseActionReference(usesText, out var owner, out var repo, out var reference)
+            || !IsGitHubOwnerAndRepo(owner, repo))
         {
             return;
         }
