@@ -2403,7 +2403,7 @@ Warns when a job omits an explicit `permissions:` declaration. Without explicit 
 
 This applies to **reusable-workflow call jobs (job-level `uses:`) as well**: the caller-side `permissions:` caps the token the called workflow receives, so callers should declare scopes matched to the callee instead of passing the inherited defaults through.
 
-When auto-fix is enabled, the fix infers minimum required permission scopes from known popular actions used in the job's steps (e.g. `actions/checkout` requires `contents: read`). If multiple actions require the same scope, the highest access level wins (write > read). When no known action requirements are found, the fix inserts `permissions: {}`.
+When auto-fix is enabled, the fix infers minimum required permission scopes from known popular actions used in the job's steps (e.g. `actions/checkout` requires `contents: read`). If multiple actions require the same scope, the highest access level wins (write > read). A job-level `permissions:` replaces the workflow-level one, so the fix also copies every scope of the workflow-level `permissions:` into the job; when both name a scope, the higher access wins. When nothing is found from either source, the fix inserts `permissions: {}`.
 
 **Why:** Implicit permission inheritance hides effective access and makes least-privilege review harder.
 
@@ -2448,6 +2448,8 @@ jobs:
 
 - Inferred scopes are catalog-based; custom/unknown actions still need manual permission tuning.
 - `permissions: {}` is intentionally strict and may break jobs until scopes are added.
+- Workflow-level scopes are carried down to the job, so a scope such as `id-token: write` is not lost.
+- No fix is offered when the workflow-level `permissions:` is `read-all` or `write-all` (fix those with [`deny-read-all`](#deny-read-all) / [`deny-write-all`](#deny-write-all) first), or holds a scope or access that GitHub does not accept.
 - Validate reusable workflow calls against callee token expectations after adding explicit permissions.
 
 ---
