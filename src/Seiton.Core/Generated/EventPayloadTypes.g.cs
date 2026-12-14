@@ -895,6 +895,19 @@ internal static class EventPayloadTypes
         },
         dynamicPropertyType: ExprType.Any);
 
+    private static readonly ObjectExprType SecretScanningCustomPatternEventType = ExprType.Object(
+        new Dictionary<Utf8String, ExprType>
+        {
+            { new Utf8String("action"u8), ExprType.String },
+            { new Utf8String("dry_run"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("enterprise"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("installation"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("organization"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("repository"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("sender"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+        },
+        dynamicPropertyType: ExprType.Any);
+
     private static readonly ObjectExprType SecretScanningScanEventType = ExprType.Object(
         new Dictionary<Utf8String, ExprType>
         {
@@ -1473,6 +1486,12 @@ internal static class EventPayloadTypes
         if (SpanHelpers.EqualsAsciiIgnoreCase(eventNameUtf8, "secret_scanning_alert_location"u8))
         {
             payloadType = SecretScanningAlertLocationEventType;
+            return true;
+        }
+
+        if (SpanHelpers.EqualsAsciiIgnoreCase(eventNameUtf8, "secret_scanning_custom_pattern"u8))
+        {
+            payloadType = SecretScanningCustomPatternEventType;
             return true;
         }
 

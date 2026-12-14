@@ -2813,6 +2813,46 @@
       ]
     },
     {
+      "name": "secret_scanning_custom_pattern",
+      "properties": [
+        {
+          "name": "action",
+          "type": "string",
+          "elementType": null
+        },
+        {
+          "name": "dry_run",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "enterprise",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "installation",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "organization",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "repository",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "sender",
+          "type": "object",
+          "elementType": null
+        }
+      ]
+    },
+    {
       "name": "secret_scanning_scan",
       "properties": [
         {
@@ -3435,7 +3475,7 @@
   "rawSources": [
     {
       "fileName": "webhook-events-and-payloads.html",
-      "sha256": "sha256:b99289284a67f905645443297af31f27b6e39e1e6671f5a3ba1c6521671387c1"
+      "sha256": "sha256:6117dcd61a23210ae31d54c014fb00a463884bfa4d243c0dcc3b757a6a9437fb"
     }
   ]
 }
