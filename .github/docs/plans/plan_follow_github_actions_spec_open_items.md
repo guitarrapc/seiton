@@ -11,13 +11,13 @@ The behavior contracts, decisions, and lessons of that work are in the specs und
 
 ## Status
 
-Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O2 was done on 2026-12-14. O10 is in progress. The pull request steps still need to be verified on GitHub (§1.10). O12 was found during O8. O13 was carried over on 2026-12-14 from the finished `job-permissions-required` plan. The other items are not started.
+Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O2 was done on 2026-12-14, and O3 on 2026-12-15. O10 is in progress. The pull request steps still need to be verified on GitHub (§1.10). O12 was found during O8. O13 was carried over on 2026-12-14 from the finished `job-permissions-required` plan. The other items are not started.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
 | O1 | Medium | Advisory source for `known-vulnerable-actions` | 2026-12 F16 | No |
 | O2 | Medium | Pin remediation does not follow the network contracts of the online rules | 2026-12 F1 review | No. **Done** |
-| O3 | Medium | `disable-next-line` does not suppress `if-cond` on some block scalars | 2026-12 F15 | No |
+| O3 | Medium | `disable-next-line` does not suppress `if-cond` on some block scalars | 2026-12 F15 | No. **Done** |
 | O4 | — | `cache-poisoning-trigger` and an effective `cache-mode` of `read` or `none` | 2026-11 §3.6 (D4) | **Yes** (relaxes a rule) |
 | O5 | — | `on.image_version.types` | 2026-12 F5 | **Yes** (relaxes `syntax-check`) |
 | O6 | Low | Remove the hand-written `workflow-dispatch-input-field` section | 2026-11 §3.7 | No. **Done** |
@@ -81,6 +81,8 @@ Reproduced on 2026-12-08:
 `if-cond` is reported at the content line, not at the `if:` line, and is not suppressed. With `if: |` the same input is suppressed. `if-expr-wrapper` is reported at the same content line.
 
 **Change.** Report a block scalar condition at the same position whatever its chomping indicator and header comment, so that the documented `disable-next-line` placement (`docs/configuration.md`) works. Check `if-expr-wrapper` and the other rules that report a condition, because they use the same position.
+
+**Implemented** (2026-12-15). `if-cond` and `unsound-condition` share one search that reads forward from the `if:` key past blanks, a tag, and an anchor to the indicator (`Seiton_Linter_spec.md` §4.5.6, "Lessons learned (block scalar position)"). Every header form is reported on the `if:` line and is suppressed by a comment above it. `unsound-condition` now also finds the indicator after a tag or an anchor. `if-expr-wrapper`, `bot-conditions`, `fake-ternary`, `unsound-contains`, and `secrets-outside-env` still report the whole condition at the content line, as `docs/configuration.md` documents: use `disable-step` or `disable-job` for them. Moving them to the `if:` line is a separate decision.
 
 **Tests.** `|`, `|-`, `|+`, `>`, `>-`, a header comment, and a scalar at the end of the file. Each must be suppressed by a comment above `if:`. A comment above the parent node must not suppress it.
 

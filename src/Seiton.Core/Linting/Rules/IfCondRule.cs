@@ -56,43 +56,7 @@ public sealed class IfCondRule() : RuleBase(RuleId.IfCond)
             return;
         }
 
-        // Use the original value to keep the location on the if: line for simple block headers.
-        var diagRange = condition.Range;
-        if (value[value.Length - 1] == (byte)'\n' && ifKeyRange is { } kr)
-        {
-            var yaml = Config.Utf8Yaml;
-            var contentStart = diagRange.Start;
-            var indicatorPos = -1;
-
-            // Scan backward from content start past whitespace/newlines to find | or >
-            for (var i = contentStart - 1; i >= kr.Start; i--)
-            {
-                var b = yaml[i];
-                if (b == (byte)'|' || b == (byte)'>')
-                {
-                    indicatorPos = i;
-                    break;
-                }
-
-                if (b != (byte)' ' && b != (byte)'\n' && b != (byte)'\r' && b != (byte)'-' && b != (byte)'+' && !(b >= (byte)'0' && b <= (byte)'9'))
-                {
-                    break; // Not part of indicator syntax, bail out
-                }
-            }
-
-            if (indicatorPos >= 0)
-            {
-                // Compute column by finding line start
-                var lineStart = indicatorPos;
-                while (lineStart > 0 && yaml[lineStart - 1] != (byte)'\n')
-                {
-                    lineStart--;
-                }
-
-                var indicatorCol = indicatorPos - lineStart + 1; // 1-based
-                diagRange = new TextRange(indicatorPos, 1, kr.StartLine, indicatorCol, kr.StartLine, indicatorCol + 1);
-            }
-        }
+        var diagRange = BlockScalarIndicator.Find(Config.Utf8Yaml, condition.Range, ifKeyRange) ?? condition.Range;
 
         // Detect "always true" pattern: value contains ${{ }} but has extra characters around it.
         // GitHub Actions evaluates the entire string as a template, producing a non-empty string → always truthy.

@@ -1502,4 +1502,85 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(inheritDiags).IsEmpty();
         await Assert.That(result.SuppressionSummary.SuppressedByRule.ContainsKey("deny-inherit-secrets")).IsTrue();
     }
+
+    // The text around ${{ }} makes if-cond report every header form, so a missing report cannot pass as suppressed.
+    [Test]
+    [Arguments("|")]
+    [Arguments("|-")]
+    [Arguments("|+")]
+    [Arguments(">")]
+    [Arguments(">-")]
+    [Arguments("|2-")]
+    [Arguments("|- # note")]
+    [Arguments("| # note")]
+    [Arguments("!!str |-")]
+    public async Task DisableNextLine_BlockScalarIf_CommentAboveIfKey_SuppressesIfCond(string header)
+    {
+        static string Workflow(string header, string comment) => $$$"""
+            on: push
+            jobs:
+                build:
+            {{{comment}}}        if: {{{header}}}
+                      x ${{ github.event_name == 'push' }}
+                    runs-on: ubuntu-24.04
+                    steps:
+                        - run: echo ok
+            {{{comment}}}              if: {{{header}}}
+                            x ${{ github.event_name == 'push' }}
+                        - run: echo after
+            """;
+
+        using var reported = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(header, "")), "test.yml");
+        var lines = reported.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([4, 9]);
+
+        using var suppressed = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(header, "        # seiton: disable-next-line if-cond\n")), "test.yml");
+        await Assert.That(suppressed.Diagnostics.Where(static d => d.RuleId == "if-cond")).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("|")]
+    [Arguments("|-")]
+    public async Task DisableNextLine_BlockScalarIfAtEndOfFile_CommentAboveIfKey_SuppressesIfCond(string header)
+    {
+        var yaml = $$$"""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-24.04
+                    steps:
+                        - run: echo ok
+                          # seiton: disable-next-line if-cond
+                          if: {{{header}}}
+                            x ${{ github.event_name == 'push' }}
+            """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+        await Assert.That(result.Diagnostics.Where(static d => d.RuleId == "if-cond")).IsEmpty();
+    }
+
+    // The comment is one line too high, so it must not reach the if: key line or the content line.
+    [Test]
+    [Arguments("|")]
+    [Arguments("|-")]
+    [Arguments("|- # note")]
+    public async Task DisableNextLine_BlockScalarIf_CommentAboveParent_DoesNotSuppressIfCond(string header)
+    {
+        var yaml = $$$"""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-24.04
+                    steps:
+                        # seiton: disable-next-line if-cond
+                        - run: echo ok
+                          if: {{{header}}}
+                            x ${{ github.event_name == 'push' }}
+                        - run: echo after
+            """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+        var lines = result.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([8]);
+    }
 }

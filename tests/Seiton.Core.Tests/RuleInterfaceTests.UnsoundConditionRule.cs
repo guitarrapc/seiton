@@ -43,6 +43,28 @@ public sealed partial class RuleInterfaceTests
 
 
 
+    // A tag, an anchor or a header comment stands between the key and the content, so only a search that reads past
+    // them puts the report and the fix on the indicator. A document with an anchor gets no fix.
+    [Test]
+    [Arguments("|", "|-")]
+    [Arguments("| # note", "|- # note")]
+    [Arguments("!!str |", "!!str |-")]
+    [Arguments("&c |", null)]
+    public async Task UnsoundConditionRule_BlockHeader_ReportsAndFixesAtIndicator(string header, string? fixedHeader)
+    {
+        var yaml = $"name: a\ndescription: a\nruns:\n  using: composite\n  steps:\n    - if: {header}\n        ${{{{ true }}}}\n      shell: bash\n      run: echo ok\n";
+        var source = Encoding.UTF8.GetBytes(yaml);
+        using var result = new LintEngine([new UnsoundConditionRule()]).Check(source, "action.yml");
+        var diag = result.Diagnostics.Single(static d => d.RuleId == "unsound-condition");
+
+        await Assert.That(diag.Location.StartLine).IsEqualTo(6);
+        await Assert.That(diag.Fix is not null).IsEqualTo(fixedHeader is not null);
+        if (fixedHeader is not null)
+        {
+            await Assert.That(Encoding.UTF8.GetString(FixEngine.Apply(source, diag.Fix!.Value.Edits))).Contains($"- if: {fixedHeader}\n");
+        }
+    }
+
     [Test]
     public async Task UnsoundConditionRule_AutoFix_ReplacesLiteralIndicator()
     {

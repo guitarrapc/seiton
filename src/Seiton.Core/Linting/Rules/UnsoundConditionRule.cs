@@ -40,7 +40,7 @@ public sealed class UnsoundConditionRule() : RuleBase(RuleId.UnsoundCondition)
 
         var diagRange = condition.Range;
         var yaml = Config.Utf8Yaml;
-        var indicator = FindBlockIndicator(yaml, diagRange, ifKeyRange);
+        var indicator = BlockScalarIndicator.Find(yaml, diagRange, ifKeyRange);
 
         var stripped = TrailingLineBreaks.Trim(raw, diagRange.StartColumn - 1);
         var close = ExpressionScanHelpers.FindClosingDelimiter(stripped[3..]);
@@ -67,35 +67,6 @@ public sealed class UnsoundConditionRule() : RuleBase(RuleId.UnsoundCondition)
         {
             AddStepWarning(step, message, diagRange);
         }
-    }
-
-    private static TextRange? FindBlockIndicator(ReadOnlySpan<byte> yaml, TextRange contentRange, TextRange? ifKeyRange)
-    {
-        if (ifKeyRange is not { } key || contentRange.StartLine <= key.StartLine || contentRange.Start <= key.Start)
-        {
-            return null;
-        }
-
-        var source = yaml[key.Start..contentRange.Start];
-        var separator = source.IndexOfAny((byte)':', (byte)'\r', (byte)'\n');
-        if (separator < 0 || source[separator] != (byte)':')
-        {
-            return null;
-        }
-
-        // The indicator comes before any header comment that could also contain '|' or '>'.
-        var offset = separator + 1;
-        while (offset < source.Length && source[offset] is (byte)' ' or (byte)'\t')
-        {
-            offset++;
-        }
-        if (offset == source.Length || source[offset] is not ((byte)'|' or (byte)'>'))
-        {
-            return null;
-        }
-
-        var column = key.StartColumn + offset;
-        return new TextRange(key.Start + offset, 1, key.StartLine, column, key.StartLine, column + 1);
     }
 
     private static DiagnosticFix? BuildFix(ReadOnlySpan<byte> yaml, int indicatorOffset)
