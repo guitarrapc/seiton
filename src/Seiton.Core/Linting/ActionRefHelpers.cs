@@ -703,13 +703,152 @@ internal static class ActionRefHelpers
         }
     }
 
-    private static bool IsPathWithinBaseDirectory(string baseDirectory, string fullPath)
+    /// <summary>
+    /// Whether <paramref name="fullPath"/> is inside the root that <c>./</c> starts from for <paramref name="filePath"/>: the bound of <c>./</c> and <c>../</c>.
+    /// Call it before any disk access on a <c>./</c> or <c>../</c> path. The check is lexical, so a path outside, such as a UNC path, is never opened.
+    /// </summary>
+    /// <param name="filePath">The linted file.</param>
+    /// <param name="repositoryRoot">The repository root of the linted file, or null or empty when it has none.</param>
+    /// <param name="fallbackBase">The bound when the file has no repository root and no <c>.github</c> directory.</param>
+    /// <param name="fullPath">A full path from <see cref="NormalizeFullPath"/>.</param>
+    internal static bool IsWithinLocalReferenceRoot(string filePath, string? repositoryRoot, string fallbackBase, string fullPath)
+    {
+        var githubDirectoryRoot = TryGetGithubDirectoryRoot(NormalizePath(filePath), out var markerRoot) ? markerRoot : null;
+        var bound = SelectLocalReferenceRoot(githubDirectoryRoot, repositoryRoot) ?? fallbackBase;
+        try
+        {
+            return IsPathLexicallyWithin(bound, fullPath);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Whether an entry on the way to <paramref name="fullPath"/> is a symbolic link or junction whose target is outside the root that
+    /// <c>./</c> starts from. Call it only for a path that <see cref="IsWithinLocalReferenceRoot"/> accepted, and before any other disk access
+    /// on the path: it reads the entries inside the root, but never opens a link target.
+    /// A link that stays inside, such as a shared action linked into <c>.github/actions</c>, is accepted.
+    /// </summary>
+    internal static bool HasLinkOutsideLocalReferenceRoot(string filePath, string? repositoryRoot, string fallbackBase, string fullPath)
+    {
+        var githubDirectoryRoot = TryGetGithubDirectoryRoot(NormalizePath(filePath), out var markerRoot) ? markerRoot : null;
+        return HasLinkOutside(SelectLocalReferenceRoot(githubDirectoryRoot, repositoryRoot) ?? fallbackBase, fullPath);
+    }
+
+    /// <summary>The most links that <see cref="HasLinkOutside"/> follows for one path. More is treated as a link outside.</summary>
+    private const int MaxLinksToFollow = 40;
+
+    /// <summary>
+    /// Whether an entry between <paramref name="root"/> (excluded) and <paramref name="fullPath"/> (included) is a link whose final target
+    /// is outside <paramref name="root"/>. <paramref name="fullPath"/> must be lexically inside <paramref name="root"/>.
+    /// Call it before any other disk access on <paramref name="fullPath"/>.
+    /// </summary>
+    /// <remarks>
+    /// It never opens a link target. It walks from <paramref name="root"/> down, one entry at a time, and every entry it reads has
+    /// only verified directories above it, so the system follows no link. It reads the attributes of an entry and the text of a link,
+    /// and checks the text of the target before it goes on. On Windows, opening a link to a UNC path sends the user's NTLM credentials
+    /// to that host, so a check that resolved the target first would leak them before it rejected the path.
+    /// </remarks>
+    internal static bool HasLinkOutside(string root, string fullPath)
+    {
+        try
+        {
+            var normalizedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+            var pending = SplitRelativePath(normalizedRoot, Path.GetFullPath(fullPath));
+            var current = normalizedRoot;
+            var followed = 0;
+            var index = 0;
+            while (index < pending.Count)
+            {
+                var entry = Path.Combine(current, pending[index]);
+                FileAttributes attributes;
+                try
+                {
+                    // Reads the entry itself. It does not follow the entry when the entry is a link.
+                    attributes = File.GetAttributes(entry);
+                }
+                catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    // Nothing below a missing entry exists, so no link leads anywhere.
+                    return false;
+                }
+
+                var linkTarget = (attributes & FileAttributes.ReparsePoint) == 0
+                    ? null
+                    : (attributes & FileAttributes.Directory) != 0 ? new DirectoryInfo(entry).LinkTarget : new FileInfo(entry).LinkTarget;
+                if (linkTarget is null)
+                {
+                    current = entry;
+                    index++;
+                    continue;
+                }
+
+                if (++followed > MaxLinksToFollow)
+                {
+                    return true;
+                }
+
+                var target = Path.GetFullPath(Path.IsPathRooted(linkTarget) ? StripLocalDevicePrefix(linkTarget) : Path.Combine(current, linkTarget));
+                if (!IsPathLexicallyWithin(normalizedRoot, target))
+                {
+                    return true;
+                }
+
+                // Go on from the target: its own entries can be links too.
+                var rest = pending.GetRange(index + 1, pending.Count - index - 1);
+                pending = SplitRelativePath(normalizedRoot, target);
+                pending.AddRange(rest);
+                current = normalizedRoot;
+                index = 0;
+            }
+
+            return false;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private static List<string> SplitRelativePath(string root, string fullPath)
+    {
+        var parts = new List<string>();
+        foreach (var part in Path.GetRelativePath(root, fullPath).Split(DirectorySeparators, StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (part != ".")
+            {
+                parts.Add(part);
+            }
+        }
+
+        return parts;
+    }
+
+    private static readonly char[] DirectorySeparators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
+
+    /// <summary>A junction can store its target as <c>\\?\C:\...</c> or <c>\??\C:\...</c>. A UNC target keeps its prefix and stays outside.</summary>
+    private static string StripLocalDevicePrefix(string path)
+        => (path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\??\", StringComparison.Ordinal))
+            && !path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)
+            && !path.StartsWith(@"\??\UNC\", StringComparison.OrdinalIgnoreCase)
+                ? path[4..]
+                : path;
+
+    /// <summary>Whether the full path <paramref name="fullPath"/> is in <paramref name="baseDirectory"/>, by the text of the paths only.</summary>
+    internal static bool IsPathLexicallyWithin(string baseDirectory, string fullPath)
     {
         var relative = Path.GetRelativePath(baseDirectory, fullPath);
-        if (Path.IsPathRooted(relative)
+        return !(Path.IsPathRooted(relative)
             || string.Equals(relative, "..", StringComparison.Ordinal)
             || relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
-            || relative.StartsWith($"..{Path.AltDirectorySeparatorChar}", StringComparison.Ordinal))
+            || relative.StartsWith($"..{Path.AltDirectorySeparatorChar}", StringComparison.Ordinal));
+    }
+
+    private static bool IsPathWithinBaseDirectory(string baseDirectory, string fullPath)
+    {
+        if (!IsPathLexicallyWithin(baseDirectory, fullPath))
         {
             return false;
         }

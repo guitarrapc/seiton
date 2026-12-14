@@ -28,6 +28,41 @@ public sealed class ActionRefHelpersTests
         await Assert.That(resolved).IsNull();
     }
 
+    // On Windows these become UNC paths. The check is lexical, so it never opens them.
+    [Test]
+    [Arguments(".///attacker.example/share/x")]
+    [Arguments("./\\\\attacker.example\\share\\x")]
+    [Arguments("./../outside")]
+    [Arguments("../../../outside")]
+    [Arguments(".//etc/ssh")]
+    [Arguments("./../../../../../../../../etc/ssh")]
+    public async Task IsWithinLocalReferenceRoot_PathOutsideRepository_ReturnsFalse(string uses)
+    {
+        var repositoryRoot = ActionRefHelpers.NormalizePath(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        var workflowPath = Path.Combine(repositoryRoot, ".github", "workflows", "caller.yml");
+
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, uses, repositoryRoot);
+        var resolved = ActionRefHelpers.NormalizeFullPath(baseDirectory, uses);
+
+        await Assert.That(resolved).IsNotNull();
+        await Assert.That(ActionRefHelpers.IsWithinLocalReferenceRoot(workflowPath, repositoryRoot, baseDirectory, resolved!)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("./.github/actions/sample")]
+    [Arguments("../actions/sample")]
+    [Arguments("./")]
+    public async Task IsWithinLocalReferenceRoot_PathInsideRepository_ReturnsTrue(string uses)
+    {
+        var repositoryRoot = ActionRefHelpers.NormalizePath(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        var workflowPath = Path.Combine(repositoryRoot, ".github", "workflows", "caller.yml");
+
+        var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(workflowPath, uses, repositoryRoot);
+        var resolved = ActionRefHelpers.NormalizeFullPath(baseDirectory, uses);
+
+        await Assert.That(ActionRefHelpers.IsWithinLocalReferenceRoot(workflowPath, repositoryRoot, baseDirectory, resolved!)).IsTrue();
+    }
+
     [Test]
     public async Task TryParseRemoteUses_SelfRepositoryReference_ReturnsFalse()
     {
@@ -289,6 +324,99 @@ public sealed class ActionRefHelpersTests
         finally
         {
             Directory.Delete(repositoryRoot, recursive: true);
+        }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch (IOException ex)
+        {
+            Console.Error.WriteLine($"Failed to delete temporary directory '{path}': {ex}");
+        }
+    }
+
+    private static bool TryCreateDirectoryLink(string linkPath, string target)
+    {
+        try
+        {
+            Directory.CreateSymbolicLink(linkPath, target);
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    // The check must read the link and not open its target: on Windows, opening a link to a UNC path sends the user's
+    // NTLM credentials to that host. 192.0.2.1 is a documentation address, so a connection to it can only time out.
+    [Test]
+    [Arguments("action.yml")]
+    [Arguments("")]
+    public async Task HasLinkOutside_LinkToUncHost_ReturnsTrueWithoutOpeningTarget(string leaf)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip.Test("UNC paths exist on Windows only.");
+        }
+
+        var repositoryRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(repositoryRoot);
+            var linkPath = Path.Combine(repositoryRoot, "evil");
+            if (!TryCreateDirectoryLink(linkPath, @"\\192.0.2.1\share\a"))
+            {
+                Skip.Test("Creating symbolic links is not permitted in this environment.");
+            }
+
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            var outside = ActionRefHelpers.HasLinkOutside(repositoryRoot, leaf.Length == 0 ? linkPath : Path.Combine(linkPath, leaf));
+            stopwatch.Stop();
+
+            await Assert.That(outside).IsTrue();
+            await Assert.That(stopwatch.Elapsed).IsLessThan(TimeSpan.FromSeconds(2));
+        }
+        finally
+        {
+            TryDeleteDirectory(repositoryRoot);
+        }
+    }
+
+    // A link to another link is followed one link at a time, so the last target decides.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task HasLinkOutside_ChainOfLinks_LastTargetDecides(bool lastTargetOutside)
+    {
+        var testRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var repositoryRoot = Path.Combine(testRoot, "repo");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(repositoryRoot, "real"));
+            Directory.CreateDirectory(Path.Combine(testRoot, "outside"));
+            var second = Path.Combine(repositoryRoot, "second");
+            var first = Path.Combine(repositoryRoot, "first");
+            if (!TryCreateDirectoryLink(second, lastTargetOutside ? Path.Combine("..", "outside") : "real")
+                || !TryCreateDirectoryLink(first, "second"))
+            {
+                Skip.Test("Creating symbolic links is not permitted in this environment.");
+            }
+
+            var outside = ActionRefHelpers.HasLinkOutside(repositoryRoot, Path.Combine(first, "action.yml"));
+
+            await Assert.That(outside).IsEqualTo(lastTargetOutside);
+        }
+        finally
+        {
+            TryDeleteDirectory(testRoot);
         }
     }
 

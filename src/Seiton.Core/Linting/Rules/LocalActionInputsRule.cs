@@ -322,10 +322,25 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
         string fullPath;
         try
         {
-            fullPath = Path.GetFullPath(Path.Combine(actionDir, fileName));
+            fullPath = ActionRefHelpers.NormalizePath(Path.GetFullPath(Path.Combine(actionDir, fileName)));
         }
         catch
         {
+            return;
+        }
+
+        // A rooted or UNC entry point would be opened as is. Check the bound before the disk is touched.
+        // A '$/' action can be outside the root of './' in a nested copy of a repository, so the repository root is a bound too.
+        // The lexical checks come first, so a path outside is never opened.
+        var repositoryRoot = Config.GetRepositoryRoot();
+        if (Path.IsPathRooted(fileName)
+            || !((ActionRefHelpers.IsWithinLocalReferenceRoot(Config.FilePath!, repositoryRoot, actionDir, fullPath)
+                    && !ActionRefHelpers.HasLinkOutsideLocalReferenceRoot(Config.FilePath!, repositoryRoot, actionDir, fullPath))
+                || (!string.IsNullOrEmpty(repositoryRoot)
+                    && ActionRefHelpers.IsPathLexicallyWithin(repositoryRoot, fullPath)
+                    && !ActionRefHelpers.HasLinkOutside(repositoryRoot, fullPath))))
+        {
+            AddStepError(step, $"file \"{fileName}\" is outside the repository. it is specified at \"{keyName}\" key in \"runs\" section in \"{actionName}\" action", usesLocation);
             return;
         }
 
@@ -445,13 +460,30 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
             return false;
         }
 
+        // NormalizeFullPath bounds '$/' only. unpinned-uses reports a './' or '../' path outside the repository.
+        if (!ActionRefHelpers.IsSelfRepositoryUses(uses)
+            && !ActionRefHelpers.IsWithinLocalReferenceRoot(Config.FilePath!, repositoryRoot, baseDirectory, normalizedResolvedPath))
+        {
+            return false;
+        }
+
+        // Check the links on the way before any other disk access: the checks below would follow a link to outside.
+        // The metadata file in the directory is checked again below, because it can be a link itself.
+        if (!ActionRefHelpers.IsSelfRepositoryUses(uses)
+            && ActionRefHelpers.HasLinkOutsideLocalReferenceRoot(Config.FilePath!, repositoryRoot, baseDirectory, normalizedResolvedPath))
+        {
+            return false;
+        }
+
         var resolvedPath = normalizedResolvedPath;
 
         if (File.Exists(resolvedPath))
         {
             var fileName = Path.GetFileName(resolvedPath);
-            if (fileName.Equals("action.yml", StringComparison.OrdinalIgnoreCase)
+            if ((fileName.Equals("action.yml", StringComparison.OrdinalIgnoreCase)
                 || fileName.Equals("action.yaml", StringComparison.OrdinalIgnoreCase))
+                && (ActionRefHelpers.IsSelfRepositoryUses(uses)
+                    || !ActionRefHelpers.HasLinkOutsideLocalReferenceRoot(Config.FilePath!, repositoryRoot, baseDirectory, resolvedPath)))
             {
                 actionYamlPath = resolvedPath;
                 displayPath = usesStr;
@@ -468,8 +500,11 @@ public sealed class LocalActionInputsRule() : RuleBase(RuleId.LocalActionInputs)
                 : (null, null);
 
             // NormalizeFullPath checks a $/ path up to the directory. The metadata file in it can be a reparse point too.
+            // A './' or '../' path accepts a link that stays in the repository, but not one that leads outside.
             if (selectedPath is not null
-                && (!ActionRefHelpers.IsSelfRepositoryUses(uses) || !ActionRefHelpers.IsReparsePointFile(selectedPath)))
+                && (ActionRefHelpers.IsSelfRepositoryUses(uses)
+                    ? !ActionRefHelpers.IsReparsePointFile(selectedPath)
+                    : !ActionRefHelpers.HasLinkOutsideLocalReferenceRoot(Config.FilePath!, repositoryRoot, baseDirectory, selectedPath)))
             {
                 actionYamlPath = selectedPath;
                 displayPath = usesStr + "/" + selectedName;

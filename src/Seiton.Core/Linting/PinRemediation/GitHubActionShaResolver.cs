@@ -8,7 +8,8 @@ using static Seiton.Core.Linting.ActionRefHelpers;
 namespace Seiton.Core.Linting.PinRemediation;
 
 /// <summary>Resolves GitHub Actions references to commit SHAs via the GitHub API for pinning remediation.</summary>
-public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningConfig pinningConfig, GitHubNetworkConfig githubConfig) : IActionShaResolver
+/// <param name="trustedGhesApiUrl">The GHES API URL from <c>GITHUB_API_URL</c>, or null. A request to another GHES host throws before it is sent: see <see cref="GitHubApiOriginPolicy.EnsureTrustedOrigin"/>.</param>
+public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningConfig pinningConfig, GitHubNetworkConfig githubConfig, string? trustedGhesApiUrl = null) : IActionShaResolver
 {
     private static readonly Uri PublicApiBaseUri = new("https://api.github.com/");
     private static readonly string[] TokenEnvVars = ["SEITON_GITHUB_TOKEN", "GITHUB_TOKEN"];
@@ -619,6 +620,7 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(apiBaseUri, relativePath));
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Seiton", "1.0"));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+        GitHubApiOriginPolicy.EnsureTrustedOrigin(request.RequestUri!, trustedGhesApiUrl);
         if (!string.IsNullOrWhiteSpace(token))
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);

@@ -28,6 +28,39 @@ public sealed class LocalReusableWorkflowOutputResolverUnitTests
         }
     }
 
+    // A './' path is lexically inside the repository, but the workflow file is a link to a file outside.
+    [Test]
+    public async Task ResolveOutputNames_DotSlashLinkOutsideRepository_ReturnsNull()
+    {
+        var testRoot = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var repositoryRoot = Path.Combine(testRoot, "repository");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(repositoryRoot, ".git"));
+            Directory.CreateDirectory(Path.Combine(testRoot, "outside"));
+            var outsideWorkflow = Path.Combine(testRoot, "outside", "w.yml");
+            File.WriteAllText(outsideWorkflow, BuildReusableWorkflowYaml("outside_output"));
+            var workflowDirectory = Path.Combine(repositoryRoot, ".github", "workflows");
+            Directory.CreateDirectory(workflowDirectory);
+            try
+            {
+                File.CreateSymbolicLink(Path.Combine(workflowDirectory, "linked.yml"), outsideWorkflow);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+            {
+                Skip.Test("Creating symbolic links is not permitted in this environment.");
+            }
+
+            var resolver = new LocalReusableWorkflowOutputResolver(Path.Combine(workflowDirectory, "caller.yml"));
+
+            await Assert.That(resolver.ResolveOutputNames("./.github/workflows/linked.yml"u8)).IsNull();
+        }
+        finally
+        {
+            TryDeleteDirectory(testRoot);
+        }
+    }
+
     [Test]
     public async Task ResolveOutputNames_EquivalentWorkflowPaths_UsesCachedResolvedOutputs()
     {

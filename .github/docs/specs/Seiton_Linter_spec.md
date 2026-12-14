@@ -296,6 +296,16 @@ A `$/` reusable workflow call (`jobs.<job_id>.uses`) reads the calling workflow'
 
 Seiton lints a file in its own repository, so every row reads from the repository root of the linted file. The first and last rows can differ from that when a reusable workflow or a `./` action comes from another repository; Seiton does not know the caller, as for `./`. A nested copy of a repository does not narrow `$/`.
 
+Every rule checks the bound before it touches the disk. `unpinned-uses` reports a `./` or `../` action path outside the bound as a warning, and `reusable-workflow` reports such a workflow path as a format error. `local-action-inputs` does not read the metadata there. A JavaScript entry point (`runs.main`, `pre`, `post`) that is rooted or leaves the bound of `./` and the repository root is an error of `local-action-inputs`. The check of the bound is lexical, so a path outside is never opened.
+
+A `./` or `../` path that is lexically inside its bound can still pass a symbolic link or junction. Such a link is accepted when its final target stays inside the bound, because a shared action linked into `.github/actions` is a normal layout. A link that leads outside is treated like a path outside: `unpinned-uses` warns that the path is a link to a path outside the repository, `reusable-workflow` reports an error, and `local-action-inputs`, the output resolvers and the JavaScript entry point check do not read through it. `$/` keeps its stricter rule and rejects every reparse point.
+
+The link check runs before any other disk access on the path, and it never opens a link target. It walks from the bound down one entry at a time, reads the attributes of each entry and the text of each link, and checks the target text before it goes on.
+
+Lesson learned: the first version of the link check walked up from the path and resolved each link to its final target. Both open the target, and some rules checked whether the path existed before the link check. On Windows, a link in the checkout to a UNC path still sent the user's NTLM credentials to that host, before Seiton reported the link.
+
+Lesson learned: until 2026-12-14 only the output resolvers checked the bound of `./` and `../`. `unpinned-uses`, `reusable-workflow` and `local-action-inputs` checked whether the path existed and read the file there. `uses: .///host/share/x` resolves to the UNC path `\\host\share\x` on Windows, and a check of its existence sends the user's NTLM credentials to that host. A JavaScript entry point was used as written, so a rooted value did the same.
+
 The guard checks each entry on the way to the file that Seiton reads, the metadata file that it selects in an action directory included. The resolvers cache results by full path, which `$/` and `./` can share, so each prefix checks its bound before the cache is read.
 
 Lesson learned: the output resolver for local actions once checked a resolved `$/` path against the base of `./`. In a nested copy of a repository, such as a test fixture, that base is the copy. It did not read the outputs of a `$/` action outside the copy, so `expr-undefined-var` did not report a read of an output that the action does not define, while `local-action-inputs` read the same action. After that fix, the cache by full path still gave the result of a `./../..` path outside the copy to a `$/` path to the same directory, and the reverse. The reparse point check of `$/` also stopped at the action directory, so `local-action-inputs` and the output resolver read an `action.yml` that was a symbolic link to a file outside the repository.
@@ -1236,6 +1246,8 @@ Token resolution:
 - GitHub API token is resolved from environment variables in hardcoded order: `SEITON_GITHUB_TOKEN` → `GITHUB_TOKEN`.
 - This order is not configurable. If no variable yields a token, API calls are made unauthenticated (lower rate limit).
 - Rationale: exposing token env var selection in config creates an attack surface where a malicious config redirects token resolution to unintended environment variables.
+- The token goes only to `https://api.github.com` and to the origin (https scheme, host and port, compared whole) of the GHES API URL in `GITHUB_API_URL`, which the Actions runner sets. A config file can come from the linted repository, such as a pull request from a fork, even when it is named by `--config` or `SEITON_CONFIG`. So `ghes-api-url` alone never makes a host trusted. A host that `GITHUB_API_URL` does not name gets no request at all, with or without the token: its answers, such as the SHA of a pin fix or the data of an online rule, cannot be trusted either. When online rules or the pin network are on, the CLI stops with an error before it sends anything. Outside GitHub Actions, set `GITHUB_API_URL` to the GHES API URL. The web lookup of reachability goes to `https://github.com` without the token.
+- Lesson learned: until 2026-12-14 the token went to any `ghes-api-url`. A config file in a cloned repository or a fork pull request could enable an online rule and send the user's token to its own host. The first fix still trusted `ghes-api-url` of a config file named by `--config` or `SEITON_CONFIG`. A CI job that names a config file in the checkout reads it from the pull request, so a fork could send the token to its own host. The second fix still sent requests without the token to that host, and a pin fix wrote the SHA it answered into the workflow. Seiton keeps the stricter rule until a request to loosen it shows a safe way to name a trusted host.
 
 Configuration parsing enforces resource caps on YAML payloads: **`1 048 576`** UTF-8 bytes total, **`64`** compound nesting depth, and **`50 000`** counted structural units. Oversized payloads fail validation with deterministic error messages. Wildcard pattern matching for `fix.pinning.ignore-actions` uses deterministic, bounded evaluation under these limits, so pattern evaluation cannot stall the process.
 
@@ -1634,6 +1646,7 @@ Resolve(owner, repo, ref) -> (sha, tagComment, error)
   - Default comment: resolved ref string.
   - Canonical promotion: for alias-like version refs (`vN`, `vN.M`), resolver chooses the highest compatible concrete tag on the same resolved SHA when available.
 - Returns `(null, null, SkippedError)` when the ref is excluded by configuration (matches `ignore_actions` patterns).
+- The SHA and the comment come from an API response, so the fix checks them before it writes them (DP-SAFE-FIX, DP-UNTRUSTED-INPUT). The SHA must be 40 hex characters. The comment must be non-empty and have no white space or control character, as a Git tag name has neither; a line break in it would add YAML to the workflow. When either check fails, the diagnostic gets no fix.
 
 #### 12.2.2 `IImageDigestResolver`
 

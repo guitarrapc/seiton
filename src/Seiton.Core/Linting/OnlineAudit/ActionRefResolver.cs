@@ -43,7 +43,8 @@ public readonly record struct ActionRefResolution(
 
 /// <summary>Default implementation of <see cref="IActionRefResolver"/> using the GitHub REST API.</summary>
 /// <param name="requestTimeout">The limit of each request (<c>network.timeout-seconds</c>), or null for none. A request over it throws <see cref="TimeoutException"/>.</param>
-public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig githubConfig, TimeSpan? requestTimeout = null) : IActionRefResolver
+/// <param name="trustedGhesApiUrl">The GHES API URL from <c>GITHUB_API_URL</c>, or null. A request to another GHES host throws before it is sent: see <see cref="GitHubApiOriginPolicy.EnsureTrustedOrigin"/>.</param>
+public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig githubConfig, TimeSpan? requestTimeout = null, string? trustedGhesApiUrl = null) : IActionRefResolver
 {
     /// <summary>The most tag pages of 100 that one repository may cost.</summary>
     internal const int MaxTagPages = 10;
@@ -447,6 +448,12 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(baseUri, relativePath));
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("Seiton", "1.0"));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(accept));
+        // The web lookup goes to github.com without the token. Every other request goes to a trusted API origin.
+        if (!(string.IsNullOrWhiteSpace(token) && GitHubApiOriginPolicy.IsGitHubWebOrigin(request.RequestUri!)))
+        {
+            GitHubApiOriginPolicy.EnsureTrustedOrigin(request.RequestUri!, trustedGhesApiUrl);
+        }
+
         if (!string.IsNullOrWhiteSpace(token))
         {
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);

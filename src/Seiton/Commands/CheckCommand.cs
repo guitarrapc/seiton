@@ -123,10 +123,17 @@ internal static class CheckCommand
 
         // Online rules need their targets resolved before the lint that reports on them. That lint reads the content
         // that the preparation read, so a file that changes meanwhile cannot bring in a ref that no lookup resolved.
-        using var onlineAudit = OnlineAuditSession.Create(lintRunConfig, onlineRefResolver);
+        var trustedGhesApiUrl = CliConfigBridge.ResolveTrustedGhesApiUrl();
+        using var onlineAudit = OnlineAuditSession.Create(lintRunConfig, onlineRefResolver, trustedGhesApiUrl);
         byte[]?[]? auditedSources = null;
         if (onlineAudit is not null)
         {
+            if (CliConfigBridge.GetUntrustedGhesHostError(lintConfig, trustedGhesApiUrl) is { } hostError)
+            {
+                Console.Error.WriteLine(hostError);
+                return ExitCode.FatalError;
+            }
+
             try
             {
                 auditedSources = onlineAudit.PrepareAsync(resolvedFiles, lintRunConfig!, verboseLogger).GetAwaiter().GetResult();

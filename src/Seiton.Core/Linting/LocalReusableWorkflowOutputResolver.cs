@@ -110,7 +110,13 @@ internal sealed class LocalReusableWorkflowOutputResolver
         var isTraversal = string.Equals(relativeToBase, "..", StringComparison.Ordinal)
             || relativeToBase.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
             || relativeToBase.StartsWith($"..{Path.AltDirectorySeparatorChar}", StringComparison.Ordinal);
-        return isTraversal || Path.IsPathRooted(relativeToBase) ? null : resolvedPath;
+        if (isTraversal || Path.IsPathRooted(relativeToBase))
+        {
+            return null;
+        }
+
+        // A link that leads outside the bound is rejected. NormalizeFullPath already rejects any link on a '$/' path.
+        return ActionRefHelpers.HasLinkOutside(baseDirectory, resolvedPath) ? null : resolvedPath;
     }
 
     private static string[]? Parse(string resolvedPath)

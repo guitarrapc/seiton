@@ -43,7 +43,7 @@ internal static class GitHubEnterpriseApiBase
         return builder.Uri;
     }
 
-    private static bool TryValidate(string value, out Uri uri, out string diagnosticMessage)
+    internal static bool TryValidate(string value, out Uri uri, out string diagnosticMessage)
     {
         uri = null!;
         diagnosticMessage = string.Empty;
