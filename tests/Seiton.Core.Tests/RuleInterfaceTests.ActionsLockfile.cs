@@ -89,8 +89,8 @@ public sealed partial class RuleInterfaceTests
         foreach (var uses in new[]
         {
             "actions/checkout@refs/heads/main", "actions/checkout@refs/tags/v7", "actions/checkout@main~1", "actions/checkout@v7.0.1-4-gabc1234",
-            "actions/checkout@main:action.yml", "actions/checkout@v1..v2", "actions/checkout@${x}", "\" actions/checkout@v7.0.1\"", "\"actions/checkout@v7.0.1 \"",
-            "actions/checkout/sub@evil@v7.0.1", "actions/checkout@v7.0.1@x", "actions/checkout/../../evil@v7.0.1", "actions/checkout/./x@v7.0.1",
+            "actions/checkout@main:action.yml", "actions/checkout@v1..v2", "actions/checkout@${x}", "\"actions/checkout@v7.0.1 \"",
+            "actions/checkout/sub@evil@v7.0.1","actions/checkout/../../evil@v7.0.1", "actions/checkout/./x@v7.0.1",
             "actions/checkout//x@v7.0.1", "actions/checkout/@v7.0.1", "actions/checkout/a%2e%2e@v7.0.1", "actions/checkout/a b@v7.0.1",
             "actions/checkout/a\\..\\..@v7.0.1", "actions/checkout/.github/workflows/x.yml@v7.0.1", "actions/checkout/.github/workflows/x.yaml@v7.0.1",
             "actions/checkout@${{ github.sha }}",

@@ -311,7 +311,7 @@ public sealed class OnlineAuditEngineTests
         }
     }
 
-    // The request URI turns `\` into `/` and drops `..`, so without the name check this target is looked up as victim/repo.
+    // The valid step is still collected, so a rule that collected no target at all would fail.
     [Test]
     [Arguments(@"evil/x\..\..\victim\repo@v1")]
     [Arguments("evil/../victim@v1")]

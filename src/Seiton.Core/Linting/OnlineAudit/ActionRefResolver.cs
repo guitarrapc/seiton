@@ -68,9 +68,14 @@ public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig
         string reference,
         CancellationToken cancellationToken = default)
     {
-        if (!IsGitHubOwnerAndRepo(owner, repo))
+        if (!IsGitHubOwner(owner))
         {
-            throw new ArgumentException($"'{owner}/{repo}' is not a GitHub repository name.", nameof(repo));
+            throw new ArgumentException($"'{owner}' is not a GitHub account name.", nameof(owner));
+        }
+
+        if (!IsGitHubRepo(repo))
+        {
+            throw new ArgumentException($"'{repo}' is not a GitHub repository name.", nameof(repo));
         }
 
         var cacheKey = string.Concat(owner, "/", repo, "@", reference);
