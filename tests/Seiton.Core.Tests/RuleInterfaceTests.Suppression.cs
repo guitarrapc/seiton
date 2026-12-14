@@ -1562,6 +1562,39 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(suppressed.Diagnostics.Where(static d => d.RuleId == "if-cond")).IsEmpty();
     }
 
+    // The value separator of an explicit key is on the line below the key, and a comment after the key can hold ': |'.
+    // Only the separator that YAML reads decides whether the value is a block scalar.
+    [Test]
+    [Arguments("? if\n    : |", 4)]
+    [Arguments("? if # note\n    : |-", 4)]
+    [Arguments("\"if\": |", 4)]
+    [Arguments("'if': |-", 4)]
+    [Arguments("\"i\\x66\": |", 4)]
+    [Arguments("? if # note : |\n    : x ${{ github.event_name == 'push' }}", 5)]
+    [Arguments("? if # note : |\n    :\n      x ${{ github.event_name == 'push' }}", 6)]
+    public async Task IfCond_KeySpelling_ReportsOnSeparatorOfYaml(string ifEntry, int line)
+    {
+        var content = ifEntry.Contains("x ${{", StringComparison.Ordinal) ? "" : "\n      x ${{ github.event_name == 'push' }}";
+        static string Workflow(string ifEntry, string content, string comment) => $$$"""
+            on: push
+            jobs:
+              build:
+            {{{comment}}}    {{{ifEntry}}}{{{content}}}
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ok
+            """;
+
+        using var reported = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(ifEntry, content, "")), "test.yml");
+        var lines = reported.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([line]);
+
+        // A comment above the key suppresses exactly the reports on the key line.
+        using var commented = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(ifEntry, content, "    # seiton: disable-next-line if-cond\n")), "test.yml");
+        var remaining = commented.Diagnostics.Count(static d => d.RuleId == "if-cond");
+        await Assert.That(remaining).IsEqualTo(line == 4 ? 0 : 1);
+    }
+
     // A plain or quoted value below if: is not a block scalar, even after a comment that holds '|' or '>'.
     [Test]
     [Arguments("\n      x ${{ github.event_name == 'push' }}", 5)]

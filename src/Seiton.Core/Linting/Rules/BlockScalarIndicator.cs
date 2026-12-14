@@ -17,8 +17,8 @@ internal static class BlockScalarIndicator
         }
 
         var source = yaml[key.Start..contentRange.Start];
-        var separator = source.IndexOfAny((byte)':', (byte)'\r', (byte)'\n');
-        if (separator < 0 || source[separator] != (byte)':')
+        var separator = FindValueSeparator(source);
+        if (separator < 0)
         {
             return null;
         }
@@ -60,6 +60,93 @@ internal static class BlockScalarIndicator
         var line = key.StartLine + source[..offset].Count((byte)'\n');
         var column = lastLineBreak < 0 ? key.StartColumn + offset : offset - lastLineBreak;
         return new TextRange(key.Start + offset, 1, line, column, line, column + 1);
+    }
+
+    /// <summary>
+    /// The offset of the <c>:</c> that YAML reads as the value separator of the key at the start of
+    /// <paramref name="source"/>, or -1. An explicit key (<c>? if</c>) has it on a later line, and a comment after the
+    /// key can hold another <c>:</c>, so the search passes the key text, then blanks, line breaks, and comments.
+    /// </summary>
+    private static int FindValueSeparator(ReadOnlySpan<byte> source)
+    {
+        var offset = SkipKeyText(source);
+        while (offset < source.Length)
+        {
+            var b = source[offset];
+            if (b == (byte)':')
+            {
+                return offset;
+            }
+
+            if (b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            {
+                offset++;
+            }
+            else if (b == (byte)'#')
+            {
+                var lineEnd = source[offset..].IndexOf((byte)'\n');
+                offset = lineEnd < 0 ? source.Length : offset + lineEnd;
+            }
+            else
+            {
+                return -1;
+            }
+        }
+
+        return -1;
+    }
+
+    private static int SkipKeyText(ReadOnlySpan<byte> source)
+    {
+        if (source.IsEmpty)
+        {
+            return 0;
+        }
+
+        var quote = source[0];
+        var offset = 1;
+        if (quote == (byte)'"')
+        {
+            while (offset < source.Length)
+            {
+                var b = source[offset];
+                offset += b == (byte)'\\' ? 2 : 1;
+                if (b == (byte)'"')
+                {
+                    return offset;
+                }
+            }
+
+            return source.Length;
+        }
+
+        if (quote == (byte)'\'')
+        {
+            while (offset < source.Length)
+            {
+                if (source[offset] == (byte)'\'')
+                {
+                    if (offset + 1 < source.Length && source[offset + 1] == (byte)'\'')
+                    {
+                        offset += 2;
+                        continue;
+                    }
+
+                    return offset + 1;
+                }
+
+                offset++;
+            }
+
+            return source.Length;
+        }
+
+        while (offset < source.Length && source[offset] is not ((byte)' ' or (byte)'\t' or (byte)':' or (byte)'\r' or (byte)'\n'))
+        {
+            offset++;
+        }
+
+        return offset;
     }
 
     /// <summary>

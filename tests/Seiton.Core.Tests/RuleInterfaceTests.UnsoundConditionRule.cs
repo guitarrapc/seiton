@@ -43,8 +43,9 @@ public sealed partial class RuleInterfaceTests
 
 
 
-    // A tag, an anchor or a header comment stands between the key and the content, so only a search that reads past
-    // them puts the report and the fix on the indicator. A document with an anchor gets no fix.
+    // A tag or an anchor stands between the key and the indicator, so the search must read past them. A header comment
+    // follows the indicator, and the indicator before it must still get the report and the fix. A document with an
+    // anchor gets no fix.
     [Test]
     [Arguments("|", "|-")]
     [Arguments("| # note", "|- # note")]
@@ -79,6 +80,24 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(diag.Location.StartLine).IsEqualTo(6);
         await Assert.That(diag.Fix is not null).IsTrue();
         await Assert.That(Encoding.UTF8.GetString(FixEngine.Apply(source, diag.Fix!.Value.Edits))).Contains($"- if:{fixedAfterKey}\n");
+    }
+
+    // The comment after the explicit key holds ': |', so a fix that took it for the separator would edit the comment.
+    [Test]
+    public async Task UnsoundConditionRule_ExplicitKeyWithCommentHoldingIndicator_FixesRealIndicator()
+    {
+        var yaml = "name: a\ndescription: a\nruns:\n  using: composite\n  steps:\n    - ? if # note : |\n      : |\n        ${{ true }}\n      shell: bash\n      run: echo ok\n";
+        var source = Encoding.UTF8.GetBytes(yaml);
+        var engine = new LintEngine([new UnsoundConditionRule()]);
+        using var result = engine.Check(source, "action.yml");
+        var diag = result.Diagnostics.Single(static d => d.RuleId == "unsound-condition");
+
+        await Assert.That(diag.Location.StartLine).IsEqualTo(6);
+        await Assert.That(diag.Fix is not null).IsTrue();
+        var fixedYaml = Encoding.UTF8.GetString(FixEngine.Apply(source, diag.Fix!.Value.Edits));
+        await Assert.That(fixedYaml).Contains("- ? if # note : |\n      : |-\n");
+        using var relinted = engine.Check(Encoding.UTF8.GetBytes(fixedYaml), "action.yml");
+        await Assert.That(relinted.Diagnostics.Where(static d => d.RuleId == "unsound-condition")).IsEmpty();
     }
 
     [Test]
