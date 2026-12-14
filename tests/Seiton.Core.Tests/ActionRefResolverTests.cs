@@ -246,8 +246,9 @@ public sealed class ActionRefResolverTests
         await Assert.That(handler.AuthorizedUris).DoesNotContain($"https://github.com/actions/checkout/branch_commits/{Commit}");
     }
 
-    // A config file in the linted repository can set ghes-api-url. The token goes only to api.github.com and to the
-    // GHES origin that a trusted source (--config, SEITON_CONFIG, GITHUB_API_URL) names: the same scheme, host and port.
+    // A config file in the linted repository can set ghes-api-url. Requests go only to api.github.com and to the GHES
+    // origin that GITHUB_API_URL names: the same scheme, host and port. Another host gets no request at all, because its
+    // answers cannot be trusted either.
     [Test]
     [Arguments("https://ghes.example.com/api/v3", null, false)]
     [Arguments("https://attacker.github.io/api/v3", null, false)]
@@ -259,7 +260,7 @@ public sealed class ActionRefResolverTests
     [Arguments("https://ghes.example.com/api/v3", "http://ghes.example.com/api/v3", false)]
     [Arguments("https://ghes.example.com/api/v3", "not a url", false)]
     [NotInParallel("SEITON_GITHUB_TOKEN")]
-    public async Task ResolveAsync_Ghes_SendsTokenOnlyToTrustedOrigin(string ghesApiUrl, string? trustedGhesApiUrl, bool expectToken)
+    public async Task ResolveAsync_Ghes_SendsOnlyToTrustedOrigin(string ghesApiUrl, string? trustedGhesApiUrl, bool trusted)
     {
         var api = $"{ghesApiUrl}/repos/actions/checkout";
         var handler = new StubHttpMessageHandler();
@@ -269,15 +270,22 @@ public sealed class ActionRefResolverTests
         {
             Environment.SetEnvironmentVariable("SEITON_GITHUB_TOKEN", "test-token");
             var resolver = new ActionRefResolver(new HttpClient(handler), new GitHubNetworkConfig { GhesApiUrl = ghesApiUrl }, null, trustedGhesApiUrl);
-            _ = await resolver.ResolveAsync("actions", "checkout", "main");
+            if (trusted)
+            {
+                _ = await resolver.ResolveAsync("actions", "checkout", "main");
+            }
+            else
+            {
+                await Assert.ThrowsAsync<InvalidOperationException>(() => resolver.ResolveAsync("actions", "checkout", "main"));
+            }
         }
         finally
         {
             Environment.SetEnvironmentVariable("SEITON_GITHUB_TOKEN", previous);
         }
 
-        await Assert.That(handler.RequestedUris).Contains($"{api}/git/ref/heads/main");
-        await Assert.That(handler.AuthorizedUris.Count > 0).IsEqualTo(expectToken);
+        await Assert.That(handler.RequestedUris.Count > 0).IsEqualTo(trusted);
+        await Assert.That(handler.AuthorizedUris.Count > 0).IsEqualTo(trusted);
     }
 
     [Test]
@@ -383,7 +391,7 @@ public sealed class ActionRefResolverTests
         GitHubNetworkConfig? config = null,
         TimeSpan? requestTimeout = null)
     {
-        return new ActionRefResolver(new HttpClient(handler), config ?? new GitHubNetworkConfig(), requestTimeout);
+        return new ActionRefResolver(new HttpClient(handler), config ?? new GitHubNetworkConfig(), requestTimeout, trustedGhesApiUrl: config?.GhesApiUrl);
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler

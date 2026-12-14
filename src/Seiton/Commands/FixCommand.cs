@@ -110,12 +110,13 @@ internal static class FixCommand
         HttpClient? ociHttpClient = null;
         var effectivePinNetwork = enablePinNetwork || (lintConfig?.Fix.Pinning.EnableNetwork ?? false);
         var effectiveImageNetwork = enableImageNetwork || (lintConfig?.Fix.Images.EnableNetwork ?? false);
-        var trustedGhesApiUrl = CliConfigBridge.ResolveTrustedGhesApiUrl(configResolution.Source, lintConfig, Environment.GetEnvironmentVariable("GITHUB_API_URL"));
+        var trustedGhesApiUrl = CliConfigBridge.ResolveTrustedGhesApiUrl();
         var hasOnlineRule = lintConfig is not null && OnlineAuditSession.HasRefResolutionRule(lintConfig);
         if ((effectivePinNetwork || hasOnlineRule)
-            && CliConfigBridge.GetUntrustedGhesTokenWarning(lintConfig, trustedGhesApiUrl, CliConfigBridge.HasGitHubToken()) is { } tokenWarning)
+            && CliConfigBridge.GetUntrustedGhesHostError(lintConfig, trustedGhesApiUrl) is { } hostError)
         {
-            errorWriter.WriteLine(tokenWarning);
+            errorWriter.WriteLine(hostError);
+            return ExitCode.FatalError;
         }
 
         if (verboseLogger.IsEnabled)

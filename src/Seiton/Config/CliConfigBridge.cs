@@ -112,34 +112,29 @@ public static class CliConfigBridge
     }
 
     /// <summary>
-    /// The GHES API URL that may receive the GitHub token: the config's when the user named the config file
-    /// (<c>--config</c> or <c>SEITON_CONFIG</c>), else <c>GITHUB_API_URL</c>. A discovered config file can come from the
-    /// linted repository, such as a pull request from a fork, so its <c>ghes-api-url</c> is not trusted.
+    /// The GHES API URL that Seiton may send requests to: <c>GITHUB_API_URL</c>, which the Actions runner sets.
+    /// A config file can come from the linted repository, such as a pull request from a fork, even when it is named with
+    /// <c>--config</c> or <c>SEITON_CONFIG</c>, so its <c>ghes-api-url</c> never decides alone which host is trusted.
     /// </summary>
-    internal static string? ResolveTrustedGhesApiUrl(ConfigPathSource source, LintConfig? config, string? environmentApiUrl)
-        => source is ConfigPathSource.ExplicitFlag or ConfigPathSource.EnvironmentVariable
-            ? config?.Network.GitHub.GhesApiUrl
-            : environmentApiUrl;
+    internal static string? ResolveTrustedGhesApiUrl()
+        => Environment.GetEnvironmentVariable("GITHUB_API_URL");
 
-    /// <summary>Returns a warning when requests go to a GHES host that does not receive the token, else null.</summary>
-    internal static string? GetUntrustedGhesTokenWarning(LintConfig? config, string? trustedGhesApiUrl, bool hasToken)
+    /// <summary>
+    /// Returns an error when <c>ghes-api-url</c> names a host that <c>GITHUB_API_URL</c> does not name, else null. The command
+    /// stops before it sends any request: the answers of that host cannot be trusted, with or without the token.
+    /// </summary>
+    internal static string? GetUntrustedGhesHostError(LintConfig? config, string? trustedGhesApiUrl)
     {
         var ghesApiUrl = config?.Network.GitHub.GhesApiUrl;
-        if (!hasToken
-            || string.IsNullOrWhiteSpace(ghesApiUrl)
-            || !Uri.TryCreate(ghesApiUrl, UriKind.Absolute, out var ghesUri)
-            || GitHubTokenPolicy.MayReceiveToken(ghesUri, trustedGhesApiUrl))
+        if (string.IsNullOrWhiteSpace(ghesApiUrl)
+            || !Uri.TryCreate(ghesApiUrl.Trim(), UriKind.Absolute, out var ghesUri)
+            || GitHubApiOriginPolicy.IsTrustedOrigin(ghesUri, trustedGhesApiUrl))
         {
             return null;
         }
 
-        return $"warning: the GitHub token is not sent to network.github.ghes-api-url '{ghesUri.GetLeftPart(UriPartial.Authority)}' because the config file was discovered, not named. Pass it with --config or SEITON_CONFIG, or set GITHUB_API_URL to that URL";
+        return $"error: Seiton does not send requests to network.github.ghes-api-url '{ghesUri.GetLeftPart(UriPartial.Authority)}' because GITHUB_API_URL does not name that host. Set GITHUB_API_URL to the same URL";
     }
-
-    /// <summary>Whether <c>SEITON_GITHUB_TOKEN</c> or <c>GITHUB_TOKEN</c> holds a token.</summary>
-    internal static bool HasGitHubToken()
-        => !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("SEITON_GITHUB_TOKEN"))
-            || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("GITHUB_TOKEN"));
 
     /// <summary>
     /// Resolve color mode considering flags, env vars, and CI detection.
