@@ -4,6 +4,32 @@
   "description": "Hand-written minimum GITHUB_TOKEN permissions required by each popular action under default configuration. These cannot be derived from action.yml metadata.",
   "actions": [
     {
+      "uses": "actions/attest",
+      "requiredPermissions": [
+        {
+          "scope": "attestations",
+          "access": "write"
+        },
+        {
+          "scope": "id-token",
+          "access": "write"
+        }
+      ]
+    },
+    {
+      "uses": "actions/attest-build-provenance",
+      "requiredPermissions": [
+        {
+          "scope": "attestations",
+          "access": "write"
+        },
+        {
+          "scope": "id-token",
+          "access": "write"
+        }
+      ]
+    },
+    {
       "uses": "actions/cache",
       "requiredPermissions": []
     },
@@ -13,6 +39,19 @@
         {
           "scope": "contents",
           "access": "read"
+        }
+      ]
+    },
+    {
+      "uses": "actions/deploy-pages",
+      "requiredPermissions": [
+        {
+          "scope": "id-token",
+          "access": "write"
+        },
+        {
+          "scope": "pages",
+          "access": "write"
         }
       ]
     },

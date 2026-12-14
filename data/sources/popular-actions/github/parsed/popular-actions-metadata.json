@@ -3,12 +3,24 @@
   "source": "github-action-metadata-raw",
   "rawSources": [
     {
+      "fileName": "actions_attest-build-provenance.action.yml",
+      "sha256": "sha256:9fb3b3ecd703b994c45c0d18c62934ce095c6863b45240fc43a20d2dea58abc6"
+    },
+    {
+      "fileName": "actions_attest.action.yml",
+      "sha256": "sha256:9e4a1b808433f9ec87120b534e11fc35469a039bdbdc62b019441444c9ad0449"
+    },
+    {
       "fileName": "actions_cache.action.yml",
       "sha256": "sha256:c04edf35104c16c8944076df01561748bac9cd10941417e467a236e508e52dda"
     },
     {
       "fileName": "actions_checkout.action.yml",
       "sha256": "sha256:fc3f945029a3905c34bb8d52a6d2faf4a2bdde2ce7baa57ae648154b0b6f05b5"
+    },
+    {
+      "fileName": "actions_deploy-pages.action.yml",
+      "sha256": "sha256:64c44539fba53559a157b5de16c01d3ab91dbc999c1b98b5c0b2fc3528d5d059"
     },
     {
       "fileName": "actions_download-artifact.action.yml",
@@ -56,6 +68,144 @@
     }
   ],
   "actions": [
+    {
+      "actionRef": "actions/attest@v4",
+      "uses": "actions/attest",
+      "inputs": [
+        {
+          "name": "create-storage-record",
+          "required": false
+        },
+        {
+          "name": "github-token",
+          "required": false
+        },
+        {
+          "name": "predicate",
+          "required": false
+        },
+        {
+          "name": "predicate-path",
+          "required": false
+        },
+        {
+          "name": "predicate-type",
+          "required": false
+        },
+        {
+          "name": "push-to-registry",
+          "required": false
+        },
+        {
+          "name": "sbom-path",
+          "required": false
+        },
+        {
+          "name": "show-summary",
+          "required": false
+        },
+        {
+          "name": "subject-checksums",
+          "required": false
+        },
+        {
+          "name": "subject-digest",
+          "required": false
+        },
+        {
+          "name": "subject-name",
+          "required": false
+        },
+        {
+          "name": "subject-path",
+          "required": false
+        },
+        {
+          "name": "subject-version",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "name": "attestation-id"
+        },
+        {
+          "name": "attestation-url"
+        },
+        {
+          "name": "bundle-path"
+        },
+        {
+          "name": "storage-record-ids"
+        }
+      ],
+      "runsUsing": "node24"
+    },
+    {
+      "actionRef": "actions/attest-build-provenance@v4",
+      "uses": "actions/attest-build-provenance",
+      "inputs": [
+        {
+          "name": "create-storage-record",
+          "required": false
+        },
+        {
+          "name": "github-token",
+          "required": false
+        },
+        {
+          "name": "predicate",
+          "required": false
+        },
+        {
+          "name": "predicate-path",
+          "required": false
+        },
+        {
+          "name": "predicate-type",
+          "required": false
+        },
+        {
+          "name": "push-to-registry",
+          "required": false
+        },
+        {
+          "name": "show-summary",
+          "required": false
+        },
+        {
+          "name": "subject-checksums",
+          "required": false
+        },
+        {
+          "name": "subject-digest",
+          "required": false
+        },
+        {
+          "name": "subject-name",
+          "required": false
+        },
+        {
+          "name": "subject-path",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "name": "attestation-id"
+        },
+        {
+          "name": "attestation-url"
+        },
+        {
+          "name": "bundle-path"
+        },
+        {
+          "name": "storage-record-ids"
+        }
+      ],
+      "runsUsing": "composite"
+    },
     {
       "actionRef": "actions/cache@v6",
       "uses": "actions/cache",
@@ -196,6 +346,42 @@
         },
         {
           "name": "ref"
+        }
+      ],
+      "runsUsing": "node24"
+    },
+    {
+      "actionRef": "actions/deploy-pages@v5",
+      "uses": "actions/deploy-pages",
+      "inputs": [
+        {
+          "name": "artifact_name",
+          "required": false
+        },
+        {
+          "name": "error_count",
+          "required": false
+        },
+        {
+          "name": "preview",
+          "required": false
+        },
+        {
+          "name": "reporting_interval",
+          "required": false
+        },
+        {
+          "name": "timeout",
+          "required": false
+        },
+        {
+          "name": "token",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "name": "page_url"
         }
       ],
       "runsUsing": "node24"

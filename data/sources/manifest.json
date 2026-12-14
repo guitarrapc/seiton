@@ -74,8 +74,11 @@
     {
       "dataset": "popular-actions",
       "sourceUrls": [
+        "https://raw.githubusercontent.com/actions/attest/v4/action.yml",
+        "https://raw.githubusercontent.com/actions/attest-build-provenance/v4/action.yml",
         "https://raw.githubusercontent.com/actions/cache/v6/action.yml",
         "https://raw.githubusercontent.com/actions/checkout/v7/action.yml",
+        "https://raw.githubusercontent.com/actions/deploy-pages/v5/action.yml",
         "https://raw.githubusercontent.com/actions/download-artifact/v8/action.yml",
         "https://raw.githubusercontent.com/actions/setup-dotnet/v6/action.yml",
         "https://raw.githubusercontent.com/actions/setup-go/v7/action.yml",
@@ -88,10 +91,13 @@
         "https://raw.githubusercontent.com/reviewdog/action-actionlint/v1/action.yml",
         "https://raw.githubusercontent.com/rhysd/action-setup-vim/v1/action.yml"
       ],
-      "fetchedAtUtc": "2026-12-14T19:05:57.8399346\u002B00:00",
+      "fetchedAtUtc": "2026-12-14T20:19:32.4195107\u002B00:00",
       "rawFileHashes": {
+        "actions_attest.action.yml": "sha256:9e4a1b808433f9ec87120b534e11fc35469a039bdbdc62b019441444c9ad0449",
+        "actions_attest-build-provenance.action.yml": "sha256:9fb3b3ecd703b994c45c0d18c62934ce095c6863b45240fc43a20d2dea58abc6",
         "actions_cache.action.yml": "sha256:c04edf35104c16c8944076df01561748bac9cd10941417e467a236e508e52dda",
         "actions_checkout.action.yml": "sha256:fc3f945029a3905c34bb8d52a6d2faf4a2bdde2ce7baa57ae648154b0b6f05b5",
+        "actions_deploy-pages.action.yml": "sha256:64c44539fba53559a157b5de16c01d3ab91dbc999c1b98b5c0b2fc3528d5d059",
         "actions_download-artifact.action.yml": "sha256:e98559b7a31ba31be4709f20d22102dc2737fa630f69a339eb89981151e505fe",
         "actions_setup-dotnet.action.yml": "sha256:c96dc8e11d5e6f64fb48a3221e7b1446821955cdcbecb1bf5697c93e24d4f9f2",
         "actions_setup-go.action.yml": "sha256:c8933dc2705820ff2c867f11ba9ab629a034dae1e74fcc87f581e78ed8814768",

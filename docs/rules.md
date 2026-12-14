@@ -2447,6 +2447,8 @@ jobs:
 **When fixing:**
 
 - Inferred scopes are catalog-based; custom/unknown actions still need manual permission tuning.
+- An action adds only the scopes it needs with its default inputs, for example `pages: write` and `id-token: write` for `actions/deploy-pages`, and `attestations: write` and `id-token: write` for `actions/attest` and `actions/attest-build-provenance`. A scope that only some inputs need is not added: `actions/attest` with `push-to-registry: true` also needs `artifact-metadata: write`.
+- Cloud login actions that can use OIDC, such as `aws-actions/configure-aws-credentials`, `azure/login`, and `google-github-actions/auth`, add no scope. They also accept access keys or a credentials file, which need no `id-token`. If the job logs in with OIDC, add `id-token: write` yourself.
 - `permissions: {}` is intentionally strict and may break jobs until scopes are added.
 - Workflow-level scopes are carried down to the job, so a scope such as `id-token: write` is not lost.
 - No fix is offered when the workflow-level `permissions:` is `read-all` or `write-all` (fix those with [`deny-read-all`](#deny-read-all) / [`deny-write-all`](#deny-write-all) first), or holds a scope or access that GitHub does not accept.
