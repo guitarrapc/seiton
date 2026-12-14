@@ -86,8 +86,8 @@ public sealed partial class RuleInterfaceTests
                     with:
                       subject-path: app
             """),
-        // Known limit: push-to-registry also needs artifact-metadata: write, and packages: write for GHCR. Those depend
-        // on inputs, so the fix leaves them to the user.
+        // Known limit: with push-to-registry the action also creates a storage record, which needs artifact-metadata:
+        // write, and a push to GHCR needs packages: write. Those depend on inputs, so the fix leaves them to the user.
         new("job-permissions-required: attest with push-to-registry adds only the default scopes", "job-permissions-required", """
             on: push
             jobs:
