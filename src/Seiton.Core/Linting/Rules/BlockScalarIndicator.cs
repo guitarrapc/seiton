@@ -6,9 +6,8 @@ namespace Seiton.Core.Linting.Rules;
 internal static class BlockScalarIndicator
 {
     /// <summary>
-    /// Finds the <c>|</c> or <c>&gt;</c> of a block scalar value. Rules report a block scalar there, because
-    /// <c>disable-next-line</c> above the key reaches only the key line, whatever the chomping indicator or header
-    /// comment. Returns null when the value is not a block scalar.
+    /// Finds the <c>|</c> or <c>&gt;</c> of a block scalar value, which can be on a line below its key. Returns null
+    /// when the value is not a block scalar.
     /// </summary>
     internal static TextRange? Find(ReadOnlySpan<byte> yaml, TextRange contentRange, TextRange? keyRange)
     {
@@ -24,17 +23,32 @@ internal static class BlockScalarIndicator
             return null;
         }
 
-        // A tag or an anchor can come before the indicator. The indicator comes before any header comment, which
-        // can also hold '|' or '>', so the search reads forward from the key.
-        var offset = SkipBlanks(source, separator + 1);
-        while (offset < source.Length && source[offset] is (byte)'!' or (byte)'&')
+        // Line breaks, comment lines, a tag and an anchor can come before the indicator. A header comment comes
+        // after it and can also hold '|' or '>', so the search reads forward from the key.
+        var offset = separator + 1;
+        while (offset < source.Length)
         {
-            while (offset < source.Length && source[offset] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+            var b = source[offset];
+            if (b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
             {
                 offset++;
             }
-
-            offset = SkipBlanks(source, offset);
+            else if (b == (byte)'#')
+            {
+                var lineEnd = source[offset..].IndexOf((byte)'\n');
+                offset = lineEnd < 0 ? source.Length : offset + lineEnd;
+            }
+            else if (b is (byte)'!' or (byte)'&')
+            {
+                while (offset < source.Length && source[offset] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+                {
+                    offset++;
+                }
+            }
+            else
+            {
+                break;
+            }
         }
 
         if (offset == source.Length || source[offset] is not ((byte)'|' or (byte)'>'))
@@ -42,17 +56,18 @@ internal static class BlockScalarIndicator
             return null;
         }
 
-        var column = key.StartColumn + offset;
-        return new TextRange(key.Start + offset, 1, key.StartLine, column, key.StartLine, column + 1);
+        var lastLineBreak = source[..offset].LastIndexOf((byte)'\n');
+        var line = key.StartLine + source[..offset].Count((byte)'\n');
+        var column = lastLineBreak < 0 ? key.StartColumn + offset : offset - lastLineBreak;
+        return new TextRange(key.Start + offset, 1, line, column, line, column + 1);
     }
 
-    private static int SkipBlanks(ReadOnlySpan<byte> source, int offset)
+    /// <summary>
+    /// The position to report a block scalar at: its indicator when that is on the key line, otherwise the key.
+    /// <c>disable-next-line</c> above the key reaches only the key line.
+    /// </summary>
+    internal static TextRange ReportRange(TextRange indicator, TextRange keyRange)
     {
-        while (offset < source.Length && source[offset] is (byte)' ' or (byte)'\t')
-        {
-            offset++;
-        }
-
-        return offset;
+        return indicator.StartLine == keyRange.StartLine ? indicator : keyRange;
     }
 }

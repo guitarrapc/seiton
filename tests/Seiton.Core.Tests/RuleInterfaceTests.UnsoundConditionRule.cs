@@ -65,6 +65,22 @@ public sealed partial class RuleInterfaceTests
         }
     }
 
+    // The indicator is on the line below if:, so the report stays on the if: line and the fix edits the indicator line.
+    [Test]
+    [Arguments("\n        |", "\n        |-")]
+    [Arguments(" # note\n        |", " # note\n        |-")]
+    public async Task UnsoundConditionRule_IndicatorBelowIfKey_ReportsAtKeyAndFixesIndicator(string afterKey, string fixedAfterKey)
+    {
+        var yaml = $"name: a\ndescription: a\nruns:\n  using: composite\n  steps:\n    - if:{afterKey}\n        ${{{{ true }}}}\n      shell: bash\n      run: echo ok\n";
+        var source = Encoding.UTF8.GetBytes(yaml);
+        using var result = new LintEngine([new UnsoundConditionRule()]).Check(source, "action.yml");
+        var diag = result.Diagnostics.Single(static d => d.RuleId == "unsound-condition");
+
+        await Assert.That(diag.Location.StartLine).IsEqualTo(6);
+        await Assert.That(diag.Fix is not null).IsTrue();
+        await Assert.That(Encoding.UTF8.GetString(FixEngine.Apply(source, diag.Fix!.Value.Edits))).Contains($"- if:{fixedAfterKey}\n");
+    }
+
     [Test]
     public async Task UnsoundConditionRule_AutoFix_ReplacesLiteralIndicator()
     {

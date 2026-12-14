@@ -52,7 +52,7 @@ public sealed class UnsoundConditionRule() : RuleBase(RuleId.UnsoundCondition)
         DiagnosticFix? fix = null;
         if (indicator is { } range)
         {
-            diagRange = range;
+            diagRange = BlockScalarIndicator.ReportRange(range, ifKeyRange!.Value);
             if (canStrip)
             {
                 fix = BuildFix(yaml, range.Start);

@@ -56,7 +56,9 @@ public sealed class IfCondRule() : RuleBase(RuleId.IfCond)
             return;
         }
 
-        var diagRange = BlockScalarIndicator.Find(Config.Utf8Yaml, condition.Range, ifKeyRange) ?? condition.Range;
+        var diagRange = BlockScalarIndicator.Find(Config.Utf8Yaml, condition.Range, ifKeyRange) is { } indicator
+            ? BlockScalarIndicator.ReportRange(indicator, ifKeyRange!.Value)
+            : condition.Range;
 
         // Detect "always true" pattern: value contains ${{ }} but has extra characters around it.
         // GitHub Actions evaluates the entire string as a template, producing a non-empty string → always truthy.
