@@ -436,6 +436,30 @@ public sealed class OciImageDigestResolverTests
         await Assert.ThrowsAsync<TimeoutException>(() => resolver.ResolveAsync("ghcr.io/myorg/app:1.0.0"));
     }
 
+    // Only the token request is slow. A token request that fails with a status gives no token, and the resolver then
+    // throws InvalidOperationException for the 401. TimeoutException shows that the timeout was not treated as such a
+    // failed token request.
+    [Test]
+    public async Task ResolveAsync_TokenRequestLongerThanTimeout_ThrowsTimeoutException()
+    {
+        const string manifestUri = "https://registry-1.docker.io/v2/library/node/manifests/20.11.1";
+        const string tokenEndpoint = "https://auth.docker.io/token";
+
+        var handler = new StubHttpMessageHandler
+        {
+            Delay = TimeSpan.FromSeconds(10),
+            DelayWhen = static request => request.RequestUri!.ToString().StartsWith(tokenEndpoint, StringComparison.Ordinal),
+        };
+        handler.AddBearerChallenge(manifestUri, realm: tokenEndpoint, service: "registry.docker.io", scope: "repository:library/node:pull");
+        handler.AddTokenEndpoint(tokenEndpoint, "testbearertoken_abcxyz");
+        handler.AddHeadWithBearer(manifestUri, "testbearertoken_abcxyz", Digest);
+
+        var resolver = CreateResolver(handler, requestTimeout: TimeSpan.FromMilliseconds(200));
+
+        await Assert.ThrowsAsync<TimeoutException>(() => resolver.ResolveAsync("node:20.11.1"));
+        await Assert.That(handler.RequestedUris.Count(static uri => uri == manifestUri)).IsEqualTo(1);
+    }
+
     private static OciImageDigestResolver CreateResolver(
         StubHttpMessageHandler handler,
         FixImagesConfig? config = null,
@@ -455,6 +479,9 @@ public sealed class OciImageDigestResolverTests
 
         /// <summary>How long each request takes before it answers. The wait ends when the request is canceled.</summary>
         public TimeSpan Delay { get; init; }
+
+        /// <summary>The requests that <see cref="Delay"/> applies to, or null for all.</summary>
+        public Func<HttpRequestMessage, bool>? DelayWhen { get; init; }
 
         public List<string> RequestedUris { get; } = [];
         public string? LastAuthorizationScheme { get; private set; }
@@ -546,7 +573,7 @@ public sealed class OciImageDigestResolverTests
             LastAuthorizationScheme = request.Headers.Authorization?.Scheme;
             LastAuthorizationParameter = request.Headers.Authorization?.Parameter;
 
-            if (Delay > TimeSpan.Zero)
+            if (Delay > TimeSpan.Zero && (DelayWhen is null || DelayWhen(request)))
             {
                 await Task.Delay(Delay, cancellationToken);
             }

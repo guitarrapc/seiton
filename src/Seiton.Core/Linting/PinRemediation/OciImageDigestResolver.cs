@@ -31,7 +31,7 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
     private volatile DockerAuthConfig? _dockerAuthConfig;
 
     /// <summary>Creates a new <see cref="OciImageDigestResolver"/> with the specified HTTP client and image configuration.</summary>
-    /// <param name="requestTimeout">The limit of each request (<c>network.timeout-seconds</c>), or null for none. A request over it throws <see cref="TimeoutException"/>.</param>
+    /// <param name="requestTimeout">The limit of each request (<c>network.timeout-seconds</c>), or null to add none. A request over it throws <see cref="TimeoutException"/>. The <see cref="HttpClient.Timeout"/> of <paramref name="httpClient"/> still applies.</param>
     public OciImageDigestResolver(HttpClient httpClient, FixImagesConfig config, TimeSpan? requestTimeout = null)
         : this(httpClient, config, dockerConfigPath: null, requestTimeout)
     {

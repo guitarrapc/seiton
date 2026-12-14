@@ -225,7 +225,66 @@ public sealed class GitHubActionShaResolverTests
 
         await Assert.ThrowsAsync<InvalidOperationException>(() => resolver.ResolveAsync("actions", "setup-go", "v5"));
         await Assert.That(handler.RequestedUris).Contains($"{GhesApiUrl}/repos/actions/setup-go/git/ref/tags/v5");
+        await Assert.That(handler.RequestedUris).DoesNotContain($"{GhesApiUrl}/repos/actions/setup-go");
         await Assert.That(handler.RequestedUris.Any(static uri => uri.StartsWith("https://api.github.com/", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
+    public async Task ResolveAsync_GhesFallback_RepositoryOnGhes_IsLookedUpOnceForAllRefs()
+    {
+        var handler = new StubHttpMessageHandler();
+        handler.AddJson($"{GhesApiUrl}/repos/actions/setup-go", """{ "default_branch": "main" }""");
+        handler.AddJson(
+            $"{GhesApiUrl}/repos/actions/setup-go/git/ref/tags/v5.0.0",
+            """{ "object": { "type": "commit", "sha": "3333333333333333333333333333333333333333" } }""");
+        handler.AddJson(
+            $"{GhesApiUrl}/repos/actions/setup-go/git/ref/tags/v4.0.0",
+            """{ "object": { "type": "commit", "sha": "4444444444444444444444444444444444444444" } }""");
+
+        var resolver = CreateResolver(handler, new FixPinningConfig { MinAgeDays = 0 }, GhesWithFallback);
+        var v5 = await resolver.ResolveAsync("actions", "setup-go", "v5.0.0");
+        var v4 = await resolver.ResolveAsync("actions", "setup-go", "v4.0.0");
+
+        await Assert.That(v5.Sha).IsEqualTo("3333333333333333333333333333333333333333");
+        await Assert.That(v4.Sha).IsEqualTo("4444444444444444444444444444444444444444");
+        await Assert.That(handler.RequestedUris.Count(static uri => uri == $"{GhesApiUrl}/repos/actions/setup-go")).IsEqualTo(1);
+    }
+
+    // The stub answers 500 to both lookups. A second lookup on GHES shows that the first failure was not kept as the
+    // host of the repository.
+    [Test]
+    public async Task ResolveAsync_GhesFallback_FailedRepositoryLookup_IsNotKept()
+    {
+        var handler = new StubHttpMessageHandler();
+        handler.AddStatus($"{GhesApiUrl}/repos/actions/setup-go", HttpStatusCode.InternalServerError);
+
+        var resolver = CreateResolver(handler, new FixPinningConfig { MinAgeDays = 0 }, GhesWithFallback);
+        await Assert.ThrowsAsync<HttpRequestException>(() => resolver.ResolveAsync("actions", "setup-go", "v5.0.0"));
+        await Assert.ThrowsAsync<HttpRequestException>(() => resolver.ResolveAsync("actions", "setup-go", "v5.0.0"));
+
+        await Assert.That(handler.RequestedUris.Count(static uri => uri == $"{GhesApiUrl}/repos/actions/setup-go")).IsEqualTo(2);
+        await Assert.That(handler.RequestedUris.Any(static uri => uri.StartsWith("https://api.github.com/", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
+    public async Task ResolveAsync_GhesFallback_RepositoryNotOnGhes_MinAgeReadsGitHubComOnly()
+    {
+        var oldDate = DateTimeOffset.UtcNow.AddDays(-30).ToString("O");
+        var handler = new StubHttpMessageHandler();
+        handler.AddStatus($"{GhesApiUrl}/repos/actions/setup-go", HttpStatusCode.NotFound);
+        handler.AddJson(
+            "https://api.github.com/repos/actions/setup-go/releases?per_page=100",
+            $$"""[ { "tag_name": "v5.0.0", "published_at": "{{oldDate}}" } ]""");
+        handler.AddJson(
+            "https://api.github.com/repos/actions/setup-go/git/ref/tags/v5.0.0",
+            """{ "object": { "type": "commit", "sha": "1111111111111111111111111111111111111111" } }""");
+
+        var resolver = CreateResolver(handler, new FixPinningConfig { MinAgeDays = 7 }, GhesWithFallback);
+        var resolution = await resolver.ResolveAsync("actions", "setup-go", "v5");
+
+        await Assert.That(resolution.Sha).IsEqualTo("1111111111111111111111111111111111111111");
+        await Assert.That(resolution.TagComment).IsEqualTo("v5.0.0");
+        await Assert.That(handler.RequestedUris.Any(static uri => uri.StartsWith($"{GhesApiUrl}/repos/actions/setup-go/", StringComparison.Ordinal))).IsFalse();
     }
 
     // network.timeout-seconds limits each request (§4.5.7). Three requests of 400 ms each take longer than the limit
@@ -272,8 +331,51 @@ public sealed class GitHubActionShaResolverTests
         var handler = new StubHttpMessageHandler { Delay = TimeSpan.FromSeconds(10) };
         var resolver = CreateResolver(handler, new FixPinningConfig { MinAgeDays = 0 }, GhesWithFallback, TimeSpan.FromMilliseconds(200));
 
+        // The second call must look the repository up again, because a lookup that timed out decides no host.
         await Assert.ThrowsAsync<TimeoutException>(() => resolver.ResolveAsync("actions", "setup-go", "v5"));
-        await Assert.That(handler.RequestedUris).IsEquivalentTo([$"{GhesApiUrl}/repos/actions/setup-go"]);
+        await Assert.ThrowsAsync<TimeoutException>(() => resolver.ResolveAsync("actions", "setup-go", "v5"));
+        await Assert.That(handler.RequestedUris).IsEquivalentTo([$"{GhesApiUrl}/repos/actions/setup-go", $"{GhesApiUrl}/repos/actions/setup-go"]);
+    }
+
+    // One resolver serves every repository of a run. The answer for one repository must not decide the host of
+    // another. Otherwise a repository on GHES would be read from github.com after another repository got a 404, and
+    // a repository that GHES does not have would be read from GHES after another repository was found there.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ResolveAsync_GhesFallback_HostIsDecidedForEachRepository(bool notOnGhesFirst)
+    {
+        var handler = new StubHttpMessageHandler();
+        handler.AddStatus($"{GhesApiUrl}/repos/actions/setup-go", HttpStatusCode.NotFound);
+        handler.AddJson(
+            "https://api.github.com/repos/actions/setup-go/git/ref/tags/v5.0.0",
+            """{ "object": { "type": "commit", "sha": "1111111111111111111111111111111111111111" } }""");
+        handler.AddJson($"{GhesApiUrl}/repos/actions/cache", """{ "default_branch": "main" }""");
+        handler.AddJson(
+            $"{GhesApiUrl}/repos/actions/cache/git/ref/tags/v4.0.0",
+            """{ "object": { "type": "commit", "sha": "3333333333333333333333333333333333333333" } }""");
+        handler.AddJson(
+            "https://api.github.com/repos/actions/cache/git/ref/tags/v4.0.0",
+            """{ "object": { "type": "commit", "sha": "2222222222222222222222222222222222222222" } }""");
+
+        var resolver = CreateResolver(handler, new FixPinningConfig { MinAgeDays = 0 }, GhesWithFallback);
+        ActionShaResolution setupGo;
+        ActionShaResolution cache;
+        if (notOnGhesFirst)
+        {
+            setupGo = await resolver.ResolveAsync("actions", "setup-go", "v5.0.0");
+            cache = await resolver.ResolveAsync("actions", "cache", "v4.0.0");
+        }
+        else
+        {
+            cache = await resolver.ResolveAsync("actions", "cache", "v4.0.0");
+            setupGo = await resolver.ResolveAsync("actions", "setup-go", "v5.0.0");
+        }
+
+        await Assert.That(setupGo.Sha).IsEqualTo("1111111111111111111111111111111111111111");
+        await Assert.That(cache.Sha).IsEqualTo("3333333333333333333333333333333333333333");
+        await Assert.That(handler.RequestedUris.Any(static uri => uri.StartsWith("https://api.github.com/repos/actions/cache/", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(handler.RequestedUris.Any(static uri => uri.StartsWith($"{GhesApiUrl}/repos/actions/setup-go/", StringComparison.Ordinal))).IsFalse();
     }
 
     [Test]
@@ -309,7 +411,7 @@ public sealed class GitHubActionShaResolverTests
                 new HttpClient(handler),
                 new FixPinningConfig { MinAgeDays = 0 },
                 new GitHubNetworkConfig { GhesApiUrl = "https://ghes.example.com/api/v3", GhesFallback = true },
-                trustedGhesApiUrl);
+                trustedGhesApiUrl: trustedGhesApiUrl);
             if (trusted)
             {
                 _ = await resolver.ResolveAsync("actions", "setup-go", "v5");
@@ -1029,7 +1131,7 @@ public sealed class GitHubActionShaResolverTests
         TimeSpan? requestTimeout = null)
     {
         var client = new HttpClient(handler);
-        return new GitHubActionShaResolver(client, pinningConfig ?? new FixPinningConfig(), githubConfig ?? new GitHubNetworkConfig(), githubConfig?.GhesApiUrl, requestTimeout);
+        return new GitHubActionShaResolver(client, pinningConfig ?? new FixPinningConfig(), githubConfig ?? new GitHubNetworkConfig(), requestTimeout, githubConfig?.GhesApiUrl);
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler

@@ -237,8 +237,8 @@ public sealed class PinRemediationEngineTests
             .IsEqualTo("fixable with --fix --enable-pin-network\npinning skipped: no eligible tag satisfies fix.pinning.min-age-days=14");
     }
 
-    // network.timeout-seconds limits each request, which the resolvers apply (§4.5.7). A remediation of several
-    // requests can take longer in all, so the engine does not cancel it.
+    // The stub stands for a whole remediation: one call of 1.5 s against timeout-seconds of 1. The resolvers limit
+    // each request, so the engine must not cancel a remediation that takes longer than the setting in all.
     [Test]
     public async Task RemediateAsync_RemediationLongerThanTimeout_IsNotCanceled()
     {

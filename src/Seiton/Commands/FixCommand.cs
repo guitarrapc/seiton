@@ -137,7 +137,7 @@ internal static class FixCommand
             var requestTimeout = networkConfig.TimeoutSeconds > 0 ? TimeSpan.FromSeconds(networkConfig.TimeoutSeconds) : (TimeSpan?)null;
 
             IActionShaResolver? shaResolver = effectivePinNetwork
-                ? new GitHubActionShaResolver(githubHttpClient!, pinningConfig, networkConfig.GitHub, trustedGhesApiUrl, requestTimeout)
+                ? new GitHubActionShaResolver(githubHttpClient!, pinningConfig, networkConfig.GitHub, requestTimeout, trustedGhesApiUrl)
                 : null;
             IImageDigestResolver? imageResolver = effectiveImageNetwork
                 ? new OciImageDigestResolver(ociHttpClient!, imagesConfig, requestTimeout)
