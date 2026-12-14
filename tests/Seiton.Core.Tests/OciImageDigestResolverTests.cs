@@ -403,21 +403,58 @@ public sealed class OciImageDigestResolverTests
         await Assert.That(resolution.SkipReason).IsNull();
     }
 
+    // network.timeout-seconds limits each request (§4.5.7). The bearer token flow sends three requests of 400 ms each,
+    // longer than the limit of 1 s in all, and the resolution still succeeds.
+    [Test]
+    public async Task ResolveAsync_TimeoutAppliesToEachRequest_NotToTheirSum()
+    {
+        const string manifestUri = "https://registry-1.docker.io/v2/library/node/manifests/20.11.1";
+        const string tokenEndpoint = "https://auth.docker.io/token";
+        const string bearerToken = "testbearertoken_abcxyz";
+
+        var handler = new StubHttpMessageHandler { Delay = TimeSpan.FromMilliseconds(400) };
+        handler.AddBearerChallenge(manifestUri, realm: tokenEndpoint, service: "registry.docker.io", scope: "repository:library/node:pull");
+        handler.AddTokenEndpoint(tokenEndpoint, bearerToken);
+        handler.AddHeadWithBearer(manifestUri, bearerToken, Digest);
+
+        var resolver = CreateResolver(handler, requestTimeout: TimeSpan.FromSeconds(1));
+        var resolution = await resolver.ResolveAsync("node:20.11.1");
+
+        await Assert.That(resolution.Digest).IsEqualTo(Digest);
+        await Assert.That(handler.RequestedUris.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task ResolveAsync_RequestLongerThanTimeout_ThrowsTimeoutException()
+    {
+        const string manifestUri = "https://ghcr.io/v2/myorg/app/manifests/1.0.0";
+        var handler = new StubHttpMessageHandler { Delay = TimeSpan.FromSeconds(10) };
+        handler.AddHead(manifestUri, Digest);
+
+        var resolver = CreateResolver(handler, requestTimeout: TimeSpan.FromMilliseconds(200));
+
+        await Assert.ThrowsAsync<TimeoutException>(() => resolver.ResolveAsync("ghcr.io/myorg/app:1.0.0"));
+    }
+
     private static OciImageDigestResolver CreateResolver(
         StubHttpMessageHandler handler,
         FixImagesConfig? config = null,
-        string? dockerConfigPath = null)
+        string? dockerConfigPath = null,
+        TimeSpan? requestTimeout = null)
     {
         // Use a non-existent path by default to isolate tests from the host's Docker configuration.
         // CI runners (e.g. GitHub Actions) may have Docker Hub credentials in ~/.docker/config.json,
         // which would bypass the bearer token challenge flow and cause test failures.
         dockerConfigPath ??= Path.Combine(Path.GetTempPath(), "__nonexistent_seiton_test_docker_config__.json");
-        return new OciImageDigestResolver(new HttpClient(handler), config ?? new FixImagesConfig(), dockerConfigPath);
+        return new OciImageDigestResolver(new HttpClient(handler), config ?? new FixImagesConfig(), dockerConfigPath, requestTimeout);
     }
 
     private sealed class StubHttpMessageHandler : HttpMessageHandler
     {
         private readonly List<(Func<HttpRequestMessage, bool> Match, Func<HttpRequestMessage, HttpResponseMessage> Respond)> _handlers = [];
+
+        /// <summary>How long each request takes before it answers. The wait ends when the request is canceled.</summary>
+        public TimeSpan Delay { get; init; }
 
         public List<string> RequestedUris { get; } = [];
         public string? LastAuthorizationScheme { get; private set; }
@@ -502,22 +539,27 @@ public sealed class OciImageDigestResolverTests
             return sb.ToString();
         }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!.ToString();
             RequestedUris.Add(uri);
             LastAuthorizationScheme = request.Headers.Authorization?.Scheme;
             LastAuthorizationParameter = request.Headers.Authorization?.Parameter;
 
+            if (Delay > TimeSpan.Zero)
+            {
+                await Task.Delay(Delay, cancellationToken);
+            }
+
             foreach (var (match, respond) in _handlers)
             {
                 if (match(request))
                 {
-                    return Task.FromResult(respond(request));
+                    return respond(request);
                 }
             }
 
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
         }
     }
 }

@@ -330,11 +330,11 @@ fix:
 # ─── Network settings ─────────────────────────────────────────────────────────
 network:
   on-error: skip               # skip | fail. How to handle network errors from online rules.
-  timeout-seconds: 30          # Per-request timeout for GitHub API calls.
+  timeout-seconds: 30          # Timeout of each network request.
   max-concurrency: 4           # Optional. Omitted default: min(4, logical CPUs). Max: logical CPU count.
   github:
     ghes-api-url: ""           # GHES REST API URL (empty = github.com). Must be https; userinfo prohibited.
-    ghes-fallback: false       # Fall back to github.com if GHES request fails.
+    ghes-fallback: false       # Read a repository that GHES does not have from github.com.
 
 # ─── Output settings ──────────────────────────────────────────────────────────
 output:
@@ -865,10 +865,10 @@ network:
 | Key | Default | Description |
 |---|---|---|
 | `on-error` | `skip` | `skip` continues after network failures. Online rules do not check a reference whose lookup failed, and Seiton prints a warning with the count. `fail` stops the run with a fatal error; for online rules, at the first failure. |
-| `timeout-seconds` | `30` | Per-request GitHub REST timeout (**`0`**–**`300`** seconds; larger values emit an error diagnostic and clamp to **`300`**). |
+| `timeout-seconds` | `30` | Timeout of each request (**`0`**–**`300`** seconds; larger values emit an error diagnostic and clamp to **`300`**). It applies to each request of the online rules and of `--enable-pin-network` and `--enable-image-network`, so one lookup or pin of several requests can take longer in all. |
 | `max-concurrency` | `min(4, ProcessorCount)` | Concurrent GitHub requests. When omitted, effective default is **`min(4, N)`**, where **N** = `Environment.ProcessorCount`, minimum **`1`** (never exceeds **N**). When set explicitly: **`1`**–**N**; larger values emit an error diagnostic and clamp to **N**. |
 | `github.ghes-api-url` | `""` | GitHub Enterprise Server API base URL. Empty = github.com only. Must be an absolute **`https`** URL (non-HTTPS schemes and embedded user credentials are rejected during config validation). When set, `unpinned-uses` ignores `.github/workflows/actions.lock`, because GitHub Enterprise Server does not support lockfiles. Seiton sends requests, with the GitHub token, to this URL only when `GITHUB_API_URL` has the same scheme, host and port. Otherwise `seiton check` with online rules and `seiton fix` with the pin network stop with an error before they send anything. The Actions runner sets `GITHUB_API_URL`; outside GitHub Actions, set it yourself. A config file can come from the linted repository, even one named with `--config` or `SEITON_CONFIG`, so this key alone never makes a host trusted. |
-| `github.ghes-fallback` | `false` | Fall back to github.com if GHES request fails. Online rules decide once per repository: a repository that GHES answers 404 for is read from github.com. |
+| `github.ghes-fallback` | `false` | Read a repository that GHES does not have from github.com. Online rules and `--enable-pin-network` decide once per repository: a repository that GHES answers 404 for is read from github.com. A repository that GHES has is read from GHES only, also when it lacks the ref, so a pin never takes a commit of the repository with the same name on github.com. |
 
 Outbound GitHub/GitHub Enterprise HTTP clients used by network-assisted pinning and GitHub-hosted online rules **`AllowAutoRedirect` is disabled** at the socket layer and follow **same-origin redirects only**. If the API returns `3xx` to a different scheme/host/port than the preceding request URL, Seiton surfaces the redirect response and does **not** issue a second request carrying the Bearer token — this limits token replay to other origins after hostile redirects.
 

@@ -768,7 +768,8 @@ public static class PlaygroundLintRunner
                 _defaultActionShaResolver = new GitHubActionShaResolver(
                     _githubHttpClient,
                     cfg.Fix.Pinning,
-                    cfg.Network.GitHub);
+                    cfg.Network.GitHub,
+                    requestTimeout: ToRequestTimeout(cfg.Network));
                 return _defaultActionShaResolver;
             }
         }
@@ -793,11 +794,16 @@ public static class PlaygroundLintRunner
                 var cfg = ActiveConfig;
                 _defaultImageDigestResolver = new OciImageDigestResolver(
                     _ociHttpClient,
-                    cfg.Fix.Images);
+                    cfg.Fix.Images,
+                    ToRequestTimeout(cfg.Network));
                 return _defaultImageDigestResolver;
             }
         }
     }
+
+    /// <summary>The limit of each request (<c>network.timeout-seconds</c>), or null for none.</summary>
+    private static TimeSpan? ToRequestTimeout(NetworkConfig network)
+        => network.TimeoutSeconds > 0 ? TimeSpan.FromSeconds(network.TimeoutSeconds) : null;
 
     /// <summary>
     /// Creates an HttpClient suitable for WASM (no SocketsHttpHandler — browser handles CORS/redirects).

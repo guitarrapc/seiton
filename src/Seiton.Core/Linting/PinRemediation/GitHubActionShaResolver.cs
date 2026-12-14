@@ -9,7 +9,8 @@ namespace Seiton.Core.Linting.PinRemediation;
 
 /// <summary>Resolves GitHub Actions references to commit SHAs via the GitHub API for pinning remediation.</summary>
 /// <param name="trustedGhesApiUrl">The GHES API URL from <c>GITHUB_API_URL</c>, or null. A request to another GHES host throws before it is sent: see <see cref="GitHubApiOriginPolicy.EnsureTrustedOrigin"/>.</param>
-public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningConfig pinningConfig, GitHubNetworkConfig githubConfig, string? trustedGhesApiUrl = null) : IActionShaResolver
+/// <param name="requestTimeout">The limit of each request (<c>network.timeout-seconds</c>), or null for none. A request over it throws <see cref="TimeoutException"/>.</param>
+public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningConfig pinningConfig, GitHubNetworkConfig githubConfig, string? trustedGhesApiUrl = null, TimeSpan? requestTimeout = null) : IActionShaResolver
 {
     private static readonly Uri PublicApiBaseUri = new("https://api.github.com/");
     private static readonly string[] TokenEnvVars = ["SEITON_GITHUB_TOKEN", "GITHUB_TOKEN"];
@@ -19,6 +20,8 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
     private readonly GitHubNetworkConfig _githubConfig = githubConfig;
     private readonly ConcurrentDictionary<string, CachedResolution> _successCache = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _canonicalTagByShaCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Uri> _apiBaseUriCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly TimeSpan? _requestTimeout = requestTimeout;
 
     public async Task<ActionShaResolution> ResolveAsync(
         string owner,
@@ -38,11 +41,12 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
         }
 
         var token = ResolveToken();
+        var apiBaseUri = await GetApiBaseUriAsync(owner, repo, token, cancellationToken);
         var resolvedRef = refStr;
 
         if (_pinningConfig.MinAgeDays > 0 && TryBuildVersionFamily(refStr, out var family))
         {
-            var selectedTag = await SelectBestEligibleTagAsync(owner, repo, family, token, cancellationToken);
+            var selectedTag = await SelectBestEligibleTagAsync(apiBaseUri, owner, repo, family, token, cancellationToken);
             if (string.IsNullOrWhiteSpace(selectedTag))
             {
                 return ActionShaResolution.Skipped(
@@ -52,12 +56,13 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
             resolvedRef = selectedTag;
         }
 
-        var result = await ResolveShaWithFallbackAsync(owner, repo, resolvedRef, token, cancellationToken);
+        var result = await ResolveShaAsync(apiBaseUri, owner, repo, resolvedRef, token, cancellationToken);
         if (string.Equals(resolvedRef, refStr, StringComparison.Ordinal)
             && TryBuildVersionFamily(refStr, out var refFamily)
             && refFamily.Parts.Length < 3)
         {
             var promoted = await TryPromoteTagCommentForBranchAliasAsync(
+                apiBaseUri,
                 owner,
                 repo,
                 result.Sha!,
@@ -103,6 +108,7 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
     }
 
     private async Task<string?> SelectBestEligibleTagAsync(
+        Uri apiBaseUri,
         string owner,
         string repo,
         VersionFamily family,
@@ -110,13 +116,13 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
         CancellationToken cancellationToken)
     {
         var cutoff = DateTimeOffset.UtcNow.AddDays(-_pinningConfig.MinAgeDays);
-        var releaseCandidates = await TryGetReleaseCandidatesAsync(owner, repo, family, cutoff, token, cancellationToken);
+        var releaseCandidates = await TryGetReleaseCandidatesAsync(apiBaseUri, owner, repo, family, cutoff, token, cancellationToken);
         if (releaseCandidates.Count > 0)
         {
             return PickBestTag(releaseCandidates);
         }
 
-        var tagCandidates = await TryGetTagCandidatesAsync(owner, repo, family, cutoff, token, cancellationToken);
+        var tagCandidates = await TryGetTagCandidatesAsync(apiBaseUri, owner, repo, family, cutoff, token, cancellationToken);
         if (tagCandidates.Count > 0)
         {
             return PickBestTag(tagCandidates);
@@ -126,6 +132,7 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
     }
 
     private async Task<List<string>> TryGetReleaseCandidatesAsync(
+        Uri apiBaseUri,
         string owner,
         string repo,
         VersionFamily family,
@@ -136,13 +143,7 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
         var candidates = new List<string>();
         var path = $"repos/{owner}/{repo}/releases?per_page=100";
 
-        var response = await SendGetWithFallbackAsync(owner, repo, path, token, cancellationToken);
-        if (response is null)
-        {
-            return candidates;
-        }
-
-        using (response)
+        using (var response = await SendGetAsync(apiBaseUri, path, token, cancellationToken))
         {
             if (!response.IsSuccessStatusCode)
             {
@@ -186,6 +187,7 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
     }
 
     private async Task<List<string>> TryGetTagCandidatesAsync(
+        Uri apiBaseUri,
         string owner,
         string repo,
         VersionFamily family,
@@ -196,13 +198,7 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
         var candidates = new List<string>();
         var path = $"repos/{owner}/{repo}/tags?per_page=100";
 
-        var response = await SendGetWithFallbackAsync(owner, repo, path, token, cancellationToken);
-        if (response is null)
-        {
-            return candidates;
-        }
-
-        using (response)
+        using (var response = await SendGetAsync(apiBaseUri, path, token, cancellationToken))
         {
             if (!response.IsSuccessStatusCode)
             {
@@ -243,7 +239,7 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
                     continue;
                 }
 
-                var commitDate = await TryGetCommitDateWithFallbackAsync(owner, repo, commitSha, token, cancellationToken);
+                var commitDate = await TryGetCommitDateAsync(apiBaseUri, owner, repo, commitSha, token, cancellationToken);
                 if (commitDate is null || commitDate.Value > cutoff)
                 {
                     continue;
@@ -276,34 +272,50 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
         return best;
     }
 
-    private async Task<HttpResponseMessage?> SendGetWithFallbackAsync(
-        string owner,
-        string repo,
-        string relativePath,
-        string token,
-        CancellationToken cancellationToken)
+    /// <summary>
+    /// The API host of a repository. It is decided once per repository, as for the online rules (§4.5.7), so that one
+    /// resolution never combines the answers of GHES and github.com. With <c>ghes-fallback</c>, a repository that GHES
+    /// does not have (404) is read from github.com. A repository that GHES has, but without the ref, is not.
+    /// </summary>
+    private async Task<Uri> GetApiBaseUriAsync(string owner, string repo, string token, CancellationToken cancellationToken)
     {
-        if (!string.IsNullOrWhiteSpace(_githubConfig.GhesApiUrl))
+        if (string.IsNullOrWhiteSpace(_githubConfig.GhesApiUrl))
         {
-            var ghesBaseUri = NormalizeApiBaseUri(_githubConfig.GhesApiUrl!);
-            var ghesResponse = await SendGetAsync(ghesBaseUri, relativePath, token, cancellationToken);
-            if (ghesResponse.IsSuccessStatusCode)
-            {
-                return ghesResponse;
-            }
-
-            if (!_githubConfig.GhesFallback || ghesResponse.StatusCode != HttpStatusCode.NotFound)
-            {
-                return ghesResponse;
-            }
-
-            ghesResponse.Dispose();
+            return PublicApiBaseUri;
         }
 
-        return await SendGetAsync(PublicApiBaseUri, relativePath, token, cancellationToken);
+        var ghesBaseUri = NormalizeApiBaseUri(_githubConfig.GhesApiUrl!);
+        if (!_githubConfig.GhesFallback)
+        {
+            return ghesBaseUri;
+        }
+
+        var repositoryKey = string.Concat(owner, "/", repo);
+        if (_apiBaseUriCache.TryGetValue(repositoryKey, out var cached))
+        {
+            return cached;
+        }
+
+        Uri apiBaseUri;
+        using (var response = await SendGetAsync(ghesBaseUri, $"repos/{owner}/{repo}", token, cancellationToken))
+        {
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                apiBaseUri = PublicApiBaseUri;
+            }
+            else
+            {
+                response.EnsureSuccessStatusCode();
+                apiBaseUri = ghesBaseUri;
+            }
+        }
+
+        _apiBaseUriCache.TryAdd(repositoryKey, apiBaseUri);
+        return apiBaseUri;
     }
 
     private async Task<string?> TryPromoteTagCommentForBranchAliasAsync(
+        Uri apiBaseUri,
         string owner,
         string repo,
         string resolvedSha,
@@ -318,14 +330,8 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
         }
 
         var path = $"repos/{owner}/{repo}/tags?per_page=100";
-        var response = await SendGetWithFallbackAsync(owner, repo, path, token, cancellationToken);
-        if (response is null)
-        {
-            return null;
-        }
-
         string? bestTag = null;
-        using (response)
+        using (var response = await SendGetAsync(apiBaseUri, path, token, cancellationToken))
         {
             if (!response.IsSuccessStatusCode)
             {
@@ -392,31 +398,6 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
         return key;
     }
 
-    private async Task<DateTimeOffset?> TryGetCommitDateWithFallbackAsync(
-        string owner,
-        string repo,
-        string commitSha,
-        string token,
-        CancellationToken cancellationToken)
-    {
-        if (!string.IsNullOrWhiteSpace(_githubConfig.GhesApiUrl))
-        {
-            var ghesBaseUri = NormalizeApiBaseUri(_githubConfig.GhesApiUrl!);
-            var ghesDate = await TryGetCommitDateAsync(ghesBaseUri, owner, repo, commitSha, token, cancellationToken);
-            if (ghesDate is not null)
-            {
-                return ghesDate;
-            }
-
-            if (!_githubConfig.GhesFallback)
-            {
-                return null;
-            }
-        }
-
-        return await TryGetCommitDateAsync(PublicApiBaseUri, owner, repo, commitSha, token, cancellationToken);
-    }
-
     private static bool TryGetSkipReason(string owner, string repo, string refStr, FixPinningConfig pinningConfig, out string reason)
     {
         if (PinRemediationTextHelpers.ContainsExact(pinningConfig.ExcludeBranches, refStr))
@@ -459,35 +440,21 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
         return string.Empty;
     }
 
-    private async Task<ResolveAttemptResult> ResolveShaWithFallbackAsync(
+    private async Task<ResolveAttemptResult> ResolveShaAsync(
+        Uri apiBaseUri,
         string owner,
         string repo,
         string refStr,
         string token,
         CancellationToken cancellationToken)
     {
-        if (!string.IsNullOrWhiteSpace(_githubConfig.GhesApiUrl))
+        var result = await TryResolveShaAsync(apiBaseUri, owner, repo, refStr, token, cancellationToken);
+        if (result.Success)
         {
-            var ghesBaseUri = NormalizeApiBaseUri(_githubConfig.GhesApiUrl!);
-            var ghesResult = await TryResolveShaAsync(ghesBaseUri, owner, repo, refStr, token, cancellationToken);
-            if (ghesResult.Success)
-            {
-                return ghesResult;
-            }
-
-            if (!_githubConfig.GhesFallback || ghesResult.StatusCode != HttpStatusCode.NotFound)
-            {
-                throw CreateResolutionException(owner, repo, refStr, ghesResult.StatusCode, ghesBaseUri);
-            }
+            return result;
         }
 
-        var publicResult = await TryResolveShaAsync(PublicApiBaseUri, owner, repo, refStr, token, cancellationToken);
-        if (publicResult.Success)
-        {
-            return publicResult;
-        }
-
-        throw CreateResolutionException(owner, repo, refStr, publicResult.StatusCode, PublicApiBaseUri);
+        throw CreateResolutionException(owner, repo, refStr, result.StatusCode, apiBaseUri);
     }
 
 
@@ -626,7 +593,21 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
 
-        return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (_requestTimeout is { } limit)
+        {
+            timeout.CancelAfter(limit);
+        }
+
+        try
+        {
+            // The default completion option reads the body before it returns, so the timeout covers the body too.
+            return await client.SendAsync(request, timeout.Token);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The request to '{request.RequestUri}' timed out.", ex);
+        }
     }
 
     private static Uri NormalizeApiBaseUri(string apiUrl) => GitHubEnterpriseApiBase.ToRequestBaseUri(apiUrl);

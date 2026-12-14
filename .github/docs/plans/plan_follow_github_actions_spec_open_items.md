@@ -11,12 +11,12 @@ The behavior contracts, decisions, and lessons of that work are in the specs und
 
 ## Status
 
-Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O10 is in progress. The pull request steps still need to be verified on GitHub (§1.10). O12 was found during O8. The other items are not started.
+Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O2 was done on 2026-12-14. O10 is in progress. The pull request steps still need to be verified on GitHub (§1.10). O12 was found during O8. The other items are not started.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
 | O1 | Medium | Advisory source for `known-vulnerable-actions` | 2026-12 F16 | No |
-| O2 | Medium | Pin remediation does not follow the network contracts of the online rules | 2026-12 F1 review | No |
+| O2 | Medium | Pin remediation does not follow the network contracts of the online rules | 2026-12 F1 review | No. **Done** |
 | O3 | Medium | `disable-next-line` does not suppress `if-cond` on some block scalars | 2026-12 F15 | No |
 | O4 | — | `cache-poisoning-trigger` and an effective `cache-mode` of `read` or `none` | 2026-11 §3.6 (D4) | **Yes** (relaxes a rule) |
 | O5 | — | `on.image_version.types` | 2026-12 F5 | **Yes** (relaxes `syntax-check`) |
@@ -60,6 +60,8 @@ The second one can write a commit from another repository into a workflow. Fix i
 **Change.** Make pin remediation follow the §4.5.7 contracts: a timeout per request, and one host per repository. Remove the "Still open" paragraph from §5.13.
 
 **Tests.** A GHES repository that lacks the ref is not pinned to a github.com commit. A repository that GHES does not have is resolved on github.com for every ref. The timeout applies to each request: a remediation whose requests are each shorter than the timeout succeeds even when their sum is longer.
+
+**Implemented** (2026-12-14). `GitHubActionShaResolver` decides the host once per repository with `GET repos/{owner}/{repo}` on GHES, as `ActionRefResolver` does. A 404 sends every request of the repository to github.com, and another failure throws. The ref, the release and tag lists, and the commit dates come from that one host. `GitHubActionShaResolver` and `OciImageDigestResolver` apply `timeout-seconds` to each request and throw `TimeoutException`. `PinRemediationEngine` no longer cancels a whole remediation. Image remediation changed too, because it shares the engine and the setting. With `on-error: fail`, a timeout used to surface as `OperationCanceledException`, which `fix` does not catch per file. It is now a `TimeoutException`, which `fix` reports as a fatal error for the file. Two tests that expected the old fallback for each request now assert the new contract. Host tests: 3 positive, 7 negative (one runs with 3 status codes).
 
 ### 1.3 O3: `disable-next-line` and `if-cond` on a block scalar
 

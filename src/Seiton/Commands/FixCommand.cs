@@ -134,12 +134,13 @@ internal static class FixCommand
             var networkConfig = lintConfig?.Network ?? new NetworkConfig();
             var pinningConfig = lintConfig?.Fix.Pinning ?? new FixPinningConfig();
             var imagesConfig = lintConfig?.Fix.Images ?? new FixImagesConfig();
+            var requestTimeout = networkConfig.TimeoutSeconds > 0 ? TimeSpan.FromSeconds(networkConfig.TimeoutSeconds) : (TimeSpan?)null;
 
             IActionShaResolver? shaResolver = effectivePinNetwork
-                ? new GitHubActionShaResolver(githubHttpClient!, pinningConfig, networkConfig.GitHub, trustedGhesApiUrl)
+                ? new GitHubActionShaResolver(githubHttpClient!, pinningConfig, networkConfig.GitHub, trustedGhesApiUrl, requestTimeout)
                 : null;
             IImageDigestResolver? imageResolver = effectiveImageNetwork
-                ? new OciImageDigestResolver(ociHttpClient!, imagesConfig)
+                ? new OciImageDigestResolver(ociHttpClient!, imagesConfig, requestTimeout)
                 : null;
 
             pinRemediation = new PinRemediationEngine(
