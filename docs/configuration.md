@@ -712,7 +712,7 @@ jobs:
         os: []
 ```
 
-> **Block scalars:** For multi-line `if:` conditions using block scalars (`|` or `>`), `if-cond` and `unsound-condition` report the `if:` key line, so `disable-next-line` above the `if:` key works for them. Other rules report a line inside the block, where a comment is part of the condition. Use `disable-step` or `disable-job` for those.
+> **Block scalars:** For multi-line `if:` conditions using block scalars (`|`, `>`, `|-`, `>-`, `|+`, with or without a header comment), `if-cond` and `unsound-condition` report the `if:` key line, so `disable-next-line` above the `if:` key works for them. Other rules report a line inside the block, where a comment is part of the condition. Use `disable-step` or `disable-job` for those.
 >
 > ```yaml
 > # ✓ Works — if-cond reports a block scalar at the if: key line

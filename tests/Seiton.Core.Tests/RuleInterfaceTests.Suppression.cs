@@ -1502,4 +1502,173 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(inheritDiags).IsEmpty();
         await Assert.That(result.SuppressionSummary.SuppressedByRule.ContainsKey("deny-inherit-secrets")).IsTrue();
     }
+
+    // The text around ${{ }} makes if-cond report every header form, so a missing report cannot pass as suppressed.
+    [Test]
+    [Arguments("|")]
+    [Arguments("|-")]
+    [Arguments("|+")]
+    [Arguments(">")]
+    [Arguments(">-")]
+    [Arguments("|2-")]
+    [Arguments("|- # note")]
+    [Arguments("| # note")]
+    [Arguments("!!str |-")]
+    public async Task DisableNextLine_BlockScalarIf_CommentAboveIfKey_SuppressesIfCond(string header)
+    {
+        static string Workflow(string header, string comment) => $$$"""
+            on: push
+            jobs:
+                build:
+            {{{comment}}}        if: {{{header}}}
+                      x ${{ github.event_name == 'push' }}
+                    runs-on: ubuntu-24.04
+                    steps:
+                        - run: echo ok
+            {{{comment}}}              if: {{{header}}}
+                            x ${{ github.event_name == 'push' }}
+                        - run: echo after
+            """;
+
+        using var reported = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(header, "")), "test.yml");
+        var lines = reported.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([4, 9]);
+
+        using var suppressed = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(header, "        # seiton: disable-next-line if-cond\n")), "test.yml");
+        await Assert.That(suppressed.Diagnostics.Where(static d => d.RuleId == "if-cond")).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("|")]
+    [Arguments("|-")]
+    public async Task DisableNextLine_BlockScalarIfAtEndOfFile_CommentAboveIfKey_SuppressesIfCond(string header)
+    {
+        static string Workflow(string header, string comment) => $$$"""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-24.04
+                    steps:
+                        - run: echo ok
+            {{{comment}}}              if: {{{header}}}
+                            x ${{ github.event_name == 'push' }}
+            """;
+
+        using var reported = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(header, "")), "test.yml");
+        var lines = reported.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([7]);
+
+        using var suppressed = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(header, "        # seiton: disable-next-line if-cond\n")), "test.yml");
+        await Assert.That(suppressed.Diagnostics.Where(static d => d.RuleId == "if-cond")).IsEmpty();
+    }
+
+    // The value separator of an explicit key is on the line below the key, and a comment after the key can hold ': |'.
+    // Only the separator that YAML reads decides whether the value is a block scalar.
+    [Test]
+    [Arguments("? if\n    : |", 4)]
+    [Arguments("? if # note\n    : |-", 4)]
+    [Arguments("\"if\": |", 4)]
+    [Arguments("'if': |-", 4)]
+    [Arguments("\"i\\x66\": |", 4)]
+    [Arguments("? if # note\r    : |", 4)]
+    [Arguments("? if # note : |\n    : x ${{ github.event_name == 'push' }}", 5)]
+    [Arguments("? if # note : |\n    :\n      x ${{ github.event_name == 'push' }}", 6)]
+    public async Task IfCond_KeySpelling_ReportsOnSeparatorOfYaml(string ifEntry, int line)
+    {
+        var content = ifEntry.Contains("x ${{", StringComparison.Ordinal) ? "" : "\n      x ${{ github.event_name == 'push' }}";
+        static string Workflow(string ifEntry, string content, string comment) => $$$"""
+            on: push
+            jobs:
+              build:
+            {{{comment}}}    {{{ifEntry}}}{{{content}}}
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ok
+            """;
+
+        using var reported = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(ifEntry, content, "")), "test.yml");
+        var lines = reported.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([line]);
+
+        // A comment above the key suppresses exactly the reports on the key line.
+        using var commented = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(ifEntry, content, "    # seiton: disable-next-line if-cond\n")), "test.yml");
+        var remaining = commented.Diagnostics.Count(static d => d.RuleId == "if-cond");
+        await Assert.That(remaining).IsEqualTo(line == 4 ? 0 : 1);
+    }
+
+    // A plain or quoted value below if: is not a block scalar, even after a comment that holds '|' or '>'.
+    [Test]
+    [Arguments("\n      x ${{ github.event_name == 'push' }}", 5)]
+    [Arguments(" # a | b > c\n      x ${{ github.event_name == 'push' }}", 5)]
+    [Arguments("\n      # |\n      'x ${{ github.event_name == ''push'' }}'", 6)]
+    public async Task IfCond_ValueBelowIfKeyThatIsNotBlockScalar_ReportsAtValue(string afterKey, int line)
+    {
+        var yaml = $$$"""
+            on: push
+            jobs:
+              build:
+                if:{{{afterKey}}}
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ok
+            """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+        var lines = result.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([line]);
+    }
+
+    // The indicator is on a line below if:, so a search that stops at the end of the key line misses it.
+    [Test]
+    [Arguments("\n      |")]
+    [Arguments("\n      |-")]
+    [Arguments(" # note\n      |")]
+    [Arguments("\n      # note\n      |")]
+    [Arguments("\n      !!str |-")]
+    [Arguments(" # note\r      |")]
+    public async Task DisableNextLine_BlockScalarIndicatorBelowIfKey_SuppressesIfCond(string afterKey)
+    {
+        static string Workflow(string afterKey, string comment) => $$$"""
+            on: push
+            jobs:
+              build:
+            {{{comment}}}    if:{{{afterKey}}}
+                  x ${{ github.event_name == 'push' }}
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ok
+            """;
+
+        using var reported = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(afterKey, "")), "test.yml");
+        var lines = reported.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([4]);
+
+        using var suppressed = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(afterKey, "    # seiton: disable-next-line if-cond\n")), "test.yml");
+        await Assert.That(suppressed.Diagnostics.Where(static d => d.RuleId == "if-cond")).IsEmpty();
+    }
+
+    // The comment is one line too high, so it must not reach the if: key line or the content line.
+    [Test]
+    [Arguments("|")]
+    [Arguments("|-")]
+    [Arguments("|- # note")]
+    public async Task DisableNextLine_BlockScalarIf_CommentAboveParent_DoesNotSuppressIfCond(string header)
+    {
+        var yaml = $$$"""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-24.04
+                    steps:
+                        # seiton: disable-next-line if-cond
+                        - run: echo ok
+                          if: {{{header}}}
+                            x ${{ github.event_name == 'push' }}
+                        - run: echo after
+            """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+        var lines = result.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([8]);
+    }
 }
