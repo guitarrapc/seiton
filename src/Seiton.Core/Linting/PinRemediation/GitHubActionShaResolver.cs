@@ -400,6 +400,12 @@ public sealed class GitHubActionShaResolver(HttpClient httpClient, FixPinningCon
 
     private static bool TryGetSkipReason(string owner, string repo, string refStr, FixPinningConfig pinningConfig, out string reason)
     {
+        if (!ActionRefHelpers.IsGitHubOwnerAndRepo(owner, repo))
+        {
+            reason = $"pinning skipped: '{owner}/{repo}' is not a GitHub repository name";
+            return true;
+        }
+
         if (PinRemediationTextHelpers.ContainsExact(pinningConfig.ExcludeBranches, refStr))
         {
             reason = $"pinning skipped: ref '{refStr}' matches fix.pinning.exclude-branches for '{owner}/{repo}'";

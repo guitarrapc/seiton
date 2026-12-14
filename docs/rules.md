@@ -2991,6 +2991,7 @@ gh actions-lock .github/workflows/ci.yml   # one workflow
 
 - Network remediation requires connectivity/API quota and is more reliable with `GITHUB_TOKEN` set. Verify that resolved SHAs match the intended release line and policy before merge.
 - When the same unpinned action appears in multiple steps or jobs, `--fix --enable-pin-network` pins each occurrence independently.
+- `--enable-pin-network` skips a `uses:` whose owner or repository has characters that GitHub does not allow in those names, and the `help:` line says so.
 - The version comment is left out where it would break the YAML or become part of the value, such as in `{uses: actions/checkout@v6}` on one line or in a block scalar (`uses: >-`).
 - When [`escaped-uses`](#escaped-uses) reports a quoted `uses:`, rewrite it before using a lockfile or pin fix. Seiton skips lockfile coverage and pin fix suggestions for that spelling.
 - If fix edits from different rules overlap, Seiton applies non-conflicting fixes first and retries remaining fixes on the updated file. If a fix still cannot be applied, the command reports conflicting `rule-id` values and stops on that file.
@@ -3415,6 +3416,7 @@ When the config enables `impostor-commit`, `ref-confusion`, or `stale-action-ref
 
 - **Token.** Set `SEITON_GITHUB_TOKEN` or `GITHUB_TOKEN`. Without a token, GitHub allows 60 API requests per hour, and one reference can take several.
 - **Failures.** With `network.on-error: skip` (default), a reference whose lookup fails is not checked, and Seiton prints a warning with the count. With `fail`, the run stops with a fatal error at the first failure. `network.timeout-seconds` limits each request.
+- **Names.** A reference whose owner or repository has characters that GitHub does not allow in those names, such as `\` or a `..` repository, is not looked up.
 - **Suppression.** Online diagnostics follow severity overrides, inline suppression, and exclusions like other rules. `fix.pinning.ignore-actions` also excludes references from the lookup. It matches the ref as written, so a step locked to a commit is still checked when the same commit written as a SHA in another step is ignored.
 - **Lockfile.** For a step that `.github/workflows/actions.lock` covers in an onboarded workflow, GitHub runs the locked commit, not the ref as written. `impostor-commit` and `stale-action-refs` check that locked commit, and the message names the lockfile. `ref-confusion` still checks the ref as written, because the ref decides which commit the next lock records. A SHA-256 locked commit is not checked.
 

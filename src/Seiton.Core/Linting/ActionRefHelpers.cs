@@ -140,6 +140,25 @@ internal static class ActionRefHelpers
         return true;
     }
 
+    /// <summary>
+    /// Whether <paramref name="owner"/> and <paramref name="repo"/> use only the characters GitHub allows in account and
+    /// repository names. They go into API request paths unescaped, and the request URI turns <c>\</c> into <c>/</c> and
+    /// removes <c>.</c> and <c>..</c> segments, so another name can send the request to another repository.
+    /// </summary>
+    internal static bool IsGitHubOwnerAndRepo(string owner, string repo)
+    {
+        return owner.Length > 0
+            && !owner.AsSpan().ContainsAnyExcept(GitHubOwnerChars)
+            && repo.Length > 0
+            && repo is not ("." or "..")
+            && !repo.AsSpan().ContainsAnyExcept(GitHubRepoChars);
+    }
+
+    /// <summary>Letters, digits and <c>-</c>. Managed user accounts add <c>_</c>.</summary>
+    private static readonly SearchValues<char> GitHubOwnerChars = SearchValues.Create("-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz");
+
+    private static readonly SearchValues<char> GitHubRepoChars = SearchValues.Create("-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz");
+
     /// <summary>First two path segments as separate strings (case preserved), for API / resolution.</summary>
     internal static bool TrySplitOwnerRepoFromActionPath(ReadOnlySpan<byte> actionPath, out string owner, out string repo)
     {

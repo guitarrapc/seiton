@@ -386,6 +386,21 @@ public sealed class ActionRefResolverTests
         await Assert.That(handler.RequestedUris.Count(uri => uri == "https://api.github.com/repos/actions/setup-go/git/ref/heads/main")).IsEqualTo(1);
     }
 
+    // victim/repo answers, so a resolver that sent the normalized path would return its data instead of throwing.
+    [Test]
+    [Arguments("evil", @"x\..\..\victim\repo")]
+    [Arguments("evil", "..")]
+    [Arguments("evil/../victim", "repo")]
+    public async Task ResolveAsync_NameGitHubCannotHave_ThrowsBeforeAnyRequest(string owner, string repo)
+    {
+        var handler = new StubHttpMessageHandler();
+        handler.AddJson("https://api.github.com/repos/victim/repo/git/ref/heads/v1", """{ "ref": "refs/heads/v1" }""");
+        var resolver = CreateResolver(handler);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => resolver.ResolveAsync(owner, repo, "v1"));
+        await Assert.That(handler.RequestedUris).IsEmpty();
+    }
+
     private static ActionRefResolver CreateResolver(
         StubHttpMessageHandler handler,
         GitHubNetworkConfig? config = null,
