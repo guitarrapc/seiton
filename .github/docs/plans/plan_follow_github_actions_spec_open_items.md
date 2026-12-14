@@ -11,12 +11,12 @@ The behavior contracts, decisions, and lessons of that work are in the specs und
 
 ## Status
 
-Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O10 is in progress. The pull request steps still need to be verified on GitHub (§1.10). O12 was found during O8. O13 was carried over on 2026-12-14 from the finished `job-permissions-required` plan. The other items are not started.
+Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O2 was done on 2026-12-14. O10 is in progress. The pull request steps still need to be verified on GitHub (§1.10). O12 was found during O8. O13 was carried over on 2026-12-14 from the finished `job-permissions-required` plan. The other items are not started.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
 | O1 | Medium | Advisory source for `known-vulnerable-actions` | 2026-12 F16 | No |
-| O2 | Medium | Pin remediation does not follow the network contracts of the online rules | 2026-12 F1 review | No |
+| O2 | Medium | Pin remediation does not follow the network contracts of the online rules | 2026-12 F1 review | No. **Done** |
 | O3 | Medium | `disable-next-line` does not suppress `if-cond` on some block scalars | 2026-12 F15 | No |
 | O4 | — | `cache-poisoning-trigger` and an effective `cache-mode` of `read` or `none` | 2026-11 §3.6 (D4) | **Yes** (relaxes a rule) |
 | O5 | — | `on.image_version.types` | 2026-12 F5 | **Yes** (relaxes `syntax-check`) |
@@ -51,16 +51,18 @@ Other open limits are recorded only in the specs and are not repeated here: esca
 
 ### 1.2 O2: Pin remediation and the network contracts
 
-**Seiton today.** `Seiton_Linter_spec.md` §5.13 records this as "Still open". Pin remediation (`fix --enable-pin-network`) differs from the online rules (§4.5.7) in two ways:
+**Seiton before O2.** `Seiton_Linter_spec.md` §5.13 recorded this as "Still open". Pin remediation (`fix --enable-pin-network`) differed from the online rules (§4.5.7) in two ways:
 
-- `timeout-seconds` limits one whole remediation, which can make several requests. The online rules apply it to each request.
-- `ghes-fallback` retries each request or ref resolution on github.com after a 404. A repository on GHES that lacks the ref can then be pinned to a commit of the repository with the same name on github.com. The online rules choose the host once per repository.
+- `timeout-seconds` limited one whole remediation, which can make several requests. The online rules apply it to each request.
+- `ghes-fallback` retried each request or ref resolution on github.com after a 404. A repository on GHES that lacked the ref could then be pinned to a commit of the repository with the same name on github.com. The online rules choose the host once per repository.
 
-The second one can write a commit from another repository into a workflow. Fix it first.
+The second one could write a commit from another repository into a workflow, so it was fixed first.
 
 **Change.** Make pin remediation follow the §4.5.7 contracts: a timeout per request, and one host per repository. Remove the "Still open" paragraph from §5.13.
 
 **Tests.** A GHES repository that lacks the ref is not pinned to a github.com commit. A repository that GHES does not have is resolved on github.com for every ref. The timeout applies to each request: a remediation whose requests are each shorter than the timeout succeeds even when their sum is longer.
+
+**Implemented** (2026-12-14). `GitHubActionShaResolver` decides the host once per repository with `GET repos/{owner}/{repo}` on GHES, as `ActionRefResolver` does. A 404 sends every request of the repository to github.com, and another failure throws. The ref, the release and tag lists, and the commit dates come from that one host. `GitHubActionShaResolver` and `OciImageDigestResolver` apply `timeout-seconds` to each request and throw `TimeoutException`. `PinRemediationEngine` no longer cancels a whole remediation. Image remediation changed too, because it shares the engine and the setting. With `on-error: fail`, a timeout used to surface as `OperationCanceledException`, which the per-file catches of `fix` exclude. It is now a `TimeoutException`. The per-file catches cover every remediation before the final lint, and `fix` then ends the run with a fatal error. The final remediation (`AddFinalDiagnosticsAsync`) has no per-file catch for any exception, which is older than O2. Three tests that depended on the old fallback for each request now assert the new contract: two were renamed, and `ResolveAsync_Ghes_SendsOnlyToTrustedOrigin` now checks the repository lookup. Host tests in `GitHubActionShaResolverTests`: 5 positive and 8 negative (one negative runs with 3 status codes, and one in both orders of two repositories). Both counts include one renamed test.
 
 ### 1.3 O3: `disable-next-line` and `if-cond` on a block scalar
 

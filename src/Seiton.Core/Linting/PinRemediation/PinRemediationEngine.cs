@@ -94,24 +94,16 @@ public sealed class PinRemediationEngine(
             return new RemediationOutcome(diagnostic, RemediationStatus.None);
         }
 
-        var timeout = _networkConfig.TimeoutSeconds > 0
-            ? TimeSpan.FromSeconds(_networkConfig.TimeoutSeconds)
-            : Timeout.InfiniteTimeSpan;
-
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        if (timeout != Timeout.InfiniteTimeSpan)
-        {
-            cts.CancelAfter(timeout);
-        }
-
+        // network.timeout-seconds limits each request, so the resolvers apply it (§4.5.7). A remediation of several
+        // requests can take longer in all.
         try
         {
             if (diagnostic.RuleId == UsesRuleId)
             {
-                return await RemediateUnpinnedUsesAsync(diagnostic, utf8Yaml, cts.Token);
+                return await RemediateUnpinnedUsesAsync(diagnostic, utf8Yaml, cancellationToken);
             }
 
-            return await RemediateUnpinnedImageAsync(diagnostic, utf8Yaml, cts.Token);
+            return await RemediateUnpinnedImageAsync(diagnostic, utf8Yaml, cancellationToken);
         }
         catch when (_networkConfig.OnError == NetworkErrorMode.Skip)
         {

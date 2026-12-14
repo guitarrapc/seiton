@@ -237,6 +237,73 @@ public sealed class PinRemediationEngineTests
             .IsEqualTo("fixable with --fix --enable-pin-network\npinning skipped: no eligible tag satisfies fix.pinning.min-age-days=14");
     }
 
+    // The stub stands for a whole remediation: one call of 1.5 s against timeout-seconds of 1. The resolvers limit
+    // each request, so the engine must not cancel a remediation that takes longer than the setting in all.
+    [Test]
+    public async Task RemediateAsync_RemediationLongerThanTimeout_IsNotCanceled()
+    {
+        var source = Encoding.UTF8.GetBytes("steps:\n  - uses: actions/checkout@v4\n");
+        var diagnostics = new[]
+        {
+            new Diagnostic(
+                DiagnosticSeverity.Warning,
+                "not pinned",
+                new TextRange(0, source.Length, 1, 1, 2, 30),
+                RuleId: "unpinned-uses",
+                Metadata: PinDiagnosticMetadata.ForUsesRef("actions/checkout@v4")),
+        };
+        var actionResolver = new DelegateActionShaResolver(async (_, _, _, cancellationToken) =>
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(1500), cancellationToken);
+            return ActionShaResolution.Resolved("0123456789abcdef0123456789abcdef01234567", "v4");
+        });
+        var engine = new PinRemediationEngine(
+            actionResolver,
+            null,
+            new FixPinningConfig { EnableNetwork = true },
+            new FixImagesConfig(),
+            new NetworkConfig { TimeoutSeconds = 1 });
+
+        var result = await engine.RemediateAsync(diagnostics, source);
+
+        await Assert.That(result.ResolvedCount).IsEqualTo(1);
+        await Assert.That(result.FailedCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task RemediateAsync_RequestTimeout_SkipCountsFailed_FailThrows()
+    {
+        var source = Encoding.UTF8.GetBytes("steps:\n  - uses: actions/checkout@v4\n");
+        var diagnostics = new[]
+        {
+            new Diagnostic(
+                DiagnosticSeverity.Warning,
+                "not pinned",
+                new TextRange(0, source.Length, 1, 1, 2, 30),
+                RuleId: "unpinned-uses",
+                Metadata: PinDiagnosticMetadata.ForUsesRef("actions/checkout@v4")),
+        };
+        var actionResolver = new DelegateActionShaResolver((_, _, _, _) => throw new TimeoutException("request timed out"));
+
+        var skip = new PinRemediationEngine(
+            actionResolver,
+            null,
+            new FixPinningConfig { EnableNetwork = true },
+            new FixImagesConfig(),
+            new NetworkConfig { TimeoutSeconds = 1, OnError = NetworkErrorMode.Skip });
+        var skipped = await skip.RemediateAsync(diagnostics, source);
+        await Assert.That(skipped.FailedCount).IsEqualTo(1);
+        await Assert.That(skipped.Diagnostics[0].Fix.HasValue).IsFalse();
+
+        var fail = new PinRemediationEngine(
+            actionResolver,
+            null,
+            new FixPinningConfig { EnableNetwork = true },
+            new FixImagesConfig(),
+            new NetworkConfig { TimeoutSeconds = 1, OnError = NetworkErrorMode.Fail });
+        await Assert.ThrowsAsync<TimeoutException>(() => fail.RemediateAsync(diagnostics, source));
+    }
+
     private sealed class DelegateActionShaResolver(
         Func<string, string, string, CancellationToken, Task<ActionShaResolution>> impl) : IActionShaResolver
     {

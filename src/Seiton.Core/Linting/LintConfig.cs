@@ -468,7 +468,7 @@ public sealed record GitHubNetworkConfig
 {
     /// <summary>Gets the GitHub Enterprise Server API URL, if using GHES.</summary>
     public string? GhesApiUrl { get; init; }
-    /// <summary>Gets whether to fall back to the public GitHub API when GHES fails.</summary>
+    /// <summary>Gets whether a repository that GHES answers 404 for is read from the public GitHub API. The host is decided once per repository.</summary>
     public bool GhesFallback { get; init; }
 }
 

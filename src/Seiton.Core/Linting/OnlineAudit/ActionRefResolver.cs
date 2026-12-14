@@ -42,7 +42,7 @@ public readonly record struct ActionRefResolution(
     bool IsTagListComplete = true);
 
 /// <summary>Default implementation of <see cref="IActionRefResolver"/> using the GitHub REST API.</summary>
-/// <param name="requestTimeout">The limit of each request (<c>network.timeout-seconds</c>), or null for none. A request over it throws <see cref="TimeoutException"/>.</param>
+/// <param name="requestTimeout">The limit of each request (<c>network.timeout-seconds</c>), or null to add none. A request over it throws <see cref="TimeoutException"/>. The <see cref="HttpClient.Timeout"/> of <paramref name="httpClient"/> still applies.</param>
 /// <param name="trustedGhesApiUrl">The GHES API URL from <c>GITHUB_API_URL</c>, or null. A request to another GHES host throws before it is sent: see <see cref="GitHubApiOriginPolicy.EnsureTrustedOrigin"/>.</param>
 public sealed class ActionRefResolver(HttpClient httpClient, GitHubNetworkConfig githubConfig, TimeSpan? requestTimeout = null, string? trustedGhesApiUrl = null) : IActionRefResolver
 {
