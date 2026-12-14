@@ -1,4 +1,5 @@
 ﻿using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Seiton.Core.Linting.Lockfile;
 using Seiton.Core.Linting.PinRemediation;
@@ -160,6 +161,12 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
             return;
         }
 
+        if (TryGetInvalidNameHelp(parsedJob.ActionPath, out var nameHelp))
+        {
+            AddJobWarning(job, $"jobs.'{jobId}'.uses '{usesText}' is not pinned to a full-length commit SHA", usesRefLocation, nameHelp);
+            return;
+        }
+
         var url = ActionRefHelpers.BuildGitHubUrl(usesText);
         var urlSuffix = url is not null ? $". see {url}" : "";
         var help = BuildOwnerHintOnce(parsedJob.ActionPath);
@@ -272,6 +279,13 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         {
             var location = BuildRefLocation(usesRef.Slice, uses, Config.Utf8Yaml, usesLocation);
             AddStepWarning(step, $"'{usesRef.Decode()}' is not pinned to a full-length commit SHA", location, EscapedUsesHelp);
+            return;
+        }
+
+        if (TryGetInvalidNameHelp(parsedStep.ActionPath, out var nameHelp))
+        {
+            var location = BuildRefLocation(usesRef.Slice, uses, Config.Utf8Yaml, usesLocation);
+            AddStepWarning(step, $"'{usesRef.Decode()}' is not pinned to a full-length commit SHA", location, nameHelp);
             return;
         }
 
@@ -465,6 +479,22 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         _lastDecodedUsesText = usesText;
         decodedUsesText = usesText;
         return msg;
+    }
+
+    /// <summary>
+    /// Pin remediation and the lockfile cannot look up a name that GitHub does not allow, so such a <c>uses:</c> gets
+    /// the reason instead of the pin hint.
+    /// </summary>
+    private static bool TryGetInvalidNameHelp(ReadOnlySpan<byte> actionPath, [NotNullWhen(true)] out string? help)
+    {
+        if (!TryParseOwnerRepoSegments(actionPath, out var owner, out var repo) || IsGitHubOwnerAndRepo(owner, repo))
+        {
+            help = null;
+            return false;
+        }
+
+        help = $"'{Encoding.UTF8.GetString(owner)}/{Encoding.UTF8.GetString(repo)}' is not a GitHub repository name, so it cannot be pinned";
+        return true;
     }
 
     private void ValidateLocalActionResolution(StepRef step, ReadOnlySpan<byte> uses, TextRange location)

@@ -2991,7 +2991,7 @@ gh actions-lock .github/workflows/ci.yml   # one workflow
 
 - Network remediation requires connectivity/API quota and is more reliable with `GITHUB_TOKEN` set. Verify that resolved SHAs match the intended release line and policy before merge.
 - When the same unpinned action appears in multiple steps or jobs, `--fix --enable-pin-network` pins each occurrence independently.
-- `--enable-pin-network` skips a `uses:` whose owner or repository has characters that GitHub does not allow in those names, and the `help:` line says so.
+- A `uses:` whose owner or repository has characters that GitHub does not allow in those names, such as `owner.name/repo` or `\`, cannot be pinned. The diagnostic has no pin hint, and the `help:` line says why.
 - The version comment is left out where it would break the YAML or become part of the value, such as in `{uses: actions/checkout@v6}` on one line or in a block scalar (`uses: >-`).
 - When [`escaped-uses`](#escaped-uses) reports a quoted `uses:`, rewrite it before using a lockfile or pin fix. Seiton skips lockfile coverage and pin fix suggestions for that spelling.
 - If fix edits from different rules overlap, Seiton applies non-conflicting fixes first and retries remaining fixes on the updated file. If a fix still cannot be applied, the command reports conflicting `rule-id` values and stops on that file.

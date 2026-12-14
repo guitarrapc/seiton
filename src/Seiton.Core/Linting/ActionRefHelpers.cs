@@ -147,17 +147,47 @@ internal static class ActionRefHelpers
     /// </summary>
     internal static bool IsGitHubOwnerAndRepo(string owner, string repo)
     {
-        return owner.Length > 0
-            && !owner.AsSpan().ContainsAnyExcept(GitHubOwnerChars)
-            && repo.Length > 0
-            && repo is not ("." or "..")
-            && !repo.AsSpan().ContainsAnyExcept(GitHubRepoChars);
+        return IsGitHubOwner(owner) && IsGitHubRepo(repo);
+    }
+
+    /// <inheritdoc cref="IsGitHubOwnerAndRepo(string, string)"/>
+    internal static bool IsGitHubOwnerAndRepo(ReadOnlySpan<byte> owner, ReadOnlySpan<byte> repo)
+    {
+        return !owner.IsEmpty
+            && !owner.ContainsAnyExcept(GitHubOwnerChars)
+            && !repo.IsEmpty
+            && !repo.SequenceEqual("."u8)
+            && !repo.SequenceEqual(".."u8)
+            && !repo.ContainsAnyExcept(GitHubRepoChars);
+    }
+
+    internal static bool IsGitHubOwner(string owner)
+    {
+        return owner.Length > 0 && IsAsciiIn(owner, GitHubOwnerChars);
+    }
+
+    internal static bool IsGitHubRepo(string repo)
+    {
+        return repo.Length > 0 && repo is not ("." or "..") && IsAsciiIn(repo, GitHubRepoChars);
+    }
+
+    private static bool IsAsciiIn(string value, SearchValues<byte> allowed)
+    {
+        foreach (var c in value)
+        {
+            if (!char.IsAscii(c) || !allowed.Contains((byte)c))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Letters, digits and <c>-</c>. Managed user accounts add <c>_</c>.</summary>
-    private static readonly SearchValues<char> GitHubOwnerChars = SearchValues.Create("-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz");
+    private static readonly SearchValues<byte> GitHubOwnerChars = SearchValues.Create("-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz"u8);
 
-    private static readonly SearchValues<char> GitHubRepoChars = SearchValues.Create("-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz");
+    private static readonly SearchValues<byte> GitHubRepoChars = SearchValues.Create("-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz"u8);
 
     /// <summary>First two path segments as separate strings (case preserved), for API / resolution.</summary>
     internal static bool TrySplitOwnerRepoFromActionPath(ReadOnlySpan<byte> actionPath, out string owner, out string repo)

@@ -34,6 +34,64 @@ public sealed partial class RuleInterfaceTests
     }
 
     [Test]
+    [Arguments("owner.name/hello-world")]
+    [Arguments(@"evil/x\..\..\victim\repo")]
+    [Arguments("evil/..")]
+    [Arguments(" actions/checkout")]
+    [Arguments("actions/checkout@v7.0.1")]
+    public async Task RuleRegression_UnpinnedUsesRule_NameGitHubCannotHave_ReportsWithoutPinFix(string ownerRepo)
+    {
+        // Single quotes keep `\` and a leading space as written.
+        var yaml = $"""
+            on: push
+            jobs:
+              reuse:
+                uses: '{ownerRepo}/.github/workflows/build.yml@v1'
+              build:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: '{ownerRepo}@v1'
+            """;
+
+        using var result = new LintEngine([new UnpinnedUsesRule()]).Check(Encoding.UTF8.GetBytes(yaml), "workflow.yml");
+        var diagnostics = result.Diagnostics.Where(static x => x.RuleId == "unpinned-uses").ToArray();
+
+        await Assert.That(diagnostics.Length).IsEqualTo(2);
+        foreach (var diagnostic in diagnostics)
+        {
+            await Assert.That(diagnostic.Message).DoesNotContain("--enable-pin-network");
+            await Assert.That(diagnostic.Help).Contains("is not a GitHub repository name");
+            await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)).IsFalse();
+        }
+    }
+
+    // `_` in the owner and `.` in the repository are allowed, so these keep the pin fix.
+    [Test]
+    public async Task RuleRegression_UnpinnedUsesRule_NameGitHubAllows_KeepsPinFix()
+    {
+        var yaml = """
+            on: push
+            jobs:
+              reuse:
+                uses: user_short/my.repo/.github/workflows/build.yml@v1
+              build:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: user_short/my.repo@v1
+            """;
+
+        using var result = new LintEngine([new UnpinnedUsesRule()]).Check(Encoding.UTF8.GetBytes(yaml), "workflow.yml");
+        var diagnostics = result.Diagnostics.Where(static x => x.RuleId == "unpinned-uses").ToArray();
+
+        await Assert.That(diagnostics.Length).IsEqualTo(2);
+        foreach (var diagnostic in diagnostics)
+        {
+            await Assert.That(diagnostic.Message).Contains("--enable-pin-network");
+            await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)).IsTrue();
+        }
+    }
+
+    [Test]
     public async Task RuleRegression_UnpinnedUsesRule_SelfRepositoryReferences_NoDiagnostics()
     {
         var yaml = """
@@ -518,9 +576,10 @@ public sealed partial class RuleInterfaceTests
         var warning = result.Diagnostics
             .Single(x => x.RuleId == "unpinned-uses" && x.Severity == DiagnosticSeverity.Warning);
 
+        // GitHub allows no non-ASCII owner, so the help names it as not a repository name instead of suggesting ignore-actions.
         await Assert.That(warning.Help).IsNotNull();
-        await Assert.That(warning.Help!).Contains("äction-org/*");
-        await Assert.That(warning.Help!).DoesNotContain("?ction-org/*");
+        await Assert.That(warning.Help!).Contains("'äction-org/tool' is not a GitHub repository name");
+        await Assert.That(warning.Help!).DoesNotContain("?ction-org");
     }
 
 

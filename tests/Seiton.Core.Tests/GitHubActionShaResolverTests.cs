@@ -35,7 +35,7 @@ public sealed class GitHubActionShaResolverTests
         }
     }
 
-    // victim/repo answers, so a resolver that sent the normalized path would pin to its commit.
+    // The request URI turns the first and last names into repos/victim/repo, which the stub answers with a commit.
     [Test]
     [Arguments("evil", @"x\..\..\victim\repo")]
     [Arguments("evil", "..")]

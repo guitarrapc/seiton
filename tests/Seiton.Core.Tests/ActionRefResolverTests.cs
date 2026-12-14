@@ -386,18 +386,20 @@ public sealed class ActionRefResolverTests
         await Assert.That(handler.RequestedUris.Count(uri => uri == "https://api.github.com/repos/actions/setup-go/git/ref/heads/main")).IsEqualTo(1);
     }
 
-    // victim/repo answers, so a resolver that sent the normalized path would return its data instead of throwing.
+    // The request URI turns the first and last names into repos/victim/repo, which the stub answers.
     [Test]
-    [Arguments("evil", @"x\..\..\victim\repo")]
-    [Arguments("evil", "..")]
-    [Arguments("evil/../victim", "repo")]
-    public async Task ResolveAsync_NameGitHubCannotHave_ThrowsBeforeAnyRequest(string owner, string repo)
+    [Arguments("evil", @"x\..\..\victim\repo", "repo")]
+    [Arguments("evil", "..", "repo")]
+    [Arguments("evil/../victim", "repo", "owner")]
+    [Arguments("owner.name", "hello-world", "owner")]
+    public async Task ResolveAsync_NameGitHubCannotHave_ThrowsBeforeAnyRequest(string owner, string repo, string paramName)
     {
         var handler = new StubHttpMessageHandler();
         handler.AddJson("https://api.github.com/repos/victim/repo/git/ref/heads/v1", """{ "ref": "refs/heads/v1" }""");
         var resolver = CreateResolver(handler);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => resolver.ResolveAsync(owner, repo, "v1"));
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() => resolver.ResolveAsync(owner, repo, "v1"));
+        await Assert.That(exception!.ParamName).IsEqualTo(paramName);
         await Assert.That(handler.RequestedUris).IsEmpty();
     }
 
