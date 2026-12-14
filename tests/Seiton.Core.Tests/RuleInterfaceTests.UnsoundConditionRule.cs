@@ -70,6 +70,7 @@ public sealed partial class RuleInterfaceTests
     [Test]
     [Arguments("\n        |", "\n        |-")]
     [Arguments(" # note\n        |", " # note\n        |-")]
+    [Arguments(" # note\r        |", " # note\r        |-")]
     public async Task UnsoundConditionRule_IndicatorBelowIfKey_ReportsAtKeyAndFixesIndicator(string afterKey, string fixedAfterKey)
     {
         var yaml = $"name: a\ndescription: a\nruns:\n  using: composite\n  steps:\n    - if:{afterKey}\n        ${{{{ true }}}}\n      shell: bash\n      run: echo ok\n";

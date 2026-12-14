@@ -35,8 +35,7 @@ internal static class BlockScalarIndicator
             }
             else if (b == (byte)'#')
             {
-                var lineEnd = source[offset..].IndexOf((byte)'\n');
-                offset = lineEnd < 0 ? source.Length : offset + lineEnd;
+                offset = SkipComment(source, offset);
             }
             else if (b is (byte)'!' or (byte)'&')
             {
@@ -56,8 +55,10 @@ internal static class BlockScalarIndicator
             return null;
         }
 
-        var lastLineBreak = source[..offset].LastIndexOf((byte)'\n');
-        var line = key.StartLine + source[..offset].Count((byte)'\n');
+        // CRLF, LF, and a lone CR each end a line.
+        var before = source[..offset];
+        var lastLineBreak = before.LastIndexOfAny((byte)'\r', (byte)'\n');
+        var line = key.StartLine + before.Count((byte)'\n') + before.Count((byte)'\r') - before.Count("\r\n"u8);
         var column = lastLineBreak < 0 ? key.StartColumn + offset : offset - lastLineBreak;
         return new TextRange(key.Start + offset, 1, line, column, line, column + 1);
     }
@@ -84,8 +85,7 @@ internal static class BlockScalarIndicator
             }
             else if (b == (byte)'#')
             {
-                var lineEnd = source[offset..].IndexOf((byte)'\n');
-                offset = lineEnd < 0 ? source.Length : offset + lineEnd;
+                offset = SkipComment(source, offset);
             }
             else
             {
@@ -94,6 +94,13 @@ internal static class BlockScalarIndicator
         }
 
         return -1;
+    }
+
+    /// <summary>The offset of the line break that ends the comment at <paramref name="offset"/>. A lone CR ends a line too.</summary>
+    private static int SkipComment(ReadOnlySpan<byte> source, int offset)
+    {
+        var lineEnd = source[offset..].IndexOfAny((byte)'\r', (byte)'\n');
+        return lineEnd < 0 ? source.Length : offset + lineEnd;
     }
 
     private static int SkipKeyText(ReadOnlySpan<byte> source)

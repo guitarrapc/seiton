@@ -1570,6 +1570,7 @@ public sealed partial class RuleInterfaceTests
     [Arguments("\"if\": |", 4)]
     [Arguments("'if': |-", 4)]
     [Arguments("\"i\\x66\": |", 4)]
+    [Arguments("? if # note\r    : |", 4)]
     [Arguments("? if # note : |\n    : x ${{ github.event_name == 'push' }}", 5)]
     [Arguments("? if # note : |\n    :\n      x ${{ github.event_name == 'push' }}", 6)]
     public async Task IfCond_KeySpelling_ReportsOnSeparatorOfYaml(string ifEntry, int line)
@@ -1624,6 +1625,7 @@ public sealed partial class RuleInterfaceTests
     [Arguments(" # note\n      |")]
     [Arguments("\n      # note\n      |")]
     [Arguments("\n      !!str |-")]
+    [Arguments(" # note\r      |")]
     public async Task DisableNextLine_BlockScalarIndicatorBelowIfKey_SuppressesIfCond(string afterKey)
     {
         static string Workflow(string afterKey, string comment) => $$$"""
