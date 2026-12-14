@@ -11,7 +11,7 @@ The behavior contracts, decisions, and lessons of that work are in the specs und
 
 ## Status
 
-Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O2 was done on 2026-12-14. O10 is in progress. The pull request steps still need to be verified on GitHub (§1.10). O12 was found during O8. The other items are not started.
+Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O2 was done on 2026-12-14. O10 is in progress. The pull request steps still need to be verified on GitHub (§1.10). O12 was found during O8. O13 was carried over on 2026-12-14 from the finished `job-permissions-required` plan. The other items are not started.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
@@ -27,6 +27,7 @@ Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O2 
 | O10 | Medium | Verify the weekly update workflow's push and pull request steps | 2026-12 F7 | No. Defects fixed. GitHub verification is pending |
 | O11 | Low | Migrate the update workflow from `app-id` to `client-id` | 2026-12 F14 | No. **Done** |
 | O12 | Low | README walkthrough step 3 passes a config file that step 4 creates | Found during O8 | **Yes** (how to restructure the walkthrough) |
+| O13 | Medium | Permissions of OIDC actions for the `job-permissions-required` fix | `job-permissions-required` plan, follow-up | No |
 
 Other open limits are recorded only in the specs and are not repeated here: escaped scalars in `Seiton_Parser_spec.md` §2.6 ("Still open"). Confirm the scope with the owner before work on them starts.
 
@@ -168,6 +169,14 @@ Step 3 runs `seiton --fix --enable-pin-network -c samples/readme/.github/seiton.
 
 **Decision needed.** Possible changes: run steps 3 and 4 from `samples/readme` so that `.github/seiton.yaml` is discovered there, or move `seiton init` before step 3 and show the diagnostics with the starter config.
 
+### 1.13 O13: Permissions of OIDC actions for the `job-permissions-required` fix
+
+The `job-permissions-required` fix now keeps every workflow-level scope (`Seiton_Linter_spec.md` §8.4). A job that needs a scope and declares it nowhere still gets `{}`: no workflow-level block, and an action that `PopularActions` does not know. `RequiredPermissions` lists only `actions/checkout`, `actions/stale`, `pypa/gh-action-pypi-publish`, and `reviewdog/action-actionlint`. An OIDC login, such as `aws-actions/configure-aws-credentials`, then fails when the workflow runs.
+
+**To do.** Add `id-token: write` to `RequiredPermissions` for the OIDC actions `aws-actions/configure-aws-credentials`, `azure/login`, and `google-github-actions/auth`, through the `Seiton.Update` pipeline (`supplemental-required-permissions.json`). Check in each action's documentation which inputs need the token. For example, `aws-actions/configure-aws-credentials` uses OIDC only when it gets no access keys. Decide whether the table can depend on inputs, or whether a scope that some uses do not need is acceptable.
+
+The plan that this item comes from was removed on 2026-12-14, after its work was done. [Last version](https://github.com/guitarrapc/seiton/blob/81089f7db854809e4e7598b743aa17aed64055d6/.github/docs/plans/plan_job_permissions_preserve_workflow_level.md)
+
 ## 2. Order
 
 | Step | Content | Why here |
@@ -175,7 +184,7 @@ Step 3 runs `seiton --fix --enable-pin-network -c samples/readme/.github/seiton.
 | 1 | O10 | Confirms that the weekly update can deliver data |
 | 2 | O2 | With `ghes-fallback`, can write a commit from another repository |
 | 3 | O3 | Documented suppression does not work |
-| 4 | O1 | Needs the design questions answered |
+| 4 | O1, O13 | O1 needs the design questions answered. O13: the fix still breaks OIDC jobs that declare no permissions |
 | 5 | O4, O5, O12 | After the owner decides |
 | 6 | O7, O9 | Rare inputs or new findings |
 
