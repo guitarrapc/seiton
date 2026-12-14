@@ -11,7 +11,7 @@ The behavior contracts, decisions, and lessons of that work are in the specs und
 
 ## Status
 
-Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O2 was done on 2026-12-14, and O3 on 2026-12-15. O10 is in progress. The pull request steps still need to be verified on GitHub (§1.10). O12 was found during O8. O13 was carried over on 2026-12-14 from the finished `job-permissions-required` plan. The other items are not started.
+Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O2 was done on 2026-12-14, and O3 on 2026-12-15. O10 was verified on GitHub on 2026-12-14 (§1.10). O12 was found during O8. O13 was carried over on 2026-12-14 from the finished `job-permissions-required` plan. The other items are not started.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
@@ -24,7 +24,7 @@ Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O2 
 | O7 | Low | Trailing line of spaces indented deeper than the block scalar | 2026-12 F15 review | No |
 | O8 | Low | Stale examples in user-facing documents | 2026-12 F9, F14 | No. **Done** |
 | O9 | Low | Known limits of `outdated-action-runner` | 2026-12 F2 | No |
-| O10 | Medium | Verify the weekly update workflow's push and pull request steps | 2026-12 F7 | No. Defects fixed. GitHub verification is pending |
+| O10 | Medium | Verify the weekly update workflow's push and pull request steps | 2026-12 F7 | No. **Done** |
 | O11 | Low | Migrate the update workflow from `app-id` to `client-id` | 2026-12 F14 | No. **Done** |
 | O12 | Low | README walkthrough step 3 passes a config file that step 4 creates | Found during O8 | **Yes** (how to restructure the walkthrough) |
 | O13 | Medium | Permissions of OIDC actions for the `job-permissions-required` fix | `job-permissions-required` plan, follow-up | No |
@@ -157,7 +157,12 @@ The empty `gh pr list --jq '.[0].number'` result was also checked: it prints not
 
 Only runs from `main` can publish to the update branch. The update job runs one instance at a time and fetches the current `main` tip at checkout. This keeps overlapping runs from publishing results out of order or updating a pull request with another run's report.
 
-**Still to do.** On GitHub, run the workflow with a generated-data change and no open update pull request. Leave the new pull request open and rerun the workflow to verify that it updates the same pull request. To test with a deliberately stale file, use an isolated repository with the same workflow, an installed GitHub App and its configured secrets, and a `generated-data` label.
+**Verified** (2026-12-14). Both checks ran on GitHub with real generated-data changes and no open update pull request:
+
+- Manual run 49360809489 pushed `automation/generated-data-update` and opened #266. Every step succeeded.
+- Rerun 49368131676, with #266 still open and the branch still present, pushed with the `ls-remote` lease and updated #266 (head `58626508` to `2588905f`). It opened no second pull request.
+
+The first manual dispatch failed with HTTP 403 because the owner's token could not run workflows. The owner added the permission. The workflow itself did not change.
 
 ### 1.11 O11: `app-id` in this repository's workflow
 
