@@ -671,31 +671,31 @@ Official container images are published to GHCR for `linux/amd64` and `linux/arm
 Available tags include:
 
 - `ghcr.io/guitarrapc/seiton:latest`
-- `ghcr.io/guitarrapc/seiton:1.9.0`
-- `ghcr.io/guitarrapc/seiton:v1.9.0`
+- `ghcr.io/guitarrapc/seiton:1.10.0`
+- `ghcr.io/guitarrapc/seiton:v1.10.0`
 
 To confirm the image works:
 
 ```sh
-docker run --rm ghcr.io/guitarrapc/seiton:v1.9.0 version
+docker run --rm ghcr.io/guitarrapc/seiton:v1.10.0 version
 ```
 
 Lint all workflow files (read-only mount):
 
 ```sh
-docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.9.0
+docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.10.0
 ```
 
 Lint a specific file:
 
 ```sh
-docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.9.0 .github/workflows/ci.yml
+docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.10.0 .github/workflows/ci.yml
 ```
 
 Apply fixes (omit `:ro` — writable mount is required):
 
 ```sh
-docker run --rm -v "$PWD:/repo" ghcr.io/guitarrapc/seiton:v1.9.0 --fix
+docker run --rm -v "$PWD:/repo" ghcr.io/guitarrapc/seiton:v1.10.0 --fix
 ```
 
 > `--fix --dry-run` and `--fix --check` do not write files, so `:ro` is fine for those.
@@ -723,7 +723,7 @@ Pin a specific version:
 ```yaml
 - uses: guitarrapc/setup-seiton@92f424f8dae8130d8f6299c74716356437d746ba # v1.0.2
   with:
-    seiton-version: 1.9.0
+    seiton-version: 1.10.0
 ```
 
 ### .NET tool (dnx)
@@ -737,10 +737,10 @@ Use this when the .NET SDK 10.0 or later is available and you do not want to add
 - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
   with:
     dotnet-version: 10.0.x
-- run: dnx --yes seiton@1.9.0 -- --include-actions
+- run: dnx --yes seiton@1.10.0 -- --include-actions
 ```
 
-On Windows runners, use `dotnet tool exec --yes seiton@1.9.0` instead of `dnx`. See [.NET Tool](installation.md#net-tool) for the reason.
+On Windows runners, use `dotnet tool exec --yes seiton@1.10.0` instead of `dnx`. See [.NET Tool](installation.md#net-tool) for the reason.
 
 ### Docker
 
@@ -779,7 +779,7 @@ jobs:
 
       - uses: guitarrapc/setup-seiton@92f424f8dae8130d8f6299c74716356437d746ba # v1.0.2
         with:
-          seiton-version: 1.9.0
+          seiton-version: 1.10.0
 
       - name: Run seiton
         run: seiton --format sarif > seiton.sarif
@@ -821,7 +821,7 @@ jobs:
           persist-credentials: false
 
       - name: Run seiton in Docker
-        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.9.0 --format sarif > seiton.sarif
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/guitarrapc/seiton:v1.10.0 --format sarif > seiton.sarif
 
       - name: Upload SARIF
         uses: github/codeql-action/upload-sarif@03e4368ac7daa2bd82b3e85262f3bf87ee112f57 # v3.36.0
