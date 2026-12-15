@@ -461,4 +461,48 @@ public sealed class CliConfigBridgeTests
         Directory.CreateDirectory(dir);
         return dir;
     }
+
+    // Only GITHUB_API_URL names a GHES host that Seiton may contact. The runner sets it, so a fork cannot change it.
+    // A config file can come from the linted repository, even one named with --config, so the error does not suggest it.
+    [Test]
+    public async Task GetUntrustedGhesHostError_SuggestsOnlyGitHubApiUrl()
+    {
+        var config = new Seiton.Core.Linting.LintConfig
+        {
+            Network = new Seiton.Core.Linting.NetworkConfig
+            {
+                GitHub = new Seiton.Core.Linting.GitHubNetworkConfig { GhesApiUrl = "https://ghes.example/api/v3" },
+            },
+        };
+
+        var error = CliConfigBridge.GetUntrustedGhesHostError(config, trustedGhesApiUrl: null);
+
+        await Assert.That(error).IsNotNull();
+        await Assert.That(error!).StartsWith("error: ");
+        await Assert.That(error!).Contains("GITHUB_API_URL");
+        await Assert.That(error!).DoesNotContain("--config");
+    }
+
+    // The answers of a host that GITHUB_API_URL does not name cannot be trusted, with or without a token, so the
+    // command stops before it sends anything.
+    [Test]
+    [Arguments("https://ghes.example/api/v3", null, true)]
+    [Arguments("https://ghes.example/api/v3", "https://other.example/api/v3", true)]
+    [Arguments("https://ghes.example/api/v3", "https://ghes.example/api/v3", false)]
+    [Arguments(null, null, false)]
+    [Arguments("", "https://ghes.example/api/v3", false)]
+    public async Task GetUntrustedGhesHostError_OnlyWhenGitHubApiUrlDoesNotNameTheHost(string? ghesApiUrl, string? trusted, bool expectError)
+    {
+        var config = new Seiton.Core.Linting.LintConfig
+        {
+            Network = new Seiton.Core.Linting.NetworkConfig
+            {
+                GitHub = new Seiton.Core.Linting.GitHubNetworkConfig { GhesApiUrl = ghesApiUrl },
+            },
+        };
+
+        var error = CliConfigBridge.GetUntrustedGhesHostError(config, trusted);
+
+        await Assert.That(error is not null).IsEqualTo(expectError);
+    }
 }

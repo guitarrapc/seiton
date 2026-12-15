@@ -118,6 +118,13 @@ internal sealed class FakeYamlStreamReader : IYamlStreamReader
 
     public bool IsExplicitNull() => IsValidIndex && _events[_index].Tag == ScalarTag.Null && _events[_index].ExplicitNull;
 
+    // The fake events have no anchors or aliases.
+    public int AnchorAndAliasCountBeforeCurrent => 0;
+
+    public bool IsInAnchoredNode => false;
+
+    public TextPosition CurrentSourceStart => CurrentStart;
+
     public TextPosition ComputePositionFromOffset(int offset)
     {
         // FakeYamlStreamReader events already carry correct positions, but honour the same

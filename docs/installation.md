@@ -82,7 +82,7 @@ If you already use [GitHub CLI](https://cli.github.com/), you can download and v
 Example for Linux x64:
 
 ```sh
-version=v1.6.1
+version=v1.9.0
 asset=seiton-linux-amd64.tar.gz
 gh release download -R guitarrapc/seiton "$version" -p "$asset"
 tar xzf "$asset"
@@ -107,16 +107,18 @@ Use the [`guitarrapc/setup-seiton`](https://github.com/guitarrapc/setup-seiton) 
 
 ```yaml
 - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-- uses: guitarrapc/setup-seiton@v1
+  with:
+    persist-credentials: false
+- uses: guitarrapc/setup-seiton@92f424f8dae8130d8f6299c74716356437d746ba # v1.0.2
 - run: seiton
 ```
 
 Install a specific version:
 
 ```yaml
-- uses: guitarrapc/setup-seiton@v1
+- uses: guitarrapc/setup-seiton@92f424f8dae8130d8f6299c74716356437d746ba # v1.0.2
   with:
-    seiton-version: 1.6.1
+    seiton-version: 1.9.0
 ```
 
 See [usage](usage.md#github-actions) for full CI examples, including Docker and SARIF upload.
@@ -129,8 +131,8 @@ Official multi-architecture container images are published to GHCR for `linux/am
 
 ```sh
 docker pull ghcr.io/guitarrapc/seiton:latest
-docker pull ghcr.io/guitarrapc/seiton:1.6.1
-docker pull ghcr.io/guitarrapc/seiton:v1.6.1
+docker pull ghcr.io/guitarrapc/seiton:1.9.0
+docker pull ghcr.io/guitarrapc/seiton:v1.9.0
 ```
 
 Lint the workflow files in the current directory:
@@ -195,8 +197,8 @@ seiton version
 Example output:
 
 ```text
-seiton 1.6.1
-built with .NET 10.0.8, win-x64
+seiton 1.9.0
+built with .NET 10.0.15, win-x64
 ```
 
 ---

@@ -90,10 +90,20 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
             return false;
         }
 
-        var replacement = BuildReplacementText(persistCredentialsNode, utf8Yaml);
-        fix = new DiagnosticFix(
-            $"set with.{PersistCredentialsKey} to false; {FixHint}",
-            [new TextEdit(persistCredentialsNode.Slice.Offset, persistCredentialsNode.Slice.Length, replacement)]);
+        TextEdit edit;
+        if (persistCredentialsNode.Slice.Length == 0 && !persistCredentialsNode.Quoted)
+        {
+            if (!Utf8YamlLineHelpers.TryBuildNullValueEdit(utf8Yaml, persistCredentialsNode, "false", out edit))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            edit = new TextEdit(persistCredentialsNode.Slice.Offset, persistCredentialsNode.Slice.Length, BuildReplacementText(persistCredentialsNode, utf8Yaml));
+        }
+
+        fix = new DiagnosticFix($"set with.{PersistCredentialsKey} to false; {FixHint}", [edit]);
         return true;
     }
 
@@ -106,8 +116,15 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
             return false;
         }
 
+        if (Utf8YamlLineHelpers.IsScalarInFlowCollection(utf8Yaml, actionExec.Uses))
+        {
+            return false;
+        }
+
+        var usesSlice = actionExec.Uses.Slice;
+
         var lineStarts = Config.GetLineStarts();
-        var usesLine = Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, lineStarts, actionExec.Uses.Slice.Offset);
+        var usesLine = Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, lineStarts, usesSlice.Offset);
         if (usesLine < 1)
         {
             return false;
@@ -124,7 +141,7 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
         if (actionExec.Inputs.Count > 0)
         {
             var withLine = Utf8YamlLineHelpers.FindLineWithKey(utf8Yaml, lineStarts, Math.Max(usesLine + 1, 1), stepEndLine, keyIndent, "with:"u8);
-            if (withLine < 0 || LineContainsFlowMappingAt(utf8Yaml, lineStarts, withLine, keyIndent))
+            if (withLine < 0 || IsAnyInputInFlowCollection(utf8Yaml, actionExec.Inputs))
             {
                 return false;
             }
@@ -143,6 +160,15 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
                 $"insert with.{PersistCredentialsKey}: false; {FixHint}",
                 [new TextEdit(insertOffset, 0, insertText)]);
             return true;
+        }
+
+        // The step has an empty with mapping (with: {}), or a with key whose value is null or is not a mapping. A new
+        // with: block would repeat the key.
+        if (actionExec.Inputs.HasValue
+            || actionExec.UsesKeyRange is not { } usesKey
+            || Utf8YamlLineHelpers.BlockMappingHasKey(utf8Yaml, lineStarts, usesKey.Start, "with"u8))
+        {
+            return false;
         }
 
         var withIndent = keyIndent;
@@ -212,18 +238,16 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
             : baseIndent;
     }
 
-    private static bool LineContainsFlowMappingAt(byte[] utf8Yaml, int[] lineStarts, int lineNumber, string keyIndent)
+    private static bool IsAnyInputInFlowCollection(byte[] utf8Yaml, ActionInputRefMap inputs)
     {
-        var lineStart = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, lineNumber);
-        var lineEnd = lineStart;
-        while (lineEnd < utf8Yaml.Length && utf8Yaml[lineEnd] != (byte)'\n') lineEnd++;
-        if (lineEnd > lineStart && utf8Yaml[lineEnd - 1] == (byte)'\r') lineEnd--;
+        foreach (var pair in inputs)
+        {
+            if (Utf8YamlLineHelpers.IsScalarInFlowCollection(utf8Yaml, pair.Value))
+            {
+                return true;
+            }
+        }
 
-        if (!Utf8YamlLineHelpers.ByteLineHasKeyAtIndent(utf8Yaml, lineStart, lineEnd, keyIndent, "with:"u8))
-            return false;
-
-        for (var i = lineStart; i < lineEnd; i++)
-            if (utf8Yaml[i] == (byte)'{') return true;
         return false;
     }
 
@@ -232,7 +256,8 @@ public sealed class CheckoutPersistCredentialsRule() : RuleBase(RuleId.CheckoutP
         var firstLine = int.MaxValue;
         foreach (var pair in inputs)
         {
-            var line = Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, lineStarts, pair.Value.Slice.Offset);
+            // A value can start on a later line than its key, as a block scalar does.
+            var line = Utf8YamlLineHelpers.FindLineNumberFromOffset(utf8Yaml, lineStarts, pair.Key.Slice.Offset);
             if (line > 0 && line < firstLine)
             {
                 firstLine = line;

@@ -36,6 +36,13 @@ public readonly struct StepData
     public FloatNodeId TimeoutMinutes { get; init; }
 
     public TextRange Range { get; init; }
+
+    /// <summary>
+    /// Source position of the first scalar key of the step (Line 0 = none, also for a step read through an alias). For a
+    /// key that is an alias, the position of the alias. <see cref="Range"/> covers one key or value, which can start on a
+    /// line inside a value, so <c>disable-step</c> finds the dash of the step item in front of this key.
+    /// </summary>
+    public TextPosition FirstKeyStart { get; init; }
 }
 
 /// <summary>Discriminator for step execution kind. <see cref="None"/> represents an absent payload (default ref).</summary>

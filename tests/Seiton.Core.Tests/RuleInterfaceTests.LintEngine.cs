@@ -294,23 +294,32 @@ public sealed partial class RuleInterfaceTests
     }
 
     [Test]
-    public async Task LintEngine_UnpinnedUsesRule_LocalReusableWorkflowWithAtRef_UsesPath()
+    public async Task LintEngine_LocalReusableWorkflowWithAtRef_ReportedOnlyByReusableWorkflow()
     {
         var yaml = NormalizeYaml("""
             on: push
             jobs:
                 deploy:
                     uses: ./.github/workflows/reusable.yml@v1
+                self:
+                    uses: $/.github/workflows/reusable.yml@v1
             """);
 
-        using var result = new LintEngine([new UnpinnedUsesRule()])
+        using var result = new LintEngine([new UnpinnedUsesRule(), new ReusableWorkflowRule()])
             .Check(Encoding.UTF8.GetBytes(yaml), "unpinned-local-ref.yml");
 
-        var diagnostics = result.Diagnostics.Where(x => x.RuleId == "unpinned-uses").ToArray();
-        await Assert.That(diagnostics).Count().IsGreaterThanOrEqualTo(1);
-        // Local @ref warning should use jobs.'<id>'.uses path
-        await Assert.That(diagnostics[0].Message).Contains("jobs.'deploy'.uses");
-        await Assert.That(diagnostics[0].Message).Contains("must not contain '@ref'");
+        string?[] expectedRuleIds = ["reusable-workflow", "reusable-workflow"];
+        await Assert.That(result.Diagnostics.Select(static x => x.RuleId)).IsEquivalentTo(expectedRuleIds);
+
+        // The error points at the '@ref' suffix the user must remove, and says so.
+        var lines = yaml.Split('\n');
+        foreach (var diagnostic in result.Diagnostics)
+        {
+            await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Error);
+            await Assert.That(diagnostic.Message).Contains("must not contain '@ref'");
+            await Assert.That(diagnostic.Message).Contains("remove '@v1'");
+            await Assert.That(diagnostic.Location.StartColumn).IsEqualTo(lines[diagnostic.Location.StartLine - 1].IndexOf('@', StringComparison.Ordinal) + 1);
+        }
     }
 
     [Test]
@@ -384,6 +393,107 @@ public sealed partial class RuleInterfaceTests
             var msgs = result.Diagnostics.Where(x => x.RuleId == "local-action-inputs").Select(x => x.Message).ToArray();
             await Assert.That(msgs.Any(m => m.Contains("unknown local action input 'extra_key'", StringComparison.Ordinal) && m.Contains("optional_input", StringComparison.Ordinal) && m.Contains("required_input", StringComparison.Ordinal))).IsTrue();
             await Assert.That(msgs.Any(m => m.Contains("required input 'required_input' is not set", StringComparison.Ordinal))).IsTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir))
+            {
+                Directory.Delete(rootDir, recursive: true);
+            }
+        }
+    }
+
+    // ./sub starts at the repository root. The workflow directory has a sub/ action without required inputs,
+    // so a base of .github/workflows/ would report nothing.
+    [Test]
+    public async Task LintEngine_LocalActionInputsRule_DotSlashPath_ResolvesFromRepositoryRoot()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-local-action-dotslash-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var workflowsDir = Path.Combine(rootDir, ".github", "workflows");
+        var callerPath = Path.Combine(workflowsDir, "caller.yml");
+
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(rootDir, "sub"));
+            Directory.CreateDirectory(Path.Combine(workflowsDir, "sub"));
+            File.WriteAllText(Path.Combine(rootDir, "sub", "action.yml"), NormalizeYaml("""
+            inputs:
+                token:
+                    required: true
+            runs:
+              using: composite
+              steps:
+                - run: echo hi
+                  shell: bash
+            """), Encoding.UTF8);
+            File.WriteAllText(Path.Combine(workflowsDir, "sub", "action.yml"), NormalizeYaml("""
+            runs:
+              using: composite
+              steps:
+                - run: echo hi
+                  shell: bash
+            """), Encoding.UTF8);
+            File.WriteAllText(callerPath, NormalizeYaml("""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - uses: ./sub
+            """), Encoding.UTF8);
+
+            using var result = new LintEngine([new LocalActionInputsRule()])
+                .Check(File.ReadAllBytes(callerPath), callerPath);
+
+            var msgs = result.Diagnostics.Where(x => x.RuleId == "local-action-inputs").Select(x => x.Message).ToArray();
+            await Assert.That(msgs.Any(m => m.Contains("required input 'token' is not set", StringComparison.Ordinal))).IsTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir))
+            {
+                Directory.Delete(rootDir, recursive: true);
+            }
+        }
+    }
+
+    // The caller path has no .github/, so only the .git root can give ./ its base.
+    // The missing input is reported only after the action is found from that root.
+    [Test]
+    public async Task LintEngine_LocalActionInputsRule_CallerOutsideGithubDirectory_ResolvesFromGitRoot()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-local-action-outside-github-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var callerPath = Path.Combine(rootDir, "templates", "ci.yml");
+
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(rootDir, ".git"));
+            Directory.CreateDirectory(Path.Combine(rootDir, "templates"));
+            Directory.CreateDirectory(Path.Combine(rootDir, "actions", "req"));
+            File.WriteAllText(Path.Combine(rootDir, "actions", "req", "action.yml"), NormalizeYaml("""
+            inputs:
+                token:
+                    required: true
+            runs:
+              using: composite
+              steps:
+                - run: echo hi
+                  shell: bash
+            """), Encoding.UTF8);
+            File.WriteAllText(callerPath, NormalizeYaml("""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - uses: ./actions/req
+            """), Encoding.UTF8);
+
+            using var result = new LintEngine([new LocalActionInputsRule()])
+                .Check(File.ReadAllBytes(callerPath), callerPath);
+
+            var msgs = result.Diagnostics.Where(x => x.RuleId == "local-action-inputs").Select(x => x.Message).ToArray();
+            await Assert.That(msgs.Any(m => m.Contains("required input 'token' is not set", StringComparison.Ordinal))).IsTrue();
         }
         finally
         {
@@ -772,7 +882,67 @@ public sealed partial class RuleInterfaceTests
             using var onDisk = engine.Check(callerYaml, callerPath);
 
             await Assert.That(onDisk.Diagnostics.Where(x => x.RuleId == "local-action-inputs").Select(x => x.Message))
-                .IsEquivalentTo(["unknown local action input 'extra'; declared inputs are: known", "local action uses must not contain '@ref'"]);
+                .IsEquivalentTo(["unknown local action input 'extra'; declared inputs are: known"]);
+        }
+        finally
+        {
+            if (Directory.Exists(rootDir))
+            {
+                Directory.Delete(rootDir, recursive: true);
+            }
+        }
+    }
+
+    // unpinned-uses owns '@ref' on a local action step. It reports it also when the workflow is not on disk.
+    // GitHub rejects '@ref' on '$/', so that is an error. GitHub reads './' and '../' as a workspace path, which an
+    // earlier step can create, so those stay a warning like a missing local path.
+    [Test]
+    public async Task LintEngine_LocalActionWithAtRef_ReportedOnlyByUnpinnedUses()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-local-action-at-ref-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var workflowsDir = Path.Combine(rootDir, ".github", "workflows");
+        var actionsDir = Path.Combine(rootDir, ".github", "actions", "my-action");
+        Directory.CreateDirectory(Path.Combine(rootDir, ".git"));
+        Directory.CreateDirectory(workflowsDir);
+        Directory.CreateDirectory(actionsDir);
+        var callerPath = Path.Combine(workflowsDir, "caller.yml");
+
+        try
+        {
+            File.WriteAllText(Path.Combine(actionsDir, "action.yml"), NormalizeYaml("""
+            name: My action
+            description: d
+            runs:
+              using: composite
+              steps:
+                - run: echo hi
+                  shell: bash
+            """), Encoding.UTF8);
+
+            var callerYaml = Encoding.UTF8.GetBytes(NormalizeYaml("""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - uses: ./.github/actions/my-action@v1
+                        - uses: $/.github/actions/my-action@v1
+                        - uses: ../my-action@v1
+            """));
+            File.WriteAllBytes(callerPath, callerYaml);
+            var engine = new LintEngine([new LocalActionInputsRule(), new UnpinnedUsesRule()]);
+
+            foreach (var path in new[] { callerPath, "caller.yml" })
+            {
+                using var result = engine.Check(callerYaml, path);
+                (string? RuleId, DiagnosticSeverity Severity, string Message)[] expected =
+                [
+                    ("unpinned-uses", DiagnosticSeverity.Warning, "local action uses must not contain '@ref'"),
+                    ("unpinned-uses", DiagnosticSeverity.Error, "self-repository action uses must not contain '@ref'; '$/' always runs the files of the running commit, so remove '@v1'"),
+                    ("unpinned-uses", DiagnosticSeverity.Warning, "local action uses must not contain '@ref'"),
+                ];
+                await Assert.That(result.Diagnostics.Select(static x => (x.RuleId, x.Severity, x.Message))).IsEquivalentTo(expected);
+            }
         }
         finally
         {
@@ -1771,7 +1941,7 @@ public sealed partial class RuleInterfaceTests
     }
 
     [Test]
-    public async Task LintEngine_JobPermissionsRequired_Fix_InsertsPermissionsAfterRunsOn()
+    public async Task LintEngine_JobPermissionsRequired_Fix_InsertsPermissionsAfterJobKey()
     {
         var yaml = """
         on: push
@@ -1792,13 +1962,13 @@ public sealed partial class RuleInterfaceTests
         using var revalidated = FixEngine.ApplyAndRelint(engine, sourceBytes, "job-permissions-required-fix-runs-on.yml", [diagnostic]);
         var fixedText = Encoding.UTF8.GetString(revalidated.UpdatedUtf8Yaml).Replace("\r\n", "\n", StringComparison.Ordinal);
 
-        var runsOnIndex = fixedText.IndexOf("runs-on: ubuntu-latest", StringComparison.Ordinal);
+        var jobKeyIndex = fixedText.IndexOf("build:", StringComparison.Ordinal);
         var permissionsIndex = fixedText.IndexOf("permissions: {}", StringComparison.Ordinal);
-        var stepsIndex = fixedText.IndexOf("steps:", StringComparison.Ordinal);
+        var runsOnIndex = fixedText.IndexOf("runs-on: ubuntu-latest", StringComparison.Ordinal);
 
-        await Assert.That(runsOnIndex >= 0).IsTrue();
-        await Assert.That(permissionsIndex > runsOnIndex).IsTrue();
-        await Assert.That(stepsIndex > permissionsIndex).IsTrue();
+        await Assert.That(jobKeyIndex >= 0).IsTrue();
+        await Assert.That(permissionsIndex > jobKeyIndex).IsTrue();
+        await Assert.That(runsOnIndex > permissionsIndex).IsTrue();
         await Assert.That(revalidated.After.Diagnostics.Any(x => x.RuleId == "job-permissions-required")).IsFalse();
     }
 
@@ -1829,7 +1999,7 @@ public sealed partial class RuleInterfaceTests
     }
 
     [Test]
-    public async Task LintEngine_JobPermissionsRequired_Fix_InsertsPermissionsAfterUses()
+    public async Task LintEngine_JobPermissionsRequired_Fix_InsertsPermissionsAfterJobKeyOfReusableWorkflowJob()
     {
         var yaml = """
         on: push
@@ -1848,11 +2018,13 @@ public sealed partial class RuleInterfaceTests
         var fixedBytes = FixEngine.Apply(sourceBytes, diagnostic.Fix!.Value.Edits);
         var fixedText = Encoding.UTF8.GetString(fixedBytes).Replace("\r\n", "\n", StringComparison.Ordinal);
 
-        var usesIndex = fixedText.IndexOf("uses: owner/repo/.github/workflows/reusable.yml@main", StringComparison.Ordinal);
+        var jobKeyIndex = fixedText.IndexOf("reuse:", StringComparison.Ordinal);
         var permissionsIndex = fixedText.IndexOf("permissions: {}", StringComparison.Ordinal);
+        var usesIndex = fixedText.IndexOf("uses: owner/repo/.github/workflows/reusable.yml@main", StringComparison.Ordinal);
 
-        await Assert.That(usesIndex >= 0).IsTrue();
-        await Assert.That(permissionsIndex > usesIndex).IsTrue();
+        await Assert.That(jobKeyIndex >= 0).IsTrue();
+        await Assert.That(permissionsIndex > jobKeyIndex).IsTrue();
+        await Assert.That(usesIndex > permissionsIndex).IsTrue();
         using var relint = engine.Check(fixedBytes, "job-permissions-required-fix-uses.yml");
         await Assert.That(relint.Diagnostics.Any(x => x.RuleId == "job-permissions-required")).IsFalse();
     }

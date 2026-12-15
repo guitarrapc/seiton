@@ -133,6 +133,24 @@ public static partial class WorkflowParser
             {
                 var coreResult = ParseCore(ref parseReader, localArena, utf8Yaml, parseMode, ref diagnostics);
 
+                // A key read through an alias has the source position of its anchor, so its fix can rename a key under
+                // another parent. The parser makes these fixes in many places, so the check is made once. A parse that
+                // stops at a fatal error keeps the fixes it made before the error, so the check also runs then. An anchor
+                // on the document root does not count, because an alias of the root is recursive and is not resolved. An
+                // alias of the root still counts, as every alias does.
+                localArena.DocumentHasAnchors = parseReader.HasAnchorOrAliasBelowRoot;
+                if (localArena.DocumentHasAnchors)
+                {
+                    var span = diagnostics.AsSpan();
+                    for (var i = 0; i < span.Length; i++)
+                    {
+                        if (span[i].Fix is not null)
+                        {
+                            diagnostics.Replace(i, span[i] with { Fix = null });
+                        }
+                    }
+                }
+
                 if (!coreResult.HasFatalError)
                 {
                     // Check for anchors and recursive aliases after parsing while the adapter is still alive
@@ -1549,6 +1567,8 @@ public static partial class WorkflowParser
                 continue;
             }
 
+            // Taken at the key, because id-naming edits the key: an anchor or an alias on it belongs to the job.
+            var anchorsBefore = reader.AnchorAndAliasCountBeforeCurrent;
             var jobIdMark = reader.CurrentStart;
             var jobId = reader.GetScalarSlice();
             var jobIdUtf8 = reader.GetScalarUtf8();
@@ -1579,7 +1599,13 @@ public static partial class WorkflowParser
                 break;
             }
 
+            var inAnchoredNode = reader.IsInAnchoredNode;
             var job = ParseJobNode(ref reader, arena, ref diagnostics, source, jobId, jobIdMark, jobIdNode);
+            if (job.HasValue && (inAnchoredNode || reader.AnchorAndAliasCountBeforeCurrent != anchorsBefore))
+            {
+                arena.MarkJobWithAnchors(job);
+            }
+
             arena.AddJobEntry(new JobEntryData { Key = jobId, Job = job });
             entryCount++;
         }

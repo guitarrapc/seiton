@@ -104,12 +104,12 @@ rules:
     output-commands:
       - tee
 
-  # Rule-specific: deny/allow uses references
+  # Rule-specific: a non-empty deny replaces the built-in deny list. Patterns in allow are exceptions to deny.
   forbidden-uses:
     deny:
       - "deprecated-org/*"
     allow:
-      - "approved-org/*"
+      - "deprecated-org/still-supported-action"
 
   # Rule-specific: assumed events for undefined variable checks in expressions
   expr-undefined-var:
@@ -289,7 +289,7 @@ network:
 | `timeout-seconds` | `int` | `30` | `0`–`300`; values outside the range are errors and are clamped | Timeout per request |
 | `max-concurrency` | `int` | `min(4, CPU count)` | `1`–`CPU count`; values outside the range are errors and are clamped | Number of parallel requests |
 | `github.ghes-api-url` | `string` | `""` | Empty = github.com only. HTTPS required; userinfo prohibited | GHES API base URL. When set, the workflow dependency lockfile is ignored (`Seiton_Linter_spec.md` §4.5.4) |
-| `github.ghes-fallback` | `bool` | `false` | — | Fall back to github.com if GHES fails |
+| `github.ghes-fallback` | `bool` | `false` | — | Read a repository that GHES does not have (404) from github.com. Decided once per repository (`Seiton_Linter_spec.md` §5.13) |
 
 The HTTP client has **`AllowAutoRedirect` disabled** and follows **only same-origin redirects**. For `3xx` redirects to a different origin, no request is issued, preventing token leakage.
 
@@ -318,7 +318,7 @@ Pattern matching used in configuration values differs by use case.
 | `fix.pinning.ignore-actions` | `WildcardMatch` (char) | `*` = any sequence, `?` = any single character. Regex is not used |
 | `fix.images.ignore-images` | `GlobMatch` | Same as `exclusions[].file` |
 | `rules.forbidden-uses.deny/allow` | `WildcardMatchUsesPolicy` (byte) | `*` can cross path separators `/`; `?` = any single character |
-| CLI `--ignore` | `string.Contains` | Substring match, case-insensitive |
+| CLI `--ignore` | `string.Contains` (message), `string.Equals` (rule ID) | Substring match on the message, or exact match on the rule ID. Both case-insensitive |
 | `fix.pinning.exclude-branches` | `string.Equals` | Exact match, ordinal |
 
 `WildcardMatch` and `WildcardMatchUsesPolicy` use the same algorithm, a two-pointer implementation with star-index backtracking, with `char` and `byte` overloads. They are implemented as shared logic in `ActionRefHelpers`. The algorithm is deterministic and does not have exponential blow-up, so there is no ReDoS risk.
@@ -356,6 +356,7 @@ If a limit is exceeded, validation fails and the configuration is not loaded.
 - Configuration files are recommended to be committed files subject to review
 - `SEITON_CONFIG` / `--config` accept arbitrary paths, so on shared runners, specify only trusted paths
 - Be careful when reading configuration from the merge ref of a fork PR
+- Seiton sends requests, with the GitHub token, to `network.github.ghes-api-url` only when `GITHUB_API_URL` has the same origin. Otherwise the CLI stops with an error before it sends anything. A config file can come from the linted repository, even one named by `--config` or `SEITON_CONFIG` (`Seiton_Linter_spec.md` §5.13)
 - `seiton check --verbose` / `seiton fix --verbose` output the resolved `config:` path to stderr
 
 ---

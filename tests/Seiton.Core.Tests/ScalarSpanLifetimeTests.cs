@@ -209,6 +209,12 @@ public sealed partial class ScalarSpanLifetimeTests
 
         public TextPosition ComputePositionFromOffset(int offset) => _inner.ComputePositionFromOffset(offset);
 
+        public readonly int AnchorAndAliasCountBeforeCurrent => _inner.AnchorAndAliasCountBeforeCurrent;
+
+        public readonly bool IsInAnchoredNode => _inner.IsInAnchoredNode;
+
+        public readonly TextPosition CurrentSourceStart => _inner.CurrentSourceStart;
+
         public void Dispose() => _inner.Dispose();
 
         private readonly void Move()

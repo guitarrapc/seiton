@@ -50,11 +50,15 @@ When `--fix` is specified, the root command switches to fix mode: runs lint, the
 
 When no `FILES` are given, discovers all `*.yml` / `*.yaml` files under `<cwd>/.github/workflows/` (current working directory only).
 
-When `--include-actions` is specified, no-arg discovery also includes `*.yml` / `*.yaml` files under `<cwd>/.github/actions/`.
+When `--include-actions` is specified, no-arg discovery also includes `*.yml` / `*.yaml` files under `<cwd>/.github/actions/` and the files `<cwd>/action.yml` and `<cwd>/action.yaml`.
 
 Action metadata files are accepted when explicitly passed via `FILES` (for example `action.yml`, `action.yaml`, `.github/actions/<name>/action.yml`, `.github/actions/<name>/action.yaml`).
 
 `-` (hyphen) as a file argument reads from stdin. Requires `--stdin-filename` to give the input a meaningful path for diagnostics. Stdin is not supported in fix mode.
+
+The arguments after `--` are `FILES`, also when they start with `-` (`seiton -- -ci.yml`). They come after the `FILES` given before `--`. A lone `-` after `--` still reads from stdin.
+
+Lessons learned: the CLI framework keeps the arguments after `--` apart from `FILES`. Before Seiton read them, `seiton -- ci.yml` linted the auto-discovered files instead, or printed "no workflow files found" and exited with 0. A CI script that put `--` before a file name then linted nothing and passed.
 
 ### 1.2 `seiton check [FILES...]`
 
@@ -134,7 +138,7 @@ seiton install --skills [--target claude|copilot|cursor] [--ci] [--output PATH] 
 ```
 
 - `--skills`: Install agent skill files to the workspace.
-- `--ci`: Install a CI workflow template to `.github/workflows/seiton.yml`. The template runs Seiton in Docker on `ubuntu-24.04` with `GITHUB_ACTIONS` and `GITHUB_STEP_SUMMARY` so the default **`github-actions`** output (rich stdout + job summary) applies without an explicit `--format` flag. An optional **commented** `code-scanning` job shows `--format sarif` and `upload-sarif` for GitHub Code Scanning adopters.
+- `--ci`: Install a CI workflow template to `.github/workflows/seiton.yml`. The template installs Seiton with `guitarrapc/setup-seiton` on `ubuntu-24.04` and runs `seiton --include-actions`, so the default **`github-actions`** output (rich stdout + job summary) applies without an explicit `--format` flag. A commented Docker step is the alternative to `setup-seiton`. An optional **commented** `code-scanning` job shows `--format sarif` and `upload-sarif` for GitHub Code Scanning adopters. The template passes Seiton's default rules, also with the `code-scanning` job uncommented: each action is pinned to a commit SHA, and each job sets its permissions. The first run of Seiton must not report the file that Seiton installed (DP-FIRST-COMMAND).
 - `--target`: Target agent platform (`claude`, `copilot`, or `cursor`). Defaults to `claude`. Applies only to `--skills`.
   - `claude` → `.claude/skills/seiton/`
   - `copilot` → `.github/instructions/seiton/`
@@ -165,17 +169,23 @@ All flags apply to the default root command unless otherwise noted.
 |---|---|---|---|---|
 | `--config` | `-c` | `string` | (auto-discovery) | Explicit config file path. If specified, that file is used exclusively. If omitted, Seiton auto-discovers `.github/seiton.yaml`, `.github/seiton.yml`, `seiton.yaml`, `seiton.yml` under `cwd` only. |
 | `--stdin-filename` | | `string` | `<stdin>` | Filename used for diagnostics when reading from stdin (`-`). |
-| `--include-actions` | | `bool` | `false` | Expand no-arg discovery scope to include `.github/actions/` in addition to `.github/workflows/`. |
+| `--include-actions` | | `bool` | `false` | Expand no-arg discovery scope to include `.github/actions/` and a root `action.yml` / `action.yaml` in addition to `.github/workflows/`. |
 
 ### 2.2 Lint Flags (root check/fix)
 
 | Flag | Short | Type | Default | Description |
 |---|---|---|---|---|
-| `--ignore` | | `string[]` | (none) | Substring patterns matched against diagnostic messages to suppress (case-insensitive). Repeatable. |
+| `--ignore` | | `string[]` | (none) | Patterns of diagnostics to suppress (case-insensitive). A pattern suppresses a diagnostic when its message contains the pattern, or when the pattern is equal to its whole rule ID. In fix mode, a suppressed diagnostic is not fixed. Repeatable. |
 | `--min-severity` | | `error\|warning\|info` | (none) | Suppress diagnostics below this severity. |
 | `--fix` | | `bool` | `false` | Run the root command in fix mode. |
 
 **Lessons learned (`--ignore`):** The command-line parser keeps only the value of the last occurrence of an option, so a second `--ignore` dropped the patterns of the first. Seiton joins the values of every `--ignore` with commas before the parser reads them. The parser splits a value at its commas, so each pattern applies as if its option were the only one.
+
+The output shows the rule ID apart from the message, so `--ignore` also compares a pattern with the rule ID of a lint diagnostic. The comparison is an exact match, not a substring match: a short pattern such as `uses` would otherwise hide several rules, and a pattern written for a message would hide every diagnostic of a rule whose ID contains it. Parser diagnostics have no rule ID. The output labels them `syntax-check`, but `--ignore syntax-check` does not match that label.
+
+In fix mode, `--ignore` also chooses which fixes apply: `--fix` does not write the fix of a suppressed diagnostic, `--dry-run` does not show it, and `--fix --check` does not count it. The fixes of other diagnostics still apply. A user who hides a diagnostic does not expect its fix (DP-SAFE-FIX), and `--fix --check` must agree with `--fix` (DP-ACTIONABLE).
+
+An `--ignore` after a file name is an option only when another `--ignore` comes before the file and the `--` separator does not come before it. Its values are then joined with those of the first one. Otherwise it is read as a file name: the CLI lints a file named `--ignore` if there is one, and stops with `file not found: --ignore` if there is none. Finding the first file name would need a list of the options that take a value.
 
 ### 2.3 Fix Flags (root with `--fix`)
 
@@ -350,14 +360,17 @@ When no `FILES` arguments are given to `check` / `fix`:
 1. Resolve the current working directory (`cwd`) to an absolute path.
 2. If `<cwd>/.github/workflows/` exists, collect all files matching `*.yml` and `*.yaml` under that directory recursively.
 3. When `--include-actions` is enabled and `<cwd>/.github/actions/` exists, collect all matching files under that directory recursively as well.
-4. Sort collected paths deterministically (lexicographic, ordinal comparison) before passing to the lint engine.
+4. When `--include-actions` is enabled, also collect `<cwd>/action.yml` and `<cwd>/action.yaml` when they exist. No other file directly in `cwd` is collected.
+5. Sort collected paths deterministically (lexicographic, ordinal comparison) before passing to the lint engine.
 
-Only `<cwd>/.github/workflows/` and `<cwd>/.github/actions/` are considered. To lint files outside `cwd`, pass explicit `FILES` paths or run `seiton` from the intended repository root.
+Only `<cwd>/.github/workflows/`, `<cwd>/.github/actions/`, and the root action metadata files are considered. To lint files outside `cwd`, pass explicit `FILES` paths or run `seiton` from the intended repository root.
 
-When `<cwd>/.github/actions/` exists and `--include-actions` is not set, `check` emits a one-line stderr notice **before** file discovery begins (regardless of `--verbose` or eventual diagnostic count):
+**Design decision (root action metadata):** A repository that publishes an action keeps its `action.yml` at the root. The `install --ci` template runs `seiton --include-actions` when that file changes. When `--include-actions` did not read the root files, that run could pass with a broken `action.yml`.
+
+When no `FILES` are given, `<cwd>/.github/actions/`, `<cwd>/action.yml`, or `<cwd>/action.yaml` exists, and `--include-actions` is not set, `check` emits a one-line stderr notice **before** file discovery begins (regardless of `--verbose` or eventual diagnostic count):
 
 ```
-notice: composite actions are not included; re-run with --include-actions
+notice: action metadata files are not included; re-run with --include-actions
 ```
 
 `notice:` lines are informational only; they do not affect exit code. They are not written to the job summary.
@@ -370,7 +383,7 @@ Action metadata files are always accepted when explicitly passed in `FILES`.
 
 When `FILES` are given:
 
-- Each argument is treated as a file path.
+- Each argument is treated as a file path. The arguments after `--` are file paths too (§1.1).
 - `-` reads from stdin; `--stdin-filename` is used as the file path in diagnostics.
 - Directories are expanded to all `*.yml` / `*.yaml` files within them recursively.
 - Non-existent paths produce a fatal error.
@@ -899,7 +912,7 @@ seiton validate-config --config .github/seiton.yaml
 ### 8.1 Migration Note (Action Metadata Support)
 
 - Default no-arg discovery behavior is unchanged: `seiton` auto-discovers only under `.github/workflows/` unless `--include-actions` is set.
-- `--include-actions` opt-in expands no-arg discovery to include `.github/actions/`.
+- `--include-actions` opt-in expands no-arg discovery to include `.github/actions/` and a root `action.yml` / `action.yaml`.
 - Action metadata files are supported when explicitly passed via `FILES`.
 - This compatibility policy prevents existing CI behavior regressions while expanding explicit input support.
 

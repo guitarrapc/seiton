@@ -167,17 +167,17 @@ Column definitions:
 | Rule ID | Default | Network | Required Behavior Summary |
 |---|---|---|---|
 | `job-structure` | ✓ | — | Validate core job shape constraints: `uses` is mutually exclusive with `steps`/`runs-on`, and each job requires either reusable-call form or executable form. |
-| `reusable-workflow` | ✓ | — | Validate reusable workflow call semantics: `with`/`secrets` require `uses`, reusable-call jobs reject incompatible execution keys, and `./` or `$/` same-repository calls validate contracts when statically resolvable. The `$/` form must be `$/.github/workflows/{filename}` and is rejected for GHES targets. For those calls, an explicit caller `cache-mode` (job-level, or inherited from the workflow level) caps what the called workflow may request: `read` allows `read`/`none`, `write-only` allows `write-only`/`none`, `none` allows `none`, and no value or `write` allows any. A called workflow's `cache-mode` that takes effect outside the cap is an error at the caller's `uses`, because GitHub rejects the run. A workflow-level value counts only when a job inherits it. One error is reported per call. |
+| `reusable-workflow` | ✓ | — | Validate reusable workflow call semantics: `with`/`secrets` require `uses`, reusable-call jobs reject incompatible execution keys, and `./` or `$/` same-repository calls validate contracts when statically resolvable. The `$/` form must be `$/.github/workflows/{filename}` and is rejected for GHES targets. Only this rule reports an `@ref` suffix on a local call: an error at the suffix that says to remove it. For those calls, an explicit caller `cache-mode` (job-level, or inherited from the workflow level) caps what the called workflow may request: `read` allows `read`/`none`, `write-only` allows `write-only`/`none`, `none` allows `none`, and no value or `write` allows any. A called workflow's `cache-mode` that takes effect outside the cap is an error at the caller's `uses`, because GitHub rejects the run. A workflow-level value counts only when a job inherits it. One error is reported per call. |
 | `local-action-inputs` | ✓ | — | Validate `./`, `../`, or `$/` local action `with:` inputs against parsed `action.yml`/`action.yaml`: unknown/missing/deprecated inputs, decoded `runs.using` values, description presence, env constraints, JS entry-point existence, and branding forwarding. `node12` and `node16` are errors. `node20` is a warning on GitHub Cloud and is accepted when `network.github.ghes-api-url` is configured. `node24`, `composite`, and `docker` are accepted. |
 | `permissions` | ✓ | — | Validate `permissions` value domain (scalar: `read-all`/`write-all`; scopes: `read`/`write`/`none`). Warn on scalar values recommending explicit per-scope mapping. |
 | `deprecated-permissions` | ✓ | — | Warn when `permissions` declares a scope GitHub has retired. Retired scopes stay valid for `permissions` because GitHub Actions still accepts them; this rule prompts their removal. |
 | `popular-action-inputs` | ✓ | — | Validate known action input names against popular-action metadata. Suggest near-matches via edit distance. |
 | `outdated-action-runner` | ✓ | — | Report retired Node.js runtimes for exact action names in the popular-actions catalog, including a subdirectory only when it has its own catalog entry. A major on `node16` or older is an error. A major on `node20` is a warning on GitHub Cloud, which runs these actions on Node 24. When `network.github.ghes-api-url` is configured, `node20` is accepted and older-runtime diagnostics do not assume a Node 24 fallback. The runtime of each major comes from `maxDeprecatedMajorVersion` and `maxNode20MajorVersion` (`Seiton_Update_spec.md` §4.3.4). When the runtime changed inside one major, the latest release of that major decides. Refs without a recognized major use the catalog's `runs.using`. The catalog does not resolve commit SHAs or use version comments. The rule does not check `runs.using` in standalone action metadata. |
-| `unpinned-uses` | ✓ | — | Warn when remote `uses:` is not pinned to a full commit SHA; on GitHub.com accept `$/` self-repository references as implicitly bound to the running commit and validate local action resolvability. Reject `$/` for GHES targets and diagnose invalid repository-escaping paths. Accept a step that the workflow dependency lockfile covers (§4.5.4). |
+| `unpinned-uses` | ✓ | — | Warn when remote `uses:` is not pinned to a full commit SHA; on GitHub.com accept `$/` self-repository references as implicitly bound to the running commit and validate local action resolvability. Only this rule reports an `@ref` suffix on a local action step, at the suffix: an error for `$/`, which GitHub rejects, and a warning for `./` and `../`, which GitHub reads as a workspace path that an earlier step can create (§4.5.2). Reject `$/` for GHES targets and diagnose invalid repository-escaping paths. Accept a step that the workflow dependency lockfile covers (§4.5.4). |
 | `escaped-uses` | ✓ | — | Error when the decoded YAML value of a quoted step or job `uses:` differs from its source slice. The message previews the decoded value. See §4.5.5. |
 | `unpinned-image` | ✓ | — | Warn when docker image references are not pinned by digest (`@sha256:<64-hex>`). |
 | `dangerous-triggers` | ✓ | — | Warn when dangerous trigger events are used (built-in set plus additive config). |
-| `job-permissions-required` | ✓ | — | Warn when a job omits explicit `permissions`. Auto-fix infers minimum scopes from known popular actions. Deliberately applies to reusable-workflow call jobs too: the caller-side `permissions` caps the callee's token, so callers declare scopes matched to the callee (strict `{}` default when unknown). |
+| `job-permissions-required` | ✓ | — | Warn when a job omits explicit `permissions`. Auto-fix infers minimum scopes from known popular actions and keeps every workflow-level scope (§8.4). Deliberately applies to reusable-workflow call jobs too: the caller-side `permissions` caps the callee's token, so callers declare scopes matched to the callee (strict `{}` default when unknown). |
 | `needs-graph` | ✓ | — | Error on invalid `needs` graph: unknown targets and circular dependencies. Reports full cycle path (see §4.5). |
 | `shell-name` | ✓ | — | Error when shell names are outside the supported set for workflow/job defaults and `run` steps. Warn when the shell is not available on the OS of the `runs-on` label (`ubuntu-*` is Linux, `windows-*` is Windows, `macos-*` and `xcode-*` are macOS). |
 | `runner-label` | ✓ | — | Warn on unknown runner labels and on hosted labels that GitHub has deprecated; error on conflicting OS families (including matrix-expanded labels). Recognizes bare self-hosted preset labels. `xcode-*` labels belong to the macOS family. The deprecation warning names the replacement labels and the announcement URL. It compares labels only and does not read the clock, so the same file gives the same result on any day. Trailing line breaks of a label are removed before the check (§4.5.6). |
@@ -185,7 +185,7 @@ Column definitions:
 | `id-naming` | ✓ | — | Error when `job.id` or `step.id` contains invalid identifier characters. |
 | `glob-pattern` | ✓ | — | Error on invalid event filter configuration: glob syntax errors, ref-name forbidden chars, path segment issues, unsupported options, and incompatible filter combinations. |
 | `dispatch-inputs` | ✓ | — | Validate `on.workflow_dispatch.inputs` schema: types, required flags, choice options/defaults, boolean/number literals, duplicates, and max count. |
-| `schedule-event` | ✓ | — | Validate `schedule` entries: five-field cron syntax, minimum interval, and timezone strings against IANA TZ database. |
+| `schedule-event` | ✓ | — | Validate `schedule` entries: five-field cron syntax, a minimum interval of 5 minutes, and timezone strings against IANA TZ database. See §4.5.8. |
 | `workflow-call-input-default` | ✓ | — | Validate `on.workflow_call.inputs` defaults: required inputs reject defaults, type-match enforcement for boolean/number. |
 | `deny-write-all` | ✓ | — | Error when workflow/job permissions use `write-all`. |
 | `credentials` | ✓ | — | Warn on missing credentials for private registry images; error when `credentials.password` is a hardcoded literal. |
@@ -224,7 +224,7 @@ Column definitions:
 | `archived-uses` | ✓ | — | Warn when `uses:` references archived repositories. |
 | `insecure-commands` | ✓ | — | Warn on unsafe command construction patterns in `run` scripts. |
 | `overprovisioned-secrets` | ✓ | — | Warn when secret distribution scope is broader than required. |
-| `forbidden-uses` | ✓ | — | Warn/Error when `uses:` references violate configured allow/deny patterns. |
+| `forbidden-uses` | ✓ | — | Warn when a `uses:` reference matches a `deny` pattern and no `allow` pattern (§5.8.6). |
 | `ref-version-mismatch` | ✓ | — | Warn when symbolic ref/version intent mismatches resolved commit lineage. |
 | `use-trusted-publishing` | ✓ | — | Warn when publishing flows do not use trusted publishing/OIDC-based provenance. |
 | `if-expr-wrapper` | ✓ | — | Warn when `if:` is missing `${{ }}` wrapper; auto-fix for single-line scalars. |
@@ -255,15 +255,60 @@ This policy applies only to cycle diagnostics. Other `needs-graph` diagnostics (
 
 #### 4.5.2 Local Reference Path Resolution
 
-**Design decision**: When a linted file path contains `/.github/` and a local `uses:` reference begins with `./.github/`, path resolution uses the repository root (the directory immediately above `/.github/`) as the base directory.
+**Design decision**: A local `uses:` reference that begins with `./` resolves from the repository root (DP-GITHUB-TRUTH). GitHub reads a step's `./` from the workspace, which is the checked-out repository, also in a composite action. It reads the `./` of a job's reusable workflow call from the caller's repository at the caller's commit. This applies wherever the analyzed file lives: `.github/workflows/`, `.github/actions/`, or an action directory outside `.github/`. A step's `./` in a composite action or a reusable workflow that another repository uses reads what that caller checked out. Seiton does not know the caller, so the base directory below applies to every file.
 
-This applies regardless of whether the analyzed file lives under `.github/workflows/` or `.github/actions/` (composite action metadata). References that do not start with `./.github/` resolve relative to the analyzed file's directory (standard relative-path semantics).
+The base directory is the directory immediately above the last `/.github/` in the analyzed file path. A nested copy of a repository, for example a test fixture, keeps its own root. A file whose path has no `/.github/` uses the repository root that `$/` uses (below). A standalone file with neither uses its own directory.
+
+The directory above `/.github/` wins over a nearer `.git`. A repository checked out or added as a submodule under `.github/` has its own `.git`, but GitHub reads `./` from the outer workspace. The exception is a checkout directory named `.github`, such as an organization's `.github` repository. There the last `/.github/` of the path is the checkout itself, so the repository root is the base.
+
+The cost is that `./` and `$/` differ for a file under a nested `.github` directory: `./` resolves from the directory above that `.github`, and `$/` from the repository root.
+
+A reference that begins with `../` resolves relative to the analyzed file's directory.
+
+Lesson learned: earlier versions resolved only `./.github/` from the repository root, and every other `./` path from the analyzed file's directory. They reported `uses: ./` and `uses: ./sub` in a workflow although GitHub runs them.
 
 A `uses:` reference beginning with `$/` resolves from the repository root on GitHub.com. The prefix is removed before filesystem lookup. Repository root discovery prefers the nearest Git worktree marker (`.git` directory or file), then falls back to the directory above `/.github/` for standalone workflow inputs. This supports composite actions stored outside `.github/` and avoids treating an unrelated nested `.github` directory as the repository boundary.
 
 Repository-escaping paths are diagnosed rather than silently ignored. Filesystem-backed resolution also rejects a `$/` path that traverses a symbolic link, junction, or other reparse point, because lexical path normalization alone cannot prove containment. Filesystem path caches use the host filesystem's case semantics. Because GitHub.com binds valid `$/` syntax to the exact running commit, it is not subject to remote SHA-pinning diagnostics. When `network.github.ghes-api-url` targets GitHub Enterprise Server, rules report `$/` as unsupported instead.
 
 Rules that perform filesystem-backed local resolution (`unpinned-uses`, `reusable-workflow`, `local-action-inputs`, and resolvers that depend on the same helper) share this base-directory policy.
+
+**Still open**: `./` resolves from the directory above the last `/.github/` even when no repository contains that directory. A file reaches this when it is in a repository nested inside that `.github` directory, for example a submodule at `vendor/lib` in an organization's `.github` checkout, or a clone at `.github/repo` under a directory that is not a repository. Seiton can then report an existing path as missing. The layouts are rare, so this is not fixed.
+
+The start of a path and the bound of the traversal guard are different:
+
+| Prefix | Start | Bound |
+|---|---|---|
+| `$/` | The repository root | The repository root |
+| `./` | The base of `./` (above) | The base of `./` |
+| `../` | The analyzed file's directory | The base of `./` |
+
+The bound of `$/` is the repository root because GitHub reads `$/path` from a repository at a commit, not from the workspace. The GitHub runner (`ActionManager`) chooses that repository by how the file with the reference was loaded:
+
+| Where the `$/` step reference is | Repository and commit that `$/` reads |
+|---|---|
+| A step of a workflow, also a reusable workflow | The workflow file that defines the job: `job.workflow_repository` at `job.workflow_sha`. In a reusable workflow these are the called workflow's, and `github.workflow_sha` is the caller's |
+| A composite action loaded as `{owner}/{repo}@{ref}` | That action's repository at the ref that loaded it |
+| A composite action loaded with `$/` | The same repository and commit as the `$/` that loaded it |
+| A composite action loaded with `./` | The workflow file that defines the job, as in the first row. It is not the repository that the workspace holds |
+
+A `$/` reusable workflow call (`jobs.<job_id>.uses`) reads the calling workflow's repository at the same commit.
+
+Seiton lints a file in its own repository, so every row reads from the repository root of the linted file. The first and last rows can differ from that when a reusable workflow or a `./` action comes from another repository; Seiton does not know the caller, as for `./`. A nested copy of a repository does not narrow `$/`.
+
+Every rule checks the bound before it touches the disk. `unpinned-uses` reports a `./` or `../` action path outside the bound as a warning, and `reusable-workflow` reports such a workflow path as a format error. `local-action-inputs` does not read the metadata there. A JavaScript entry point (`runs.main`, `pre`, `post`) that is rooted or leaves the bound of `./` and the repository root is an error of `local-action-inputs`. The check of the bound is lexical, so a path outside is never opened.
+
+A `./` or `../` path that is lexically inside its bound can still pass a symbolic link or junction. Such a link is accepted when its final target stays inside the bound, because a shared action linked into `.github/actions` is a normal layout. A link that leads outside is treated like a path outside: `unpinned-uses` warns that the path is a link to a path outside the repository, `reusable-workflow` reports an error, and `local-action-inputs`, the output resolvers and the JavaScript entry point check do not read through it. `$/` keeps its stricter rule and rejects every reparse point.
+
+The link check runs before any other disk access on the path, and it never opens a link target. It walks from the bound down one entry at a time, reads the attributes of each entry and the text of each link, and checks the target text before it goes on.
+
+Lesson learned: the first version of the link check walked up from the path and resolved each link to its final target. Both open the target, and some rules checked whether the path existed before the link check. On Windows, a link in the checkout to a UNC path still sent the user's NTLM credentials to that host, before Seiton reported the link.
+
+Lesson learned: until 2026-12-14 only the output resolvers checked the bound of `./` and `../`. `unpinned-uses`, `reusable-workflow` and `local-action-inputs` checked whether the path existed and read the file there. `uses: .///host/share/x` resolves to the UNC path `\\host\share\x` on Windows, and a check of its existence sends the user's NTLM credentials to that host. A JavaScript entry point was used as written, so a rooted value did the same.
+
+The guard checks each entry on the way to the file that Seiton reads, the metadata file that it selects in an action directory included. The resolvers cache results by full path, which `$/` and `./` can share, so each prefix checks its bound before the cache is read.
+
+Lesson learned: the output resolver for local actions once checked a resolved `$/` path against the base of `./`. In a nested copy of a repository, such as a test fixture, that base is the copy. It did not read the outputs of a `$/` action outside the copy, so `expr-undefined-var` did not report a read of an output that the action does not define, while `local-action-inputs` read the same action. After that fix, the cache by full path still gave the result of a `./../..` path outside the copy to a `$/` path to the same directory, and the reverse. The reparse point check of `$/` also stopped at the action directory, so `local-action-inputs` and the output resolver read an `action.yml` that was a symbolic link to a file outside the repository.
 
 #### 4.5.3 Expressions in Quoted Scalars
 
@@ -290,7 +335,7 @@ Limits that remain are listed in parser spec §2.6 ("Still open"). The shell con
 
 A step is **covered** when all of these hold:
 
-- The file is directly in `.github/workflows/` of its repository, and the lockfile is at `.github/workflows/actions.lock` of the same repository. Repository root discovery is that of §4.5.2.
+- The file is directly in `.github/workflows/` of its repository, and the lockfile is at `.github/workflows/actions.lock` of the same repository. Repository root discovery is that of `$/` (§4.5.2).
 - The lockfile lists the workflow under its repository-relative path (case-sensitive). Such a workflow is **onboarded**. The path has the names on disk, also when the file was given in another case on a file system that ignores case.
 - The workflow's entry lists `owner/repo@ref` for the step, and `dependencies` has an entry for that key. The lookup uses the source slice and skips references whose decoded value differs from that slice (§4.5.5). For example, `github/codeql-action/init@v4` is looked up as `github/codeql-action@v4`. Owner and repository ignore ASCII case. The ref is case-sensitive.
 - The value is exactly `owner/repo[/path]@ref`. A second `@`, `${`, surrounding white space, an empty, `.`, or `..` segment, a segment with a character outside ASCII letters, digits, `.`, `_`, and `-`, and the path of a workflow file are never covered. Without this condition, some of these values would match the entry of another action, because the lookup ignores the path.
@@ -366,11 +411,13 @@ GitHub behaves this way (verified on GitHub 2026-12-07):
 
 Consequences:
 
-- `if-cond` checks a workflow `if: |` value as if it were written `if: |-`. A constant falsy expression is reported as always false. The diagnostic points to the block indicator when the value ends in LF and the source scan finds the indicator. Otherwise it points to the scalar content.
+- `if-cond` checks a workflow `if: |` value as if it were written `if: |-`. A constant falsy expression is reported as always false. For any block scalar, the diagnostic is on the `if:` line, whatever the chomping indicator, header comment, tag or anchor, so that `disable-next-line` above `if:` suppresses it. It points to the block indicator when the indicator is on that line, and to the `if` key when the indicator is on a line below. `unsound-condition` uses the same position, and its fix edits the indicator wherever it is. Other values are reported at the scalar content.
+
+**Lessons learned (block scalar position):** `if-cond` first scanned backward from the content for `|` or `>`, and only when the value ended in LF. A strip-chomped value (`|-`), a value at the end of the file, and a header comment (`| # note`) were then reported at the content line, and the documented `disable-next-line` above `if:` did not suppress them. Both rules now find the `:` that YAML reads as the value separator, past the key text (plain or quoted), blanks, line breaks, and comments: an explicit key (`? if`) has it on a later line, and a comment after the key can hold `: |`. From there they read forward past blanks, line breaks, comment lines, and any tag or anchor, to the indicator. Reading forward stops before a header comment, which can also hold `|` or `>`. A first version of the forward search stopped at the end of the key line, so an indicator on the line below `if:` was missed. Reading backward had found it.
 - `unsound-condition` applies to action metadata only.
 - Only line breaks are removed, together with the indentation of the empty lines between them. A space or tab after the last text stays, because GitHub keeps it: `if: "${{ x }} "` and the label `"ubuntu-24.04 "` are still reported.
 - `runner-label`, `runner-no-latest`, and `self-hosted-runner-trigger` remove the line breaks of each static label, in the scalar form and in each sequence item. GitHub was run with the scalar form only. Labels that come from a matrix are not changed.
-- The `runner-no-latest` fix preserves trailing line breaks in the source. The rule warns without editing labels defined in anchors or read through aliases.
+- The `runner-no-latest` fix preserves trailing line breaks in the source. The rule warns without editing labels in a job that uses an anchor or an alias (§8.5).
 - This is an intentional divergence from actionlint, which reports a workflow `if: |` with a fenced expression as always true.
 
 **Still open**: in a workflow file, a trailing line that holds only spaces is removed with the line breaks, even when it is indented deeper than the block scalar. YAML keeps such a line as text, so GitHub reads `${{ x }}\n   ` or the label `ubuntu-24.04\n   `. `if-cond` and the label rules report nothing for it. `unsound-condition` in action metadata already treats such a line as text and offers no fix. The input is rare, so it is not fixed. Nothing was run on GitHub for this case.
@@ -408,6 +455,29 @@ Only step 2 can show that no branch or tag contains the commit. When no step dec
 **`stale-action-refs` and `impostor-commit`.** A commit that the repository does not have, or that no branch or tag contains, is no tag's commit. `impostor-commit` reports it as an error. When `impostor-commit` is enabled, `stale-action-refs` does not report it again. When it is disabled, `stale-action-refs` reports it, so that enabling only `stale-action-refs` does not hide the commits that are furthest from a tag.
 
 **Advisories.** `known-vulnerable-actions` has no advisory source yet. It is accepted in the config, reports nothing, and sends no request.
+
+#### 4.5.8 Cron Expressions of `schedule`
+
+**Design decision**: `schedule-event` reads a cron expression as GitHub documents it: POSIX cron with five fields, steps, and the names JAN-DEC and SUN-SAT. It compares the times in the expression and reports an interval under 5 minutes, the shortest that GitHub supports.
+
+**Syntax**
+
+- A step after one value runs to the end of the field: `20/15` in minutes is 20, 35, and 50.
+- Names are valid only in the month and day of week fields.
+- Day of week is 0 to 6, and 7 is invalid. Other cron tools read 7 as Sunday, so the message says that Sunday is 0.
+- Each item of a list must have a value, so `1,` is invalid.
+
+GitHub does not describe the last two cases as errors. They follow from its documented range and from the POSIX grammar, and GitHub's editor tooling (`actions/languageservices`) rejects both.
+
+**Days.** The month must always match. When day of month and day of week are both restricted, a day that matches either one matches. When one of them is unrestricted, only the other one counts. A field is unrestricted when an item of its list is `*` or `*/1`. `1-31`, `*/2`, and `2-30/2,*/2` are restricted, whatever days they cover. GitHub does not describe how the fields combine. The rule takes the either-one behavior and the test on the written `*` from POSIX. The rest is a choice: POSIX has no steps and no `*` in a list, and its text read literally makes `* 2 1` match every day of February and every Monday of the year, where this rule reads Mondays in February.
+
+**Interval**
+
+- The interval is the shortest one between any two times, also across an hour, midnight, the end of February in common and leap years, and the turn of the year. The message gives the interval and the minimum.
+- An expression that never matches a date, such as `0,3 0 30 2 *`, has no interval and is not reported.
+- `timezone` is not applied. GitHub moves a time that a daylight saving change skips to the next valid time. When this makes an interval shorter than in the expression, the shorter interval is not counted.
+
+**Still open**: a step larger than the field, such as `*/60` in minutes or `*/24` in hours, is accepted and matches only the first value. GitHub's documentation gives no limit for a step, but its editor tooling rejects a step outside the range of the field. Nothing was run on GitHub for this case.
 
 ## 5. Lint Configuration Contract
 
@@ -496,7 +566,7 @@ Configuration file may define file-targeted exclusion entries with path globs.
 Inline suppression supports file/job/step/next-line scopes.
 
 - `disable-next-line` applies only to the immediately following YAML line.
-- `disable-step` applies to diagnostics inside the next step item in the same `steps` sequence. Blank lines, non-`seiton` comments, and other inline suppression directives between the directive and the step item are ignored. Any intervening YAML content makes the directive invalid.
+- `disable-step` applies to diagnostics inside the next step item in the same `steps` sequence. Blank lines, non-`seiton` comments, and other inline suppression directives between the directive and the step item are ignored. Any intervening YAML content makes the directive invalid. The scope ends before the next line that is not blank, is not a comment, and is not indented more than the `-` of the step item, but not before the last line of the range of the step. A comment line at or left of the `-` does not end it. A continuation line of a double-quoted scalar at the indent of the `-` can end the scope early. YAML 1.2 does not allow such a line, so this case is not handled (DP-REALISTIC).
 - `disable-job` applies to diagnostics inside the specified `job.id` scope.
 - `disable-file` applies to all diagnostics in the current workflow file.
 
@@ -520,7 +590,7 @@ Use `disable-step` when a diagnostic belongs to a step as a whole or may be repo
 
 **Lessons learned (disable-step scope):** The scope first ended where the range of the step ended. That range covers one key or value of the step, such as the `run:` value, and the range of a block scalar ends on its first line. So a diagnostic on a later line of a block scalar `run:`, or on a key after the value such as `if:`, was not suppressed. The scope now ends where the step item ends: before the next line that is not indented more than the `-` of the item.
 
-**Still open (disable-step)**: when the first content line of a block scalar `run:` starts with `-`, that line is taken for the step item. The directive is then reported as having no following step item, and nothing is suppressed. The input is rare, so it is not fixed.
+**Lessons learned (disable-step target):** The step item was first found by walking up from the first line of the range of the step. When that line started with `-`, it was taken for the step item. This happened for a `wait:` step with a block sequence of targets, whose range is its first target, and for a block scalar `run:` whose first line starts with `-`. The directive was then reported as having no following step item, and nothing was suppressed. The step item is now found from the first key of the step: only blanks, comments, properties (`&`, `!`), and the explicit key indicator `?` may stand between the dash and the key. A line that only starts with a property, such as `&anchor steps: [`, also has a key, so it ends the search. A `{` also ends it, because a step in a flow sequence has no dash, and the lines above it can be lines of quoted scalars that start with `-`. A search that walks up with an indent limit took other dashes for the step item, such as a label of `runs-on` above steps in a flow sequence, and it missed a dash that is one space less indented than the key, or at the indent of the key in a flow mapping. For a key that is an alias, the position of the alias is used, because its own position is where its anchor is. When no dash is found this way, as for a step in a flow sequence or a step read through an alias, the search from the range is used as before. The range of the step does not change, because the rules report at it.
 
 Non-normative note: parsers may allow optional spaces after commas and repeated separators (comma plus whitespace), but normalized output must preserve rule-id matching behavior.
 
@@ -554,7 +624,7 @@ Each rule's default diagnostic severity is determined by the following criteria.
 - `concurrency-limits` is Warning, and opt-in. Whether a run can be cancelled or must wait depends on what the workflow does. Seiton cannot decide this from the document, so it cannot state that a missing `concurrency` is a problem.
 - `insecure-commands` and `overprovisioned-secrets` are Warning. A user can write these constructs on purpose, and the construct alone does not weaken security.
 
-**Mixed-severity rules**: Some rules emit diagnostics at different severities depending on the specific condition detected within a single rule. For example, `permissions` emits Error for invalid values but Warning for overly-broad valid scalars. When a user overrides severity via config, the override applies uniformly to all diagnostics from that rule.
+**Mixed-severity rules**: Some rules emit diagnostics at different severities depending on the specific condition detected within a single rule. For example, `permissions` emits Error for invalid values but Warning for overly-broad valid scalars. When a user overrides severity via config, the override applies uniformly to all diagnostics from that rule. An info diagnostic that only `--verbose` emits does not make a rule mixed. For this reason, `forbidden-uses` is Warning.
 
 ### 5.7.2 Per-Rule Default Severity
 
@@ -620,7 +690,7 @@ The following table defines the normative default severity for each rule. Implem
 | `archived-uses` | warning | |
 | `insecure-commands` | warning | |
 | `overprovisioned-secrets` | warning | |
-| `forbidden-uses` | mixed | warning (policy violation), info (allow-pattern overrides deny, verbose only) |
+| `forbidden-uses` | warning | |
 | `ref-version-mismatch` | warning | |
 | `use-trusted-publishing` | warning | |
 | `if-expr-wrapper` | warning | |
@@ -636,7 +706,7 @@ Selected rules accept rule-specific configuration keys within the `rules.<rule-i
 - Where a rule accepts an additive list, merge behavior is set union (`effective = built-in U user-provided`) with deterministic deduplication.
 - Duplicate entries after normalization are ignored.
 - Invalid entries must produce configuration error with enough location/context for users to fix input.
-- Extension never removes built-in defaults.
+- Extension never removes built-in defaults. The exception is `forbidden-uses` `deny`: a non-empty list replaces the built-in list (§5.8.6).
 
 Non-normative example configuration shape:
 
@@ -672,10 +742,10 @@ rules:
         refs: [main, master]
 
   forbidden-uses:
-    allow:
-      - actions/*
     deny:
       - some-org/*
+    allow:
+      - some-org/approved-action
 
   expr-undefined-var:
     assume-events:
@@ -767,6 +837,7 @@ An effective `cache-mode` of `read` or `none` does **not** suppress the write-ca
 
 #### 5.8.6 `forbidden-uses` — `allow` / `deny`
 
+- A pattern matches the `owner/repo` of a remote `uses:` reference, without a sub-path or `@ref`. Both are compared in ASCII lower case.
 - `deny` defines the patterns that the rule reports. A non-empty `deny` replaces the built-in list (`bad-org/*`). When `deny` is omitted or empty, the built-in list applies.
 - `allow` defines exceptions to `deny`. A reference that matches both is not reported (an info diagnostic with `--verbose`). There are no built-in allow patterns.
 - `allow` is not an allow-list. A reference that matches no `deny` pattern is not reported, also when it matches no `allow` pattern.
@@ -871,7 +942,7 @@ Notes:
 - `run: 'echo ${{ env.FOO }}'` was not reported by `run-env` and `run-inputs`, and `run-secrets` reported it as a no-expand context.
 - `run: "echo '${{ env.FOO }}'"` is a no-expand context, and it was reported as expandable. The offered fix put a shell variable inside the single quotes, where the shell does not expand it, so the fix changed what the script prints.
 
-**Still open**: a step written once with an anchor and reused by jobs with different shells has one text for all of them. Its diagnostics in each job are equal, so only one of them and its fix are kept, and the fix is wrong for the jobs with the other shell. Which one is kept depends on how equal diagnostics are sorted, and `output.sort-order` changes that too. The input is rare, so it is not fixed.
+A step written once with an anchor and reused by jobs with different shells has one text for all of them, so no shell form is right for every job. The step is part of an anchored node in every job, so these rules report it without a fix (§8.5).
 
 ### 5.9 Minimal and Advanced Example Configuration File
 
@@ -1163,12 +1234,12 @@ network:
 - `network.on-error`: controls behavior when network operations fail.
   - `skip` (default): resolution failures leave the diagnostic without fix and continue processing. Online rules do not check a reference whose lookup failed, and the run prints a warning with the count (§4.5.7).
   - `fail`: any resolution failure causes the operation to return an error immediately.
-- `network.timeout-seconds`: HTTP request timeout in seconds. The online rules apply it to each request (§4.5.7). Default: **`30`**. Accepted range after validation: **`0`–`300`**; larger values emit an error diagnostic and normalize to **`300`**.
+- `network.timeout-seconds`: HTTP request timeout in seconds. Pin remediation and the online rules apply it to each request (§4.5.7). A remediation or lookup of several requests can take longer in all. Default: **`30`**. Accepted range after validation: **`0`–`300`**; larger values emit an error diagnostic and normalize to **`300`**.
 - `network.max-concurrency`: maximum concurrent network operations. When omitted, the effective default is **`min(4, logical processor count)`** (minimum **`1`**), so the implicit default never exceeds the cap. Accepted range after validation when set: **`1`**–**`logical processor count`**; larger values emit an error diagnostic and normalize to that cap.
 - `network.github.ghes-api-url`: optional GitHub Enterprise Server API URL. Empty string = github.com only. When set, **must** be an absolute `https` URI; `http`, other schemes, and embedded credentials (`https://user@host/...`) are configuration errors. Stored value is normalized to absolute URI form.
-- `network.github.ghes-fallback`: when `true` and `ghes-api-url` is set, repositories not found on GHES are retried against github.com. Default: `false`.
+- `network.github.ghes-fallback`: when `true` and `ghes-api-url` is set, repositories not found on GHES are read from github.com. Default: `false`. Pin remediation and the online rules decide the host once per repository: GHES, or github.com when GHES answers 404 for the repository (§4.5.7). A repository that GHES has but that lacks the ref is not read from github.com, because the repository of the same name on github.com can be another repository, and pinning to its commit would write that repository's code into the workflow. GHES also answers 404 for a private repository that the token cannot read, so such a repository is read from github.com and can be pinned to a commit of the repository of the same name there. A token that can read the GHES repository prevents this.
 
-**Still open**: pin remediation (`fix --enable-pin-network`) does not follow two of these contracts yet. It applies `timeout-seconds` to one remediation, which can make several requests. Its `ghes-fallback` retries each request or ref resolution on github.com after a 404, so a repository on GHES that lacks the ref can be pinned to a commit of the same-named repository on github.com. The online rules decide per request and per repository (§4.5.7).
+The owner and repository of a `uses:` go into the API request paths, so they are checked first. The owner may hold only ASCII letters, digits, `-` and `_` (managed user accounts add `_`). The repository may also hold `.`, but it cannot be `.` or `..`. GitHub allows no other names. Without the check, building the request URI turns `\` into `/` and removes `..` segments, so `uses: evil/x\..\..\victim\repo@v1` would send the requests to `repos/victim/repo` on the same trusted host, and pin remediation would write a commit of `victim/repo` into that `uses:`. For another name, `unpinned-uses` reports the reference without the pin hint or lockfile remediation, and its `help:` says `'<owner>/<repo>' is not a GitHub repository name, so it cannot be pinned`. The online rules collect no target and send no request. Pin remediation skips it with the reason `'<owner>/<repo>' is not a GitHub repository name`. `ActionRefResolver` throws `ArgumentException` that names the argument (`owner` or `repo`) before it sends a request. Such a `uses:` cannot run on GitHub.
 
 HTTP clients that send the GitHub Bearer token use `AllowAutoRedirect = false` at the transport layer and manually follow **same-origin** `3xx` responses only; cross-origin redirects are not followed, so the token is not automatically replayed against a different scheme/host/port after a redirect response.
 
@@ -1177,6 +1248,8 @@ Token resolution:
 - GitHub API token is resolved from environment variables in hardcoded order: `SEITON_GITHUB_TOKEN` → `GITHUB_TOKEN`.
 - This order is not configurable. If no variable yields a token, API calls are made unauthenticated (lower rate limit).
 - Rationale: exposing token env var selection in config creates an attack surface where a malicious config redirects token resolution to unintended environment variables.
+- The token goes only to `https://api.github.com` and to the origin (https scheme, host and port, compared whole) of the GHES API URL in `GITHUB_API_URL`, which the Actions runner sets. A config file can come from the linted repository, such as a pull request from a fork, even when it is named by `--config` or `SEITON_CONFIG`. So `ghes-api-url` alone never makes a host trusted. A host that `GITHUB_API_URL` does not name gets no request at all, with or without the token: its answers, such as the SHA of a pin fix or the data of an online rule, cannot be trusted either. When online rules or the pin network are on, the CLI stops with an error before it sends anything. Outside GitHub Actions, set `GITHUB_API_URL` to the GHES API URL. The web lookup of reachability goes to `https://github.com` without the token.
+- Lesson learned: until 2026-12-14 the token went to any `ghes-api-url`. A config file in a cloned repository or a fork pull request could enable an online rule and send the user's token to its own host. The first fix still trusted `ghes-api-url` of a config file named by `--config` or `SEITON_CONFIG`. A CI job that names a config file in the checkout reads it from the pull request, so a fork could send the token to its own host. The second fix still sent requests without the token to that host, and a pin fix wrote the SHA it answered into the workflow. Seiton keeps the stricter rule until a request to loosen it shows a safe way to name a trusted host.
 
 Configuration parsing enforces resource caps on YAML payloads: **`1 048 576`** UTF-8 bytes total, **`64`** compound nesting depth, and **`50 000`** counted structural units. Oversized payloads fail validation with deterministic error messages. Wildcard pattern matching for `fix.pinning.ignore-actions` uses deterministic, bounded evaluation under these limits, so pattern evaluation cannot stall the process.
 
@@ -1334,10 +1407,10 @@ Current parser-originated fixes:
 
 | Diagnostic | Fix Description |
 |---|---|
-| Unknown event option with Levenshtein suggestion (`on.<event> does not support option: X. did you mean "Y"?`) | Replace key bytes with suggested option name |
-| Unknown `image_version` option with suggestion | Replace key bytes with suggested option name |
+| Unknown key with a close match (`did you mean "Y"?`), in any section (Parser spec §3.4.2a) | Replace the key with the suggested key |
+| Unknown event name with a close match (`on: unknown event "X". did you mean "Y"?`) | Replace the event name with the suggested name |
 
-Parser fixes are always attached (no config gate) because they are on error paths only and the suggestion is unambiguous (single closest match within distance threshold).
+Parser fixes are always attached (no config gate) because they are on error paths only and the suggestion is unambiguous (single closest match within distance threshold). The exception is a document with an anchor or an alias below the root (§8.5).
 
 ### 8.4 Fixable Rule Catalog
 
@@ -1347,7 +1420,7 @@ The following table classifies each default rule by fix feasibility.
 |---|---|---|
 | `deny-write-all` | ✓ Fixable | Replace `write-all` scalar with an explicit empty mapping baseline (`{}`) for least-privilege follow-up scoping. |
 | `run-env-context-direct-use` | △ Partial fixable | Replace `${{ env.VAR }}` with `$VAR` (or `${VAR}` for POSIX shells) inside `run:` text. Diagnostics are suppressed in no-expand contexts (single-quoted shell strings and single-quoted heredocs) by default; with `strict: true`, shell single-quoted contexts are diagnosed and only standalone simple single-quoted tokens are auto-fixable. Compound expressions emit a help hint instead of a fix. |
-| `job-permissions-required` | ✓ Fixable | Insert `permissions:` as a new key immediately after `runs-on:` (or after `uses:` for reusable workflow jobs, or after job id key if both are absent). When the job's steps reference popular actions with known permission requirements (from supplemental-required-permissions.json), the fix inserts the merged minimum required scopes (e.g., `contents: read` for `actions/checkout`). When no known action requirements are found, the fix inserts `permissions: {}`. |
+| `job-permissions-required` | ✓ Fixable | Insert `permissions:` as the first key of the job, on the line after the job id key. When the job's steps reference popular actions with known permission requirements (from supplemental-required-permissions.json), the fix inserts the merged minimum required scopes (e.g., `contents: read` for `actions/checkout`). An action lists only the scopes it needs with its default inputs. A scope that only some inputs need, or an OIDC login that the action offers next to access keys (`aws-actions/configure-aws-credentials`, `azure/login`, `google-github-actions/auth`), is not listed: a missing scope fails the run where the user can see it, while an extra scope widens the token without a sign. A job-level block replaces the workflow-level one, so the inserted block also carries every workflow-level scope; when both name a scope, the wider access wins. When nothing is found from either source, the fix inserts `permissions: {}`. No fix is offered when the workflow-level block is `read-all` or `write-all` (their own rules replace them), or holds a scope or access that GitHub does not accept. |
 | `unpinned-uses` | ✗ Not auto-fixable | Requires resolving current SHA for the referenced action/workflow at fix time (external I/O). Network-assisted remediation (§12) is withheld for the references listed in §4.5.4. |
 | `escaped-uses` | ✗ Not auto-fixable | The user confirms the decoded reference before rewriting it. The diagnostic includes a preview of the value. |
 | `unpinned-image` | ✗ Not auto-fixable | Requires resolving current digest for the referenced image at fix time (external I/O). |
@@ -1356,7 +1429,7 @@ The following table classifies each default rule by fix feasibility.
 | `deprecated-permissions` | ✗ Not auto-fixable | Deleting the last scope leaves an invalid empty `permissions` mapping; whether to drop the whole block is user intent. |
 | `job-structure` | ✗ Not auto-fixable | Structural problems (missing `runs-on`, conflicting keys) require user intent to resolve. |
 | `reusable-workflow` | ✗ Not auto-fixable | Forbidden key removal requires user to confirm intent. |
-| `popular-action-inputs` | △ Partial | When a unique closest input name is found (unambiguous Levenshtein match within threshold), replace the unknown input key with the suggested name. No fix is attached when no suggestion is found or when the match would be ambiguous. |
+| `popular-action-inputs` | △ Partial | When a unique closest input name is found (unambiguous Levenshtein match within threshold), replace the unknown input key with the suggested name. No fix is attached when no suggestion is found or when the match would be ambiguous. No fix is attached either when `uses:` names a major older than the one whose metadata the catalog holds (`metadataMajorVersion`, `Seiton_Update_spec.md` §4.3.5): `actions/attest@v3` has no `sbom-path`, which v4 added. Still open: inputs are checked against that one major only. An input that an older major has and the newer one removed is reported, and a ref pinned to a commit SHA still gets the fix. |
 | `needs-graph` | ✗ Not auto-fixable | Unknown dependency target or cycle requires user to determine correct dependency. |
 | `shell-name` | ✗ Not auto-fixable | Correct shell name is ambiguous; user must select. |
 | `runner-label` | ✗ Not auto-fixable | Closest known label may be suggested but apply is ambiguous. |
@@ -1379,7 +1452,7 @@ The following table classifies each default rule by fix feasibility.
 | `stale-action-refs` | ✗ Not auto-fixable | Updating stale pins requires repository/version policy and may change runtime behavior. |
 | `deny-read-all` | ✓ Fixable | Replace `read-all` scalar with an explicit empty mapping baseline (`{}`) or configured least-privilege template when deterministic. |
 | `deny-inherit-secrets` | ✗ Not auto-fixable | Determining exact secret pass-through list requires user intent and callee contract knowledge. |
-| `job-timeout-minutes-required` | △ Partial | Insert `timeout-minutes: <default>` at job level only when `LintConfig.DefaultJobTimeoutMinutesForFix` is configured. |
+| `job-timeout-minutes-required` | △ Partial | Insert `timeout-minutes: <default>` as the first key of the job only when `LintConfig.DefaultJobTimeoutMinutesForFix` is configured. |
 | `github-app-token-inputs` | ✗ Not auto-fixable | Required repository/permission scopes cannot be inferred safely without repository policy context. |
 | `workflow-secrets` | ✗ Not auto-fixable | Correct scope-minimized secret mapping requires repository-specific intent. |
 | `job-secrets` | ✗ Not auto-fixable | Step-level secret scoping cannot be inferred safely in general. |
@@ -1414,6 +1487,13 @@ The following table classifies each default rule by fix feasibility.
 - A fix must be semantically equivalent for the common case; it must not silently change runtime behavior in a way that is not obvious from its description.
 - Unsafe transformations that cannot preserve clear intent and reviewability must not be provided as auto-fix; they may only appear as diagnostic message guidance.
 - Security-critical rules (§8.5) must not offer fixes that would circumvent their intent (for example, `deny-write-all` fix replaces `write-all` with `{}` as a strict baseline, not with suppression).
+- A rule offers no fix for a step or a job that is read through an alias, is inside an anchored node, or holds an anchor or an alias. The diagnostic is still reported, without the fix. A fix of the workflow-level `permissions:` is not offered when the document defines an anchor. An `id-naming` fix of a job ID is not offered when it would edit the `needs:` of such a job. Parser-originated fixes (§8.3.1) are not offered when the document defines an anchor. An anchor on the document root does not count for any of these, because an alias of the root is recursive and is not resolved. An alias of the root still counts, as every alias does.
+
+**Design decision**: the parser reads an alias by replaying the events of its anchor, so a node read through an alias has the source position of the anchor. A fix that takes its position from such a node edits the text of the anchor, or inserts under the parent of the anchor. An edit inside an anchored node also changes every alias of it, and an alias can be under another parent, in another job, or under another shell. The AST does not record where an alias is used, so a rule cannot place a fix there. The check is made once for all rules, on the step or job that owns the diagnostic, so a rule whose fix edits only that step or job does not have to know about anchors. A workflow-level fix has no step or job to check, so the document is checked. The cost: a step or job that uses an anchor gets no fix also when a fix would be safe, such as an anchored step reused under one shell.
+
+**Lesson learned**: checked on 2026-12-10. `checkout-persist-credentials` inserted `persist-credentials: false` in front of an anchored `runs-on:` line when a `with:` input was its alias, and inserted it again on each fix pass. `deny-write-all` wrote `{}` into an anchored `env:` value, and `if-expr-wrapper` and the `run-secrets-context-direct-use` and `run-inputs-context-direct-use` rules rewrote anchored `env:` values. A check that dropped only the edits at an anchored scalar was tried first. It missed inserts placed after the line of an aliased value (`uses: *co` without `with:`, an env entry after `A: *x`), which land outside the scalar and break the workflow. It also allowed inserts into an anchored mapping, which put a secret into a workflow-level `env: &e` that a step read with `env: *e`, and gave another action that read `with: *w` an extra input.
+
+**Still open**: the network pin fixes of `unpinned-uses` and `unpinned-image` (§12) are made after the lint, so this check does not cover them. The diagnostic of an aliased `uses:` is at the anchored scalar. On 2026-12-10 a pin fix rewrote `U: &u actions/checkout@v6` under `env:` for a step with `uses: *u`.
 
 ---
 
@@ -1445,6 +1525,22 @@ This section defines implementation-level common rules for source-style preserva
 - Fix engine must only emit edits that remain valid in the target YAML context (mapping key value, sequence item, scalar value).
 - A fix that changes node kind (for example scalar to mapping) is allowed only when explicitly defined by that rule's fix contract.
 - When node-kind transition is not explicitly defined, fix engine must keep the original node kind.
+- A fix that adds lines to a step, a job, or a `with:` or `env:` mapping is not offered when that node is in flow style, also when the flow collection spans several lines. Block lines are not valid in a flow collection. The fix is also not offered when the end of a quoted value or key cannot be found.
+- A fix that adds an entry before the entries of a mapping puts it on the line of the first key, not of the first value. A block scalar, or a value on the line after its key, starts on a later line, and a line put there becomes part of the value.
+- A fix that adds an entry after another entry puts it after the last line of that entry's value. A value can go on over more indented lines, and a block sequence can also start its entries at the column of its key.
+- A fix that adds a key to a job puts it on the line after the `:` of the job key, before the other keys. Next to `runs-on` it would have to find where that value ends, and a deeper key, such as a matrix variable, can also be named `runs-on`. The fix is not offered when something other than a tag, an anchor or a comment follows that `:` on its line, or when a tag or an anchor starts the value of the job on a later line.
+- A fix that adds a `with:` or `env:` key to a step is not offered when the step already has that key with a null value or a value that is not a mapping (`with:` with nothing after it, `env: ~`). The parser keeps no value for such a key, so the fix would repeat it.
+- A fix that writes a value over a null value replaces the null word (`~`, `null`), or adds the value after the `:` when there is no word. It is not offered when a tag or an anchor comes before the value.
+
+**Lesson learned**: checked on 2026-12-10. The insert fixes found flow style only when it was on one line, and `checkout-persist-credentials` did not check the step at all. It inserted a block `with:` after `steps: [{uses: actions/checkout@v6}]` at the job's indentation, and again on each fix pass, because the step stayed unfixed. A step or job in a flow mapping over several lines got block lines without commas, and the document no longer parsed. `with: {}` got a second `with:` key. A check that reads one line cannot find flow style, because a flow collection can span lines.
+
+**Lesson learned**: a review on 2026-12-10 found three more inputs that got block lines in a flow mapping. The check read the bytes after the slice of a value, but the slice of a quoted value is its decoded value when the text holds it, so it can end before the closing quote (`"feature\\"`, or `"main\` with the quote on the next line). The check also stopped at a line break before the `:` of an explicit key (`? build`), and before the `{` of an `env:` mapping on a later line. A later review found more inputs. A null value (`with: {ref: }`, `env: {A: ~}`) has an empty slice at the end of its key, so the check found the `:` after it instead of `,` or `}`, and the fix added its line as a step key. The slices of `"\\d+"` and `'''a'` are `\d+` and `'a` and start inside an escape, so the byte right before the slice was not the opening quote, and a block value lost its fix.
+
+**Lesson learned**: checked on 2026-12-10. `checkout-persist-credentials` put its line on the line where the value of the first input starts. A `sparse-checkout: |` block scalar got the line as text, once on each fix pass, and `ref:` with its value on the next line no longer parsed. A null `persist-credentials: ~` got `false` written into its key (`persist-credentialsfalse: ~`), because the slice of a null value is empty at the end of its key, and after the next fix passes the key was repeated. A `with:` or `env:` key with nothing after it got a second key, because the parser keeps no value for it and the fix read only the AST.
+
+**Lesson learned**: checked on 2026-12-10. `job-permissions-required` and `job-timeout-minutes-required` put their line right after the `runs-on:` line. When `runs-on` was a block sequence, also one whose entries start at the column of the key, a block mapping (`group:` and `labels:`), or a flow sequence over several lines, the line split the value and the document no longer parsed. Self-hosted runners and runner groups use these forms, and the permissions fix is on by default. Putting the line after the whole value still needed the `runs-on:` line, and the search for it also matched a deeper key. A matrix variable named `runs-on` got the line between its entries. Both fixes now put the line right after the job key.
+
+**Lesson learned**: checked on 2026-12-14. From 1.7.4, the `job-permissions-required` fix did not read the workflow-level `permissions` block. A job-level block replaces that block, and the scopes it does not name are `none`. So a workflow with `id-token: write` at workflow level got `contents: read` or `{}` at job level, the OIDC login failed when the workflow ran, and a second lint reported no issue. The inference table knows only a few actions, so it cannot take the place of what the author declared.
 
 ### 9.5 Whitespace Stability
 
@@ -1554,6 +1650,7 @@ Resolve(owner, repo, ref) -> (sha, tagComment, error)
   - Default comment: resolved ref string.
   - Canonical promotion: for alias-like version refs (`vN`, `vN.M`), resolver chooses the highest compatible concrete tag on the same resolved SHA when available.
 - Returns `(null, null, SkippedError)` when the ref is excluded by configuration (matches `ignore_actions` patterns).
+- The SHA and the comment come from an API response, so the fix checks them before it writes them (DP-SAFE-FIX, DP-UNTRUSTED-INPUT). The SHA must be 40 hex characters. The comment must be non-empty and have no white space or control character, as a Git tag name has neither; a line break in it would add YAML to the workflow. When either check fails, the diagnostic gets no fix.
 
 #### 12.2.2 `IImageDigestResolver`
 

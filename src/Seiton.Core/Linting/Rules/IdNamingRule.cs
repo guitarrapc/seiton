@@ -153,6 +153,12 @@ public sealed class IdNamingRule() : RuleBase(RuleId.IdNaming)
                     var needsValue = needsNode.Value;
                     if (SpanEqualsIgnoreCaseAscii(needsValue, currentJobIdUtf8))
                     {
+                        // The fix is owned by the renamed job, so the check of its owner does not see this other job.
+                        if (job.HasAnchors)
+                        {
+                            return null;
+                        }
+
                         var needsEdit = BuildSliceReplacementEdit(needsNode, newId);
                         edits.Add(needsEdit);
                     }

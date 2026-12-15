@@ -32,6 +32,12 @@ public static class PinFixFormatter
             return null;
         }
 
+        // The SHA and the tag come from an API response. Anything else could write more YAML into the workflow.
+        if (!IsFullCommitSha(sha40) || !IsSafeTagComment(tagComment))
+        {
+            return null;
+        }
+
         if (!TryFindValue(diagnostic, usesRef, utf8Yaml, out var start, out var length))
         {
             return null;
@@ -66,6 +72,25 @@ public static class PinFixFormatter
         return TryFindValue(diagnostic, imageRef, utf8Yaml, out var start, out var length)
             ? new DiagnosticFix("Pin image reference to resolved digest", [new TextEdit(start, length, imageRef + "@" + digest)])
             : null;
+    }
+
+    /// <summary>Whether <paramref name="tagComment"/> can follow <c># </c> on the line: not empty, with no white space or control character. Git tag names have neither.</summary>
+    private static bool IsSafeTagComment(string tagComment)
+    {
+        if (tagComment.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (var ch in tagComment)
+        {
+            if (char.IsWhiteSpace(ch) || char.IsControl(ch))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static bool TryFindValue(Diagnostic diagnostic, string value, byte[] utf8Yaml, out int start, out int length)

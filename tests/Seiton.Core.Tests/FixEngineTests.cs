@@ -587,7 +587,7 @@ public sealed class FixEngineTests
         await Assert.That(diff.Contains("+    permissions: {}", StringComparison.Ordinal)).IsTrue();
 
         var updated = NormalizeEol(Encoding.UTF8.GetString(FixEngine.Apply(source, lint.Diagnostics)));
-        await Assert.That(updated.Contains("    runs-on: ubuntu-latest\n    permissions: {}\n    steps:", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(updated.Contains("  build:\n    permissions: {}\n    runs-on: ubuntu-latest", StringComparison.Ordinal)).IsTrue();
     }
 
     [Test]
@@ -612,7 +612,7 @@ public sealed class FixEngineTests
         await Assert.That(diff.Contains("+        permissions: {}", StringComparison.Ordinal)).IsTrue();
 
         var updated = NormalizeEol(Encoding.UTF8.GetString(FixEngine.Apply(source, lint.Diagnostics)));
-        await Assert.That(updated.Contains("        runs-on: ubuntu-latest\n        permissions: {}\n        steps:", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(updated.Contains("    build:\n        permissions: {}\n        runs-on: ubuntu-latest", StringComparison.Ordinal)).IsTrue();
     }
 
     private static string NormalizeYamlLiteral(string value)

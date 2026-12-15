@@ -12,4 +12,10 @@
     <ProjectReference Include="..\..\src\Seiton.Core\Seiton.Core.csproj" />
   </ItemGroup>
 
+  <!-- Rule coverage inputs of the benchmark; BenchmarkRuleCoverageTests checks them against the rule catalog. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\Seiton.Benchmark\Inputs\RuleCoverageInputs.cs" Link="BenchmarkInputs\RuleCoverageInputs.cs" />
+    <EmbeddedResource Include="..\..\src\Seiton.Benchmark\Inputs\*.yml" Link="BenchmarkInputs\%(Filename)%(Extension)" LogicalName="RuleCoverage.%(Filename)%(Extension)" />
+  </ItemGroup>
+
 </Project>

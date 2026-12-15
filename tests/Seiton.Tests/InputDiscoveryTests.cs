@@ -131,6 +131,163 @@ public sealed class InputDiscoveryTests
     }
 
     [Test]
+    public async Task ResolveFiles_IncludeActions_IncludesRootActionYml()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            WriteYaml(root, ".github/workflows/ci.yaml", "on: push\njobs: { build: { runs-on: ubuntu-24.04, steps: [] } }");
+            WriteYaml(root, "action.yml", "name: my\nruns: { using: composite, steps: [] }");
+
+            var files = InputDiscovery.ResolveFiles(
+                [],
+                includeActions: true,
+                SilentLogger,
+                startDirectory: root);
+
+            await Assert.That(files).Count().IsEqualTo(2);
+            await Assert.That(files).Contains(Path.GetFullPath(Path.Combine(root, "action.yml")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task ResolveFiles_IncludeActions_ActionRepositoryWithoutGitHubDirectory_IncludesRootActionYaml()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            WriteYaml(root, "action.yaml", "name: my\nruns: { using: node24, main: index.js }");
+
+            var files = InputDiscovery.ResolveFiles(
+                [],
+                includeActions: true,
+                SilentLogger,
+                startDirectory: root);
+
+            await Assert.That(files).Count().IsEqualTo(1);
+            await Assert.That(files[0]).IsEqualTo(Path.GetFullPath(Path.Combine(root, "action.yaml")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task ResolveFiles_WithoutIncludeActions_SkipsRootActionYml()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            WriteYaml(root, ".github/workflows/ci.yaml", "on: push\njobs: { build: { runs-on: ubuntu-24.04, steps: [] } }");
+            WriteYaml(root, "action.yml", "name: my\nruns: { using: composite, steps: [] }");
+
+            var files = InputDiscovery.ResolveFiles(
+                [],
+                includeActions: false,
+                SilentLogger,
+                startDirectory: root);
+
+            await Assert.That(files).Count().IsEqualTo(1);
+            await Assert.That(files[0]).IsEqualTo(Path.GetFullPath(Path.Combine(root, ".github/workflows/ci.yaml")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task ResolveFiles_IncludeActions_SkipsOtherRootYaml()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            WriteYaml(root, "action.yml", "name: my\nruns: { using: composite, steps: [] }");
+            WriteYaml(root, "mkdocs.yml", "site_name: docs");
+            WriteYaml(root, "docs/action.yml", "name: sample\nruns: { using: composite, steps: [] }");
+
+            var files = InputDiscovery.ResolveFiles(
+                [],
+                includeActions: true,
+                SilentLogger,
+                startDirectory: root);
+
+            await Assert.That(files).Count().IsEqualTo(1);
+            await Assert.That(files[0]).IsEqualTo(Path.GetFullPath(Path.Combine(root, "action.yml")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task ResolveFiles_NestedCiLayout_DoesNotIncludeParentRootAction()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            WriteYaml(root, "action.yml", "name: parent\nruns: { using: composite, steps: [] }");
+            var child = Path.Combine(root, "LogicLooper");
+            WriteYaml(child, ".github/workflows/build.yaml", "on: push\njobs: { build: { runs-on: ubuntu-24.04, steps: [] } }");
+
+            var files = InputDiscovery.ResolveFiles(
+                [],
+                includeActions: true,
+                SilentLogger,
+                startDirectory: child);
+
+            await Assert.That(files).Count().IsEqualTo(1);
+            await Assert.That(files[0]).IsEqualTo(Path.GetFullPath(Path.Combine(child, ".github/workflows/build.yaml")));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task ShouldSuggestIncludeActions_RootActionYmlOnly_ReturnsTrue()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            WriteYaml(root, "action.yml", "name: my\nruns: { using: composite, steps: [] }");
+
+            var shouldSuggest = CheckCommand.ShouldSuggestIncludeActions(includeActions: false, discoveryStartDirectory: root);
+            await Assert.That(shouldSuggest).IsTrue();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task ShouldSuggestIncludeActions_ParentRootActionOnly_ReturnsFalse()
+    {
+        var root = CreateTempDirectory();
+        try
+        {
+            WriteYaml(root, "action.yml", "name: parent\nruns: { using: composite, steps: [] }");
+            var child = Path.Combine(root, "LogicLooper");
+            Directory.CreateDirectory(child);
+
+            var shouldSuggest = CheckCommand.ShouldSuggestIncludeActions(includeActions: false, discoveryStartDirectory: child);
+            await Assert.That(shouldSuggest).IsFalse();
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Test]
     public async Task ShouldSuggestIncludeActions_ParentActionsOnly_ReturnsFalse()
     {
         var root = CreateTempDirectory();

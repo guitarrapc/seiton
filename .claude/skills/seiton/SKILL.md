@@ -11,7 +11,7 @@ seiton lints GitHub Actions workflow files (`.github/workflows/*.yml`) and actio
 
 ```bash
 seiton                          # lint .github/workflows/ under the current directory
-seiton --include-actions        # also lint .github/actions/
+seiton --include-actions        # also lint .github/actions/ and a root action.yml
 seiton action.yml path/to/dir   # lint only the files and directories you give
 seiton --fix --dry-run          # show the fixes as a diff, change no file
 seiton --fix                    # apply the fixes
@@ -21,11 +21,11 @@ seiton init                     # create .github/seiton.yaml
 seiton validate-config          # check the config
 ```
 
-Run seiton from the repository root. With no file arguments, seiton reads only `.github/workflows/`. It does not read `.github/actions/` unless you add `--include-actions`. With file or directory arguments, seiton reads only those, so lint a root `action.yml` with `seiton action.yml .github/workflows`. Put options before the file arguments: seiton reads each word after the first file argument as a file. `exclusions` and `discovery.skip-agentic-workflows` also apply to file and directory arguments.
+Run seiton from the repository root. With no file arguments, seiton reads only `.github/workflows/`. It does not read `.github/actions/` or a root `action.yml` / `action.yaml` unless you add `--include-actions`. With file or directory arguments, seiton reads only those. Put options before the file arguments: seiton reads each word after the first file argument as a file. `exclusions` and `discovery.skip-agentic-workflows` also apply to file and directory arguments.
 
 ## Workflow
 
-1. Run `seiton`. Add `--include-actions` when the repository has `.github/actions/`. When it has a root `action.yml`, run `seiton action.yml .github/workflows`.
+1. Run `seiton`. Add `--include-actions` when the repository has `.github/actions/` or a root `action.yml`.
 2. Run `seiton --fix --dry-run` with the same arguments as step 1. Check the diff. Some fixes need a config value or a network flag, for example `fix.defaults.job-timeout-minutes` or `--enable-pin-network`. The `= help:` line of the diagnostic names it. Set what you can and run the dry run again. Then run `seiton --fix`.
 3. Fix by hand the diagnostics that `--fix` did not fix. If a fix needs something that you cannot supply (for example, network access), leave the diagnostic. Do not suppress it for that reason, also not with an `ignore-actions` entry that a `= help:` line suggests.
 4. Suppress a diagnostic only when the code is intentional. See "Suppress a diagnostic".

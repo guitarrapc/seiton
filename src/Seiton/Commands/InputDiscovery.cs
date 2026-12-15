@@ -4,6 +4,9 @@ namespace Seiton.Commands;
 
 internal static class InputDiscovery
 {
+    /// <summary>The action metadata file names that a repository publishing an action keeps at its root.</summary>
+    internal static readonly string[] RootActionFileNames = ["action.yml", "action.yaml"];
+
     /// <summary>
     /// Discover files from given arguments, or auto-discover from .github/workflows/.
     /// </summary>
@@ -88,6 +91,21 @@ internal static class InputDiscovery
                     verboseLogger.Log("discovery", $"found {actionsDir}");
                 }
                 files.AddRange(CollectYamlFiles(actionsDir));
+            }
+
+            foreach (var name in RootActionFileNames)
+            {
+                var rootAction = Path.Combine(startDir, name);
+                if (!File.Exists(rootAction))
+                {
+                    continue;
+                }
+
+                if (verboseLogger.IsEnabled)
+                {
+                    verboseLogger.Log("discovery", $"found {rootAction}");
+                }
+                files.Add(rootAction);
             }
         }
 

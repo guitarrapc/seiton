@@ -1,4 +1,5 @@
 ﻿using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Seiton.Core.Linting.Lockfile;
 using Seiton.Core.Linting.PinRemediation;
@@ -111,18 +112,9 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
 
         var uses = workflowCall.Uses.Value;
         var usesLocation = BuildUsesLocation(workflowCall);
+        // ReusableWorkflowRule owns a local reusable workflow reference, also one that contains '@ref'.
         if (IsLocalReusableWorkflowUses(uses))
         {
-            if (uses.IndexOf((byte)'@') >= 0)
-            {
-                var localJobId = job.Id.Decode();
-                var localRefLocation = BuildRefLocation(workflowCall.Uses.Slice, uses, Config.Utf8Yaml, usesLocation);
-                AddJobWarning(
-                    job,
-                    $"jobs.'{localJobId}'.uses local reusable workflow reference must not contain '@ref'",
-                    localRefLocation);
-            }
-
             return;
         }
 
@@ -166,6 +158,12 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         if (workflowCall.Uses.HasEscapes)
         {
             AddJobWarning(job, $"jobs.'{jobId}'.uses '{usesText}' is not pinned to a full-length commit SHA", usesRefLocation, EscapedUsesHelp);
+            return;
+        }
+
+        if (TryGetInvalidNameHelp(parsedJob.ActionPath, out var nameHelp))
+        {
+            AddJobWarning(job, $"jobs.'{jobId}'.uses '{usesText}' is not pinned to a full-length commit SHA", usesRefLocation, nameHelp);
             return;
         }
 
@@ -225,10 +223,24 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
                 return;
             }
 
-            if (uses.IndexOf((byte)'@') >= 0)
+            var at = uses.LastIndexOf((byte)'@');
+            if (at >= 0)
             {
                 var localRefLocation = BuildRefLocation(actionExec.Uses.Slice, uses, Config.Utf8Yaml, usesLocation);
-                AddStepWarning(step, "local action uses must not contain '@ref'", localRefLocation);
+                if (IsSelfRepositoryUses(uses))
+                {
+                    // GitHub rejects a ref on '$/'.
+                    AddStepError(
+                        step,
+                        $"self-repository action uses must not contain '@ref'; '$/' always runs the files of the running commit, so remove '{Encoding.UTF8.GetString(uses[at..])}'",
+                        localRefLocation);
+                }
+                else
+                {
+                    // GitHub reads './' and '../' as a workspace path, which an earlier step can create.
+                    AddStepWarning(step, "local action uses must not contain '@ref'", localRefLocation);
+                }
+
                 return;
             }
 
@@ -267,6 +279,13 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         {
             var location = BuildRefLocation(usesRef.Slice, uses, Config.Utf8Yaml, usesLocation);
             AddStepWarning(step, $"'{usesRef.Decode()}' is not pinned to a full-length commit SHA", location, EscapedUsesHelp);
+            return;
+        }
+
+        if (TryGetInvalidNameHelp(parsedStep.ActionPath, out var nameHelp))
+        {
+            var location = BuildRefLocation(usesRef.Slice, uses, Config.Utf8Yaml, usesLocation);
+            AddStepWarning(step, $"'{usesRef.Decode()}' is not pinned to a full-length commit SHA", location, nameHelp);
             return;
         }
 
@@ -462,37 +481,20 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         return msg;
     }
 
-    private TextRange BuildRefLocation(Utf8Slice usesValue, ReadOnlySpan<byte> uses, byte[] source, TextRange fallback)
+    /// <summary>
+    /// Pin remediation and the lockfile cannot look up a name that GitHub does not allow, so such a <c>uses:</c> gets
+    /// the reason instead of the pin hint.
+    /// </summary>
+    private static bool TryGetInvalidNameHelp(ReadOnlySpan<byte> actionPath, [NotNullWhen(true)] out string? help)
     {
-        var at = uses.LastIndexOf((byte)'@');
-        if (at < 0 || at + 1 >= uses.Length)
+        if (!TryParseOwnerRepoSegments(actionPath, out var owner, out var repo) || IsGitHubOwnerAndRepo(owner, repo))
         {
-            return fallback;
+            help = null;
+            return false;
         }
 
-        return BuildRefLocation(usesValue, at, source, fallback);
-    }
-
-    private TextRange BuildRefLocation(Utf8Slice usesValue, int at, byte[] source, TextRange fallback)
-    {
-        var startOffset = usesValue.Offset + at;
-        var endOffset = usesValue.Offset + usesValue.Length;
-        if (startOffset < 0 || endOffset > source.Length || startOffset >= endOffset)
-        {
-            return fallback;
-        }
-
-        var lineStarts = Config.GetLineStarts();
-        var (startLine, startColumn) = ExpressionScanHelpers.OffsetToLineColumn(lineStarts, startOffset);
-        var (endLine, endColumn) = ExpressionScanHelpers.OffsetToLineColumn(lineStarts, endOffset);
-
-        return new TextRange(
-            Start: startOffset,
-            Length: endOffset - startOffset,
-            StartLine: startLine,
-            StartColumn: startColumn,
-            EndLine: endLine,
-            EndColumn: endColumn);
+        help = $"'{Encoding.UTF8.GetString(owner)}/{Encoding.UTF8.GetString(repo)}' is not a GitHub repository name, so it cannot be pinned";
+        return true;
     }
 
     private void ValidateLocalActionResolution(StepRef step, ReadOnlySpan<byte> uses, TextRange location)
@@ -505,7 +507,7 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
         }
 
         var relativePath = Encoding.UTF8.GetString(uses);
-        var repositoryRoot = ActionRefHelpers.IsSelfRepositoryUses(uses) ? Config.GetRepositoryRoot() ?? string.Empty : null;
+        var repositoryRoot = Config.GetRepositoryRoot();
         var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(Config.FilePath, relativePath, repositoryRoot);
         if (string.IsNullOrEmpty(baseDirectory))
         {
@@ -520,6 +522,21 @@ public sealed class UnpinnedUsesRule() : RuleBase(RuleId.UnpinnedUses)
                 AddStepError(step, $"invalid self-repository action path '{relativePath}'", location);
             }
 
+            return;
+        }
+
+        // NormalizeFullPath bounds '$/' only. Check './' and '../' before the disk is touched.
+        if (!ActionRefHelpers.IsSelfRepositoryUses(uses)
+            && !ActionRefHelpers.IsWithinLocalReferenceRoot(Config.FilePath, repositoryRoot, baseDirectory, resolvedPath))
+        {
+            AddStepWarning(step, $"local action path '{relativePath}' is outside the repository", location);
+            return;
+        }
+
+        if (!ActionRefHelpers.IsSelfRepositoryUses(uses)
+            && ActionRefHelpers.HasLinkOutsideLocalReferenceRoot(Config.FilePath, repositoryRoot, baseDirectory, resolvedPath))
+        {
+            AddStepWarning(step, $"local action path '{relativePath}' is a link to a path outside the repository", location);
             return;
         }
 

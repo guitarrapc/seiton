@@ -892,6 +892,325 @@ public sealed partial class RuleInterfaceTests
         await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
     }
 
+    // The range of a wait step is its first target, which here is on a line that starts with `-`.
+    [Test]
+    public async Task DisableStep_WaitWithBlockSequenceOfTargets_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                steps:
+                    # seiton: disable-step background-steps
+                    - wait:
+                        - missing
+        """;
+
+        using var result = new LintEngine([new BackgroundStepsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "background-steps")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
+    // The first key of the step is on the line after the dash.
+    [Test]
+    public async Task DisableStep_WaitOnTheLineAfterTheDash_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                steps:
+                    # seiton: disable-step background-steps
+                    - # wait for the build
+                      wait:
+                        - missing
+        """;
+
+        using var result = new LintEngine([new BackgroundStepsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "background-steps")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
+    // The keys of the step are indented one space more than the dash.
+    [Test]
+    public async Task DisableStep_KeysOneSpaceDeeperThanTheDash_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                env:
+                    TOKEN: ${{ secrets.TOKEN }}
+                steps:
+                    # seiton: disable-step unredacted-secrets
+                    -
+                     run: |
+                         echo "${TOKEN}"
+        """;
+
+        using var result = new LintEngine([new UnredactedSecretsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "unredacted-secrets")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
+    // The first key of the step is an alias, whose position is where its anchor is.
+    [Test]
+    public async Task DisableStep_FirstKeyIsAnAlias_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                env:
+                    TOKEN: ${{ secrets.TOKEN }}
+                steps:
+                    - &step_name name: First
+                      run: echo first
+                    # seiton: disable-step unredacted-secrets
+                    - *step_name : Second
+                      run: echo "${TOKEN}"
+        """;
+
+        using var result = new LintEngine([new UnredactedSecretsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "unredacted-secrets")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
+    // The steps are a flow sequence, so no dash belongs to them. The dash above is a label of runs-on.
+    [Test]
+    public async Task DisableStep_BeforeRunsOnLabelAndFlowSteps_ReportsConfigurationError()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on:
+                    # seiton: disable-step if-cond
+                    - ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                steps: [
+                     { if: true, run: echo hi }
+                    ]
+        """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+        var configErrors = result.Diagnostics.Where(d =>
+            d.RuleId is null
+            && d.Message.Contains("disable-step requires a following step item", StringComparison.Ordinal)).ToArray();
+
+        await Assert.That(configErrors.Length).IsEqualTo(1);
+        await Assert.That(result.Diagnostics.Any(d => d.RuleId == "if-cond")).IsTrue();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsFalse();
+    }
+
+    // The key `steps` has a property, so its line starts with `&` or `!`, but it is not a line of properties only.
+    [Test]
+    [Arguments("&steps_key steps")]
+    [Arguments("!!str steps")]
+    public async Task DisableStep_BeforeRunsOnLabelAndFlowStepsOnKeyWithProperty_ReportsConfigurationError(string stepsKey)
+    {
+        var yaml = $$"""
+        on: push
+        jobs:
+            build:
+                timeout-minutes: 10
+                permissions: {}
+                runs-on:
+                    # seiton: disable-step if-cond
+                    - ubuntu-24.04
+                {{stepsKey}}: [{ if: true, run: echo hi }]
+        """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+        var configErrors = result.Diagnostics.Where(d =>
+            d.RuleId is null
+            && d.Message.Contains("disable-step requires a following step item", StringComparison.Ordinal)).ToArray();
+
+        await Assert.That(configErrors.Length).IsEqualTo(1);
+        await Assert.That(result.Diagnostics.Any(d => d.RuleId == "if-cond")).IsTrue();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsFalse();
+    }
+
+    // A line of a quoted scalar in the step before starts with `-`. The steps are a flow sequence, so no dash belongs to them.
+    [Test]
+    public async Task DisableStep_DashLineInQuotedScalarOfFlowStepBefore_ReportsConfigurationError()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                steps: [
+                    {run: "echo a
+                    # seiton: disable-step if-cond
+                    - b"},
+                    {if: true, run: echo c}
+                    ]
+        """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+        var configErrors = result.Diagnostics.Where(d =>
+            d.RuleId is null
+            && d.Message.Contains("disable-step requires a following step item", StringComparison.Ordinal)).ToArray();
+
+        await Assert.That(configErrors.Length).IsEqualTo(1);
+        await Assert.That(result.Diagnostics.Any(d => d.RuleId == "if-cond")).IsTrue();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsFalse();
+    }
+
+    // The first key is an explicit key (`?`) on the line after the dash.
+    [Test]
+    public async Task DisableStep_ExplicitWaitKeyOnTheLineAfterTheDash_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                steps:
+                    # seiton: disable-step background-steps
+                    -
+                      ? wait
+                      :
+                        - missing
+        """;
+
+        using var result = new LintEngine([new BackgroundStepsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "background-steps")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
+    // A flow mapping step whose keys are on the lines after the dash, at the indent of the dash.
+    [Test]
+    public async Task DisableStep_MultiLineFlowMappingStep_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                env:
+                    TOKEN: ${{ secrets.TOKEN }}
+                steps:
+                    # seiton: disable-step unredacted-secrets
+                    - {
+                    name: Print,
+                      run: 'echo "${TOKEN}"' }
+        """;
+
+        using var result = new LintEngine([new UnredactedSecretsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "unredacted-secrets")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
+    // The diagnostics of a step read through an alias are at its anchor, so the directive cannot suppress them.
+    [Test]
+    public async Task DisableStep_BeforeAliasOfWholeStep_ReportsConfigurationError()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                env:
+                    TOKEN: ${{ secrets.TOKEN }}
+                steps:
+                    - &print
+                      run: echo "${TOKEN}"
+                    # seiton: disable-step unredacted-secrets
+                    - *print
+        """;
+
+        using var result = new LintEngine([new UnredactedSecretsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+        var configErrors = result.Diagnostics.Where(d =>
+            d.RuleId is null
+            && d.Message.Contains("disable-step requires a following step item", StringComparison.Ordinal)).ToArray();
+
+        await Assert.That(configErrors.Length).IsEqualTo(1);
+        await Assert.That(result.Diagnostics.Any(d => d.RuleId == "unredacted-secrets")).IsTrue();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsFalse();
+    }
+
+    // The value of the aliased first key continues on a line that starts with `-`.
+    [Test]
+    public async Task DisableStep_AliasedFirstKeyWithValueContinuedOnDashLine_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                env:
+                    TOKEN: ${{ secrets.TOKEN }}
+                steps:
+                    - &step_name name: First
+                      run: echo first
+                    # seiton: disable-step unredacted-secrets
+                    - *step_name : "Second
+                     - part"
+                      run: echo "${TOKEN}"
+        """;
+
+        using var result = new LintEngine([new UnredactedSecretsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "unredacted-secrets")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
+    // The range of the step is the run: value, and the first line of the block scalar starts with `-`.
+    [Test]
+    public async Task DisableStep_RunBlockScalarFirstLineStartsWithDash_SuppressesDiagnostic()
+    {
+        var yaml = """
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-24.04
+                timeout-minutes: 10
+                permissions: {}
+                env:
+                    TOKEN: ${{ secrets.TOKEN }}
+                steps:
+                    # seiton: disable-step unredacted-secrets
+                    - run: |
+                        - echo "${TOKEN}"
+        """;
+
+        using var result = new LintEngine([new UnredactedSecretsRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+
+        await Assert.That(result.Diagnostics.Where(d => d.RuleId is null || d.RuleId == "unredacted-secrets")).IsEmpty();
+        await Assert.That(result.SuppressionSummary.Records.Any(x => x.Source == SuppressionSource.InlineStep)).IsTrue();
+    }
+
     [Test]
     public async Task DisableStep_BlanksCommentsAndMultipleDirectives_TargetSameStep()
     {
@@ -1182,5 +1501,174 @@ public sealed partial class RuleInterfaceTests
 
         await Assert.That(inheritDiags).IsEmpty();
         await Assert.That(result.SuppressionSummary.SuppressedByRule.ContainsKey("deny-inherit-secrets")).IsTrue();
+    }
+
+    // The text around ${{ }} makes if-cond report every header form, so a missing report cannot pass as suppressed.
+    [Test]
+    [Arguments("|")]
+    [Arguments("|-")]
+    [Arguments("|+")]
+    [Arguments(">")]
+    [Arguments(">-")]
+    [Arguments("|2-")]
+    [Arguments("|- # note")]
+    [Arguments("| # note")]
+    [Arguments("!!str |-")]
+    public async Task DisableNextLine_BlockScalarIf_CommentAboveIfKey_SuppressesIfCond(string header)
+    {
+        static string Workflow(string header, string comment) => $$$"""
+            on: push
+            jobs:
+                build:
+            {{{comment}}}        if: {{{header}}}
+                      x ${{ github.event_name == 'push' }}
+                    runs-on: ubuntu-24.04
+                    steps:
+                        - run: echo ok
+            {{{comment}}}              if: {{{header}}}
+                            x ${{ github.event_name == 'push' }}
+                        - run: echo after
+            """;
+
+        using var reported = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(header, "")), "test.yml");
+        var lines = reported.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([4, 9]);
+
+        using var suppressed = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(header, "        # seiton: disable-next-line if-cond\n")), "test.yml");
+        await Assert.That(suppressed.Diagnostics.Where(static d => d.RuleId == "if-cond")).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("|")]
+    [Arguments("|-")]
+    public async Task DisableNextLine_BlockScalarIfAtEndOfFile_CommentAboveIfKey_SuppressesIfCond(string header)
+    {
+        static string Workflow(string header, string comment) => $$$"""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-24.04
+                    steps:
+                        - run: echo ok
+            {{{comment}}}              if: {{{header}}}
+                            x ${{ github.event_name == 'push' }}
+            """;
+
+        using var reported = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(header, "")), "test.yml");
+        var lines = reported.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([7]);
+
+        using var suppressed = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(header, "        # seiton: disable-next-line if-cond\n")), "test.yml");
+        await Assert.That(suppressed.Diagnostics.Where(static d => d.RuleId == "if-cond")).IsEmpty();
+    }
+
+    // The value separator of an explicit key is on the line below the key, and a comment after the key can hold ': |'.
+    // Only the separator that YAML reads decides whether the value is a block scalar.
+    [Test]
+    [Arguments("? if\n    : |", 4)]
+    [Arguments("? if # note\n    : |-", 4)]
+    [Arguments("\"if\": |", 4)]
+    [Arguments("'if': |-", 4)]
+    [Arguments("\"i\\x66\": |", 4)]
+    [Arguments("? if # note\r    : |", 4)]
+    [Arguments("? if # note : |\n    : x ${{ github.event_name == 'push' }}", 5)]
+    [Arguments("? if # note : |\n    :\n      x ${{ github.event_name == 'push' }}", 6)]
+    public async Task IfCond_KeySpelling_ReportsOnSeparatorOfYaml(string ifEntry, int line)
+    {
+        var content = ifEntry.Contains("x ${{", StringComparison.Ordinal) ? "" : "\n      x ${{ github.event_name == 'push' }}";
+        static string Workflow(string ifEntry, string content, string comment) => $$$"""
+            on: push
+            jobs:
+              build:
+            {{{comment}}}    {{{ifEntry}}}{{{content}}}
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ok
+            """;
+
+        using var reported = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(ifEntry, content, "")), "test.yml");
+        var lines = reported.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([line]);
+
+        // A comment above the key suppresses exactly the reports on the key line.
+        using var commented = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(ifEntry, content, "    # seiton: disable-next-line if-cond\n")), "test.yml");
+        var remaining = commented.Diagnostics.Count(static d => d.RuleId == "if-cond");
+        await Assert.That(remaining).IsEqualTo(line == 4 ? 0 : 1);
+    }
+
+    // A plain or quoted value below if: is not a block scalar, even after a comment that holds '|' or '>'.
+    [Test]
+    [Arguments("\n      x ${{ github.event_name == 'push' }}", 5)]
+    [Arguments(" # a | b > c\n      x ${{ github.event_name == 'push' }}", 5)]
+    [Arguments("\n      # |\n      'x ${{ github.event_name == ''push'' }}'", 6)]
+    public async Task IfCond_ValueBelowIfKeyThatIsNotBlockScalar_ReportsAtValue(string afterKey, int line)
+    {
+        var yaml = $$$"""
+            on: push
+            jobs:
+              build:
+                if:{{{afterKey}}}
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ok
+            """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+        var lines = result.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([line]);
+    }
+
+    // The indicator is on a line below if:, so a search that stops at the end of the key line misses it.
+    [Test]
+    [Arguments("\n      |")]
+    [Arguments("\n      |-")]
+    [Arguments(" # note\n      |")]
+    [Arguments("\n      # note\n      |")]
+    [Arguments("\n      !!str |-")]
+    [Arguments(" # note\r      |")]
+    public async Task DisableNextLine_BlockScalarIndicatorBelowIfKey_SuppressesIfCond(string afterKey)
+    {
+        static string Workflow(string afterKey, string comment) => $$$"""
+            on: push
+            jobs:
+              build:
+            {{{comment}}}    if:{{{afterKey}}}
+                  x ${{ github.event_name == 'push' }}
+                runs-on: ubuntu-24.04
+                steps:
+                  - run: echo ok
+            """;
+
+        using var reported = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(afterKey, "")), "test.yml");
+        var lines = reported.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([4]);
+
+        using var suppressed = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(Workflow(afterKey, "    # seiton: disable-next-line if-cond\n")), "test.yml");
+        await Assert.That(suppressed.Diagnostics.Where(static d => d.RuleId == "if-cond")).IsEmpty();
+    }
+
+    // The comment is one line too high, so it must not reach the if: key line or the content line.
+    [Test]
+    [Arguments("|")]
+    [Arguments("|-")]
+    [Arguments("|- # note")]
+    public async Task DisableNextLine_BlockScalarIf_CommentAboveParent_DoesNotSuppressIfCond(string header)
+    {
+        var yaml = $$$"""
+            on: push
+            jobs:
+                build:
+                    runs-on: ubuntu-24.04
+                    steps:
+                        # seiton: disable-next-line if-cond
+                        - run: echo ok
+                          if: {{{header}}}
+                            x ${{ github.event_name == 'push' }}
+                        - run: echo after
+            """;
+
+        using var result = new LintEngine([new IfCondRule()]).Check(Encoding.UTF8.GetBytes(yaml), "test.yml");
+        var lines = result.Diagnostics.Where(static d => d.RuleId == "if-cond").Select(static d => d.Location.StartLine).ToArray();
+        await Assert.That(lines).IsEquivalentTo([8]);
     }
 }

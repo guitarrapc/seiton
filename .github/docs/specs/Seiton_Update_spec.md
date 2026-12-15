@@ -297,6 +297,7 @@ The popular-actions pipeline extracts the following metadata from each fetched `
 | `outputs` | `action.yml` `outputs:` section | Output names |
 | `runsUsing` | `action.yml` `runs.using` value | Runtime identifier (e.g. `node20`, `composite`, `docker`) |
 | `maxDeprecatedMajorVersion`, `maxNode20MajorVersion` | `targets.json` | Runtime thresholds per major (§4.3.4). Merged during Stage 3 |
+| `metadataMajorVersion` | `targets.json` `actionRef` | The major of the fetched `action.yml` (`v4` and `v3.0.0` give 4 and 3). `0` for a ref without a major, such as `release/v1`. `popular-action-inputs` offers no fix for a ref that names an older major. Merged during Stage 3 |
 | `requiredPermissions` | `supplemental-required-permissions.json` | Required GitHub token permission scopes (e.g. `contents: read`). Hand-written; merged during Stage 3 |
 
 The Stage 2 parser (`GitHubActionMetadataYamlParser`) extracts `inputs`, `outputs`, and `runsUsing` independently from raw `action.yml` files using line-based indent-aware parsing.

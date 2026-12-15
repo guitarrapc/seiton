@@ -53,32 +53,28 @@ internal sealed class LocalActionOutputResolver
             return cached;
         }
 
-        var normalizedKey = NormalizeCacheKey(relativePath);
-        if (normalizedKey is not null && _cache.TryGetValue(normalizedKey, out cached))
+        // The bound depends on the prefix, so check it before the cache that all prefixes share by full path.
+        var resolvedPath = ResolveWithinBound(relativePath);
+        if (resolvedPath is null)
+        {
+            _cache[relativePath] = null;
+            return null;
+        }
+
+        if (_cache.TryGetValue(resolvedPath, out cached))
         {
             _cache[relativePath] = cached;
             return cached;
         }
 
-        var result = ResolveAndParse(relativePath, out var resolvedPath);
+        var result = Parse(resolvedPath);
         _cache[relativePath] = result;
-        if (normalizedKey is not null
-            && !string.Equals(normalizedKey, relativePath, StringComparison.Ordinal))
-        {
-            _cache[normalizedKey] = result;
-        }
-
-        if (resolvedPath is not null
-            && !string.Equals(resolvedPath, relativePath, StringComparison.Ordinal)
-            && !string.Equals(resolvedPath, normalizedKey, StringComparison.Ordinal))
-        {
-            _cache[resolvedPath] = result;
-        }
-
+        _cache[resolvedPath] = result;
         return result;
     }
 
-    private string? NormalizeCacheKey(string relativePath)
+    /// <summary>Returns the full path of <paramref name="relativePath"/>, or null when it is outside the bound of its prefix.</summary>
+    private string? ResolveWithinBound(string relativePath)
     {
         var baseDirectory = ResolveLocalReferenceBaseDirectory(relativePath);
         if (string.IsNullOrEmpty(baseDirectory))
@@ -86,29 +82,18 @@ internal sealed class LocalActionOutputResolver
             return null;
         }
 
-        return ActionRefHelpers.NormalizeFullPath(baseDirectory, relativePath);
-    }
-
-    private string[]? ResolveAndParse(string relativePath, out string? resolvedPath)
-    {
-        resolvedPath = null;
-
-        var baseDirectory = ResolveLocalReferenceBaseDirectory(relativePath);
-        if (string.IsNullOrEmpty(baseDirectory))
-        {
-            return null;
-        }
-
-        resolvedPath = ActionRefHelpers.NormalizeFullPath(baseDirectory, relativePath);
+        var resolvedPath = ActionRefHelpers.NormalizeFullPath(baseDirectory, relativePath);
         if (resolvedPath is null)
         {
             return null;
         }
 
-        // Guard against path traversal: resolved path must remain under the repository root
-        // (or the base directory when the repository root is unknown).
-        // Uses ../relative are valid within the repo, so check against repo root when available.
-        var traversalBase = _githubDirectoryRoot ?? _repositoryRoot ?? baseDirectory;
+        // Guard against path traversal. The bound of $/ is the repository root that it starts from.
+        // ../ starts at this file's directory. The bound of ./ and ../ is the root that ./ starts from, because a ../ path can leave the file's directory and still stay in the repository.
+        var isSelfRepository = relativePath.StartsWith("$/", StringComparison.Ordinal);
+        var traversalBase = isSelfRepository
+            ? baseDirectory
+            : ActionRefHelpers.SelectLocalReferenceRoot(_githubDirectoryRoot, _repositoryRoot) ?? baseDirectory;
         var relativeToBase = Path.GetRelativePath(traversalBase, resolvedPath);
         var isTraversal = string.Equals(relativeToBase, "..", StringComparison.Ordinal)
             || relativeToBase.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
@@ -118,6 +103,28 @@ internal sealed class LocalActionOutputResolver
             return null;
         }
 
+        // A './' or '../' path accepts a link that stays inside the bound, but not one that leads outside.
+        // Check the directory before FindActionYaml touches the disk, then the metadata file, which can be a link itself.
+        if (!isSelfRepository
+            && (ActionRefHelpers.HasLinkOutside(traversalBase, resolvedPath)
+                || (FindActionYaml(resolvedPath) is { } metadataPath && ActionRefHelpers.HasLinkOutside(traversalBase, metadataPath))))
+        {
+            return null;
+        }
+
+        // NormalizeFullPath checks a $/ path up to the directory. The metadata file in it can be a reparse point too.
+        if (isSelfRepository
+            && FindActionYaml(resolvedPath) is { } actionYamlPath
+            && ActionRefHelpers.IsReparsePointFile(actionYamlPath))
+        {
+            return null;
+        }
+
+        return resolvedPath;
+    }
+
+    private static string[]? Parse(string resolvedPath)
+    {
         var actionYamlPath = FindActionYaml(resolvedPath);
         if (actionYamlPath is null)
         {
@@ -198,11 +205,10 @@ internal sealed class LocalActionOutputResolver
             return _repositoryRoot ?? string.Empty;
         }
 
-        var trimmedLocalPath = ActionRefHelpers.TrimCurrentDirectoryPrefix(localPath);
-        if (_githubDirectoryRoot is not null
-            && trimmedLocalPath.StartsWith(".github/", StringComparison.Ordinal))
+        // ./ starts at the repository root and not at this file's directory, also in a composite action.
+        if (localPath.StartsWith("./", StringComparison.Ordinal))
         {
-            return _githubDirectoryRoot;
+            return ActionRefHelpers.SelectLocalReferenceRoot(_githubDirectoryRoot, _repositoryRoot) ?? _workflowDirectory;
         }
 
         return _workflowDirectory;

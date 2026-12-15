@@ -20,7 +20,7 @@ internal class SeitonCli
     /// <summary>Lint workflow files by default, or apply fixes when --fix is specified.</summary>
     /// <param name="config">-c, Path to config file. Auto-discovered from .github/seiton.yaml in the current directory if omitted.</param>
     /// <param name="stdinFilename">Filename used when reading from stdin (-).</param>
-    /// <param name="ignore">Substring patterns for messages to ignore (case-insensitive).</param>
+    /// <param name="ignore">Substring patterns for messages, or whole rule IDs (not syntax-check), to ignore (case-insensitive). Ignored diagnostics are not reported or fixed.</param>
     /// <param name="minSeverity">Minimum severity to report: error | warning | info.</param>
     /// <param name="format">Output format: text | json | sarif | github-actions | flow-json | flow-mermaid (flow formats are check-only). Defaults to text outside GitHub Actions when SEITON_FORMAT is unset.</param>
     /// <param name="oneline">Print each diagnostic on a single line.</param>
@@ -34,7 +34,7 @@ internal class SeitonCli
     /// <param name="check">Exit non-zero if fixable diagnostics remain after filtering, without applying fixes (requires --fix).</param>
     /// <param name="enablePinNetwork">Allow network requests to resolve action SHA pins (requires --fix).</param>
     /// <param name="enableImageNetwork">Allow network requests to resolve container image digests (requires --fix).</param>
-    /// <param name="includeActions">When no FILES are provided, include .github/actions/ in auto-discovery.</param>
+    /// <param name="includeActions">When no FILES are provided, include .github/actions/ and a root action.yml or action.yaml in auto-discovery.</param>
     /// <param name="files">Workflow files or directories to lint. Auto-discovers .github/workflows/ if omitted.</param>
     [Command("")]
     public async Task Root(
@@ -55,8 +55,12 @@ internal class SeitonCli
         bool enablePinNetwork = false,
         bool enableImageNetwork = false,
         bool includeActions = false,
+        ConsoleAppContext context = default!,
         [Argument] params string[] files)
     {
+        // The arguments after -- are files, also when they start with -.
+        files = [.. files, .. context.EscapedArguments];
+
         if (!fix && (dryRun || showDiff || check || enablePinNetwork || enableImageNetwork))
         {
             Console.Error.WriteLine("--dry-run, --show-diff, --check, --enable-pin-network, and --enable-image-network require --fix on the root command");
@@ -83,7 +87,7 @@ internal class SeitonCli
     /// <summary>Lint workflow files.</summary>
     /// <param name="config">-c, Path to config file. Auto-discovered from .github/seiton.yaml in the current directory if omitted.</param>
     /// <param name="stdinFilename">Filename used when reading from stdin (-).</param>
-    /// <param name="ignore">Substring patterns for messages to ignore (case-insensitive).</param>
+    /// <param name="ignore">Substring patterns for messages, or whole rule IDs (not syntax-check), to ignore (case-insensitive). Ignored diagnostics are not reported or fixed.</param>
     /// <param name="minSeverity">Minimum severity to report: error | warning | info.</param>
     /// <param name="format">Output format: text | json | sarif | github-actions | flow-json | flow-mermaid. Defaults to text outside GitHub Actions when SEITON_FORMAT is unset.</param>
     /// <param name="oneline">Print each diagnostic on a single line.</param>
@@ -91,7 +95,7 @@ internal class SeitonCli
     /// <param name="noColor">Disable color output (overrides --color).</param>
     /// <param name="verbose">-v, Print progress information to stderr (-v / --verbose).</param>
     /// <param name="skipAgenticWorkflows">Skip Agentic Workflow files (with # gh-aw-metadata: header).</param>
-    /// <param name="includeActions">When no FILES are provided, include .github/actions/ in auto-discovery.</param>
+    /// <param name="includeActions">When no FILES are provided, include .github/actions/ and a root action.yml or action.yaml in auto-discovery.</param>
     /// <param name="files">Workflow files or directories to lint. Auto-discovers .github/workflows/ if omitted.</param>
     public void Check(
         string? config = null,
@@ -105,8 +109,12 @@ internal class SeitonCli
         bool verbose = false,
         bool skipAgenticWorkflows = false,
         bool includeActions = false,
+        ConsoleAppContext context = default!,
         [Argument] params string[] files)
     {
+        // The arguments after -- are files, also when they start with -.
+        files = [.. files, .. context.EscapedArguments];
+
         if (!OutputFormatParser.TryParse(format ?? "text", out var outputFormat))
         {
             Console.Error.WriteLine("Invalid --format. Valid values: text, json, sarif, github-actions, flow-json, flow-mermaid");

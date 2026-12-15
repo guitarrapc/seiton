@@ -79,8 +79,21 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
             }
 
             // Local paths must not contain @ref — validate format before contract
-            if (uses.IndexOf((byte)'@') >= 0
-                || (ActionRefHelpers.IsSelfRepositoryUses(uses) && !IsValidSelfRepositoryWorkflowPath(uses)))
+            var at = uses.LastIndexOf((byte)'@');
+            if (at >= 0)
+            {
+                var usesLocation = BuildUsesLocation(workflowCall);
+                var refLocation = Config.Utf8Yaml is { } source
+                    ? BuildRefLocation(workflowCall.Uses.Slice, uses, source, usesLocation)
+                    : usesLocation;
+                AddJobError(
+                    job,
+                    $"jobs.'{jobId}'.uses local reusable workflow reference must not contain '@ref'; a same-repository call always runs the caller's commit, so remove '{Encoding.UTF8.GetString(uses[at..])}'",
+                    refLocation);
+                return;
+            }
+
+            if (ActionRefHelpers.IsSelfRepositoryUses(uses) && !IsValidSelfRepositoryWorkflowPath(uses))
             {
                 AddReusableWorkflowUsesFormatError(job, workflowCall);
                 return;
@@ -159,16 +172,23 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
             return;
         }
 
-        if (!TryResolveLocalWorkflowPath(uses, out var resolvedPath, out var relativePath, out var invalidRefFormat))
+        if (!TryResolveLocalWorkflowPath(uses, out var resolvedPath, out var relativePath))
         {
-            if (invalidRefFormat)
-            {
-                AddJobError(
-                    job,
-                    $"jobs.'{jobId}'.uses local reusable workflow reference must not contain '@ref'",
-                    BuildUsesLocation(workflowCall));
-            }
+            return;
+        }
 
+        // NormalizeFullPath bounds '$/' only. GitHub reads './' from '.github/workflows', so a path outside the repository has the wrong format.
+        if (!ActionRefHelpers.IsSelfRepositoryUses(uses)
+            && !ActionRefHelpers.IsWithinLocalReferenceRoot(Config.FilePath, Config.GetRepositoryRoot(), Path.GetDirectoryName(Config.FilePath) ?? string.Empty, resolvedPath))
+        {
+            AddReusableWorkflowUsesFormatError(job, workflowCall);
+            return;
+        }
+
+        if (!ActionRefHelpers.IsSelfRepositoryUses(uses)
+            && ActionRefHelpers.HasLinkOutsideLocalReferenceRoot(Config.FilePath, Config.GetRepositoryRoot(), Path.GetDirectoryName(Config.FilePath) ?? string.Empty, resolvedPath))
+        {
+            AddJobError(job, $"jobs.'{jobId}' references local reusable workflow '{relativePath}' but it is a link to a file outside the repository", BuildUsesLocation(workflowCall));
             return;
         }
 
@@ -429,25 +449,19 @@ public sealed class ReusableWorkflowRule() : RuleBase(RuleId.ReusableWorkflow)
         }
     }
 
-    private bool TryResolveLocalWorkflowPath(ReadOnlySpan<byte> uses, out string resolvedPath, out string relativePath, out bool invalidRefFormat)
+    private bool TryResolveLocalWorkflowPath(ReadOnlySpan<byte> uses, out string resolvedPath, out string relativePath)
     {
         resolvedPath = string.Empty;
         relativePath = string.Empty;
-        invalidRefFormat = false;
 
+        // The caller reports a reference that contains '@ref' and does not call this.
         if (!ActionRefHelpers.IsLocalReusableWorkflowUses(uses))
         {
             return false;
         }
 
-        if (uses.IndexOf((byte)'@') >= 0)
-        {
-            invalidRefFormat = true;
-            return false;
-        }
-
         relativePath = Encoding.UTF8.GetString(uses); // Keep forward slashes for display in diagnostics
-        var repositoryRoot = ActionRefHelpers.IsSelfRepositoryUses(uses) ? Config.GetRepositoryRoot() ?? string.Empty : null;
+        var repositoryRoot = Config.GetRepositoryRoot();
         var baseDirectory = ActionRefHelpers.ResolveLocalReferenceBaseDirectory(Config.FilePath!, relativePath, repositoryRoot);
         if (string.IsNullOrEmpty(baseDirectory))
         {

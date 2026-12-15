@@ -37,6 +37,50 @@ public sealed class LintConfigLibraryTests
         await Assert.That(outputIndent).IsEqualTo(rulesIndent);
     }
 
+    // allow lists exceptions to deny, and a non-empty deny list replaces the default (Linter spec §5.8.6).
+    [Test]
+    public async Task GenerateTemplateYaml_ForbiddenUsesExample_AllowIsAnExceptionToDeny()
+    {
+        var lines = LintConfigLibrary.GenerateTemplateYaml()
+            .Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Split('\n')
+            .Select(x => x.Trim())
+            .ToArray();
+        var start = Array.IndexOf(lines, "# forbidden-uses:");
+        await Assert.That(start).IsGreaterThan(0);
+
+        var comment = string.Join(' ', lines[..start].Reverse().TakeWhile(x => x.StartsWith('#')).Reverse());
+        await Assert.That(comment).Contains("replaces the default");
+
+        var allow = new List<string>();
+        var deny = new List<string>();
+        List<string>? current = null;
+        foreach (var line in lines[(start + 1)..].TakeWhile(x => x.Length > 0))
+        {
+            var text = line.TrimStart('#').Trim();
+            if (text == "allow:")
+            {
+                current = allow;
+            }
+            else if (text == "deny:")
+            {
+                current = deny;
+            }
+            else if (text.StartsWith("- ", StringComparison.Ordinal))
+            {
+                current?.Add(text[2..].Trim());
+            }
+        }
+
+        await Assert.That(deny).IsNotEmpty();
+        await Assert.That(allow).IsNotEmpty();
+        foreach (var pattern in allow)
+        {
+            var insideDeny = deny.Any(x => ActionRefHelpers.WildcardMatchUsesPolicy(Encoding.UTF8.GetBytes(pattern), Encoding.UTF8.GetBytes(x)));
+            await Assert.That(insideDeny).IsTrue().Because($"allow pattern '{pattern}' must be inside a deny pattern");
+        }
+    }
+
     [Test]
     public async Task Validate_Utf8YamlBytesMatchInputUtf8Encoding()
     {

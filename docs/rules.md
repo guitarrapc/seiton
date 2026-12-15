@@ -236,7 +236,7 @@ jobs:
 |---|---|---|
 | ✓ | — | ✗ |
 
-Validates reusable workflow call semantics. `with` and `secrets` are only valid under a `uses` job. Reusable-call jobs must not contain incompatible execution keys (`steps`, `container`, `services`, etc.). Same-repository calls using either `./` or `$/` are resolved locally when possible. The self-repository form must be `$/.github/workflows/{filename}` without a subdirectory and is unavailable on GitHub Enterprise Server.
+Validates reusable workflow call semantics. `with` and `secrets` are only valid under a `uses` job. Reusable-call jobs must not contain incompatible execution keys (`steps`, `container`, `services`, etc.). Same-repository calls using either `./` or `$/` are resolved locally when possible. The self-repository form must be `$/.github/workflows/{filename}` without a subdirectory and is unavailable on GitHub Enterprise Server. A same-repository call with an `@ref` suffix is an error at the suffix, because the call always runs the caller's commit. Remove the suffix.
 
 For a local call, an explicit `cache-mode` on the calling job, or inherited from the caller's workflow level, caps what the called workflow may request. GitHub rejects the run when the called workflow asks for more:
 
@@ -728,7 +728,7 @@ jobs:
 
 **When fixing:**
 
-- `seiton --fix` can rewrite labels when `rules.runner-no-latest.fix-mapping` is configured. Labels in YAML anchors or aliases receive a warning without a replacement.
+- `seiton --fix` can rewrite labels when `rules.runner-no-latest.fix-mapping` is configured. If the job uses a YAML anchor or alias, the label receives a warning without a replacement.
 - After pinning, verify tool/runtime compatibility on the new fixed image.
 - For custom/self-hosted labels, ensure the replacement label exists in the runner fleet.
 
@@ -780,6 +780,7 @@ jobs:
 **When fixing:**
 
 - Auto-fix is attached only for unambiguous closest matches.
+- Seiton knows the inputs of one major of each action, usually the latest. When `uses:` names an older major, such as `actions/attest@v3`, no fix is attached, because that major can lack the suggested input. A ref pinned to a commit SHA has no major that Seiton can read, so it still gets the fix.
 - Confirm the suggested key matches intent, not only spelling similarity.
 - Re-run the job to verify behavior did not change unexpectedly.
 
@@ -1458,16 +1459,20 @@ on:
 
 Validates `schedule` cron expressions for syntax correctness, minimum interval enforcement (5 minutes), and timezone validity.
 
-**Why:** Invalid or overly frequent schedules can either never run or overrun CI budgets and rate limits.
+The interval is the shortest one between two times in the cron expression. The rule does not apply `timezone` to it: when a daylight saving change makes an interval shorter than in the cron expression, the shorter interval is not counted.
+
+**Why:** An invalid schedule never runs. The shortest interval that GitHub Actions supports is 5 minutes, so a cron with a shorter one does not run as often as it asks for.
 
 **Example trigger:**
 
 ```yaml
 on:
   schedule:
-    - cron: "* * * * *"           # ERROR: runs too frequently (once per 60 seconds)
+    - cron: "* * * * *"           # ERROR: more frequent than GitHub supports (the shortest interval is 1 minute)
+    - cron: "0,30,33 * * * *"     # ERROR: the shortest interval is 3 minutes (from 30 to 33)
     - cron: "0 0 31 2 *"         # valid syntax but Feb 31 never triggers (no error, but suspicious)
     - cron: "0 25 * * *"         # ERROR: invalid hour value (0-23)
+    - cron: "0 0 * * 7"          # ERROR: day of week is 0-6 (Sunday is 0)
 ```
 
 **Remediation:**
@@ -2399,7 +2404,7 @@ Warns when a job omits an explicit `permissions:` declaration. Without explicit 
 
 This applies to **reusable-workflow call jobs (job-level `uses:`) as well**: the caller-side `permissions:` caps the token the called workflow receives, so callers should declare scopes matched to the callee instead of passing the inherited defaults through.
 
-When auto-fix is enabled, the fix infers minimum required permission scopes from known popular actions used in the job's steps (e.g. `actions/checkout` requires `contents: read`). If multiple actions require the same scope, the highest access level wins (write > read). When no known action requirements are found, the fix inserts `permissions: {}`.
+When auto-fix is enabled, the fix infers minimum required permission scopes from known popular actions used in the job's steps (e.g. `actions/checkout` requires `contents: read`). If multiple actions require the same scope, the highest access level wins (write > read). A job-level `permissions:` replaces the workflow-level one, so the fix also copies every scope of the workflow-level `permissions:` into the job; when both name a scope, the higher access wins. When nothing is found from either source, the fix inserts `permissions: {}`.
 
 **Why:** Implicit permission inheritance hides effective access and makes least-privilege review harder.
 
@@ -2428,14 +2433,14 @@ jobs:
       - uses: actions/checkout@v6
 ```
 
-If the job uses only actions without known permission requirements, `permissions: {}` is inserted:
+If the job uses only actions without known permission requirements, `permissions: {}` is inserted as the first key of the job:
 
 ```yaml
 on: push
 jobs:
   build:
-    runs-on: ubuntu-24.04
     permissions: {}
+    runs-on: ubuntu-24.04
     steps:
       - run: echo ok
 ```
@@ -2443,7 +2448,11 @@ jobs:
 **When fixing:**
 
 - Inferred scopes are catalog-based; custom/unknown actions still need manual permission tuning.
+- An action adds only the scopes it needs with its default inputs, for example `pages: write` and `id-token: write` for `actions/deploy-pages`, and `attestations: write` and `id-token: write` for `actions/attest` and `actions/attest-build-provenance`. A scope that only some inputs need is not added: `actions/attest` needs `artifact-metadata: write` to create a storage record, which it does with `push-to-registry: true` unless `create-storage-record` is `false`.
+- Cloud login actions that can use OIDC, such as `aws-actions/configure-aws-credentials`, `azure/login`, and `google-github-actions/auth`, add no scope. They also accept access keys or a credentials file, which need no `id-token`. If the job logs in with OIDC, add `id-token: write` yourself.
 - `permissions: {}` is intentionally strict and may break jobs until scopes are added.
+- Workflow-level scopes are carried down to the job, so a scope such as `id-token: write` is not lost.
+- No fix is offered when the workflow-level `permissions:` is `read-all` or `write-all` (fix those with [`deny-read-all`](#deny-read-all) / [`deny-write-all`](#deny-write-all) first), or holds a scope or access that GitHub does not accept.
 - Validate reusable workflow calls against callee token expectations after adding explicit permissions.
 
 ---
@@ -2946,7 +2955,12 @@ jobs:
 
 Warns when `uses:` references are not pinned to a full 40-character commit SHA. Mutable refs (`@v4`, `@main`) can be silently updated by the action maintainer.
 
-On GitHub.com, valid self-repository references beginning with `$/` are bound by GitHub to the running workflow or action commit, so they do not require an `@ref` and are not reported as unpinned. They are unavailable on GitHub Enterprise Server. Repository-escaping or link-traversing local paths are diagnosed as invalid.
+On GitHub.com, valid self-repository references beginning with `$/` are bound by GitHub to the running workflow or action commit, so they do not require an `@ref` and are not reported as unpinned. They are unavailable on GitHub Enterprise Server. Repository-escaping or link-traversing local paths are diagnosed as invalid. An `@ref` suffix on a local action step is reported at the suffix:
+
+- `$/`: an error. GitHub runs `$/` at the running commit and does not accept a suffix. Remove it.
+- `./` and `../`: a warning. GitHub reads the whole value, suffix included, as a path in the runner workspace, and an earlier step can check out other files there. Remove the suffix only if no directory has that name. To run an action at another ref, check out that ref and point `./` at the checkout.
+
+[`reusable-workflow`](#reusable-workflow) reports the suffix on a local reusable workflow call.
 
 A workflow step that the [workflow dependency lockfile](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles) (`.github/workflows/actions.lock`) covers is not reported: GitHub runs the commit that the lockfile records.
 
@@ -2980,6 +2994,7 @@ gh actions-lock .github/workflows/ci.yml   # one workflow
 
 - Network remediation requires connectivity/API quota and is more reliable with `GITHUB_TOKEN` set. Verify that resolved SHAs match the intended release line and policy before merge.
 - When the same unpinned action appears in multiple steps or jobs, `--fix --enable-pin-network` pins each occurrence independently.
+- A `uses:` whose owner or repository has characters that GitHub does not allow in those names, such as `owner.name/repo` or `\`, cannot be pinned. The diagnostic has no pin hint, and the `help:` line says why.
 - The version comment is left out where it would break the YAML or become part of the value, such as in `{uses: actions/checkout@v6}` on one line or in a block scalar (`uses: >-`).
 - When [`escaped-uses`](#escaped-uses) reports a quoted `uses:`, rewrite it before using a lockfile or pin fix. Seiton skips lockfile coverage and pin fix suggestions for that spelling.
 - If fix edits from different rules overlap, Seiton applies non-conflicting fixes first and retries remaining fixes on the updated file. If a fix still cannot be applied, the command reports conflicting `rule-id` values and stops on that file.
@@ -3204,9 +3219,9 @@ jobs:
 |---|---|---|
 | ✓ | — | ✗ |
 
-Errors or warns (per policy) when `uses:` references violate configured allow/deny patterns.
+Warns when a `uses:` reference matches a `deny` pattern and no `allow` pattern.
 
-**Why:** Policy-driven allow/deny enforcement is a primary control against risky or unapproved third-party actions.
+**Why:** A deny policy is a primary control against risky or unapproved third-party actions.
 
 **Example trigger:**
 
@@ -3215,10 +3230,10 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
-      - uses: bad-org/unsafe-action@v1   # ERROR: denied by policy
+      - uses: bad-org/unsafe-action@v1   # WARNING: matches the default deny pattern bad-org/*
 ```
 
-**Remediation:** Replace with an allowed action, or add an explicit exception:
+**Remediation:** Replace the action with one that matches no `deny` pattern:
 
 ```yaml
 jobs:
@@ -3228,9 +3243,21 @@ jobs:
       - uses: approved-org/safe-action@v1
 ```
 
+To keep one action of a denied owner, add it to `allow`:
+
+```yaml
+rules:
+  forbidden-uses:
+    deny:
+      - "deprecated-org/*"
+    allow:
+      - "deprecated-org/still-supported-action"
+```
+
 **Configuration:**
 
-- `deny` / `allow`: Define wildcard policy patterns for disallowed and explicitly allowed `uses:` references.
+- `deny`: wildcard patterns for the references to report. A pattern matches the `owner/repo` of a reference, without a sub-path or `@ref`. A non-empty `deny` replaces the default `bad-org/*`. It does not add to it.
+- `allow`: exceptions to `deny`. It is not an allow-list: a reference that matches no `deny` pattern is not reported.
 - See: [configuration.md#forbidden-usesdeny--allow](configuration.md#forbidden-usesdeny--allow)
 
 ---
@@ -3392,6 +3419,7 @@ When the config enables `impostor-commit`, `ref-confusion`, or `stale-action-ref
 
 - **Token.** Set `SEITON_GITHUB_TOKEN` or `GITHUB_TOKEN`. Without a token, GitHub allows 60 API requests per hour, and one reference can take several.
 - **Failures.** With `network.on-error: skip` (default), a reference whose lookup fails is not checked, and Seiton prints a warning with the count. With `fail`, the run stops with a fatal error at the first failure. `network.timeout-seconds` limits each request.
+- **Names.** A reference whose owner or repository has characters that GitHub does not allow in those names, such as `\` or a `..` repository, is not looked up.
 - **Suppression.** Online diagnostics follow severity overrides, inline suppression, and exclusions like other rules. `fix.pinning.ignore-actions` also excludes references from the lookup. It matches the ref as written, so a step locked to a commit is still checked when the same commit written as a SHA in another step is ignored.
 - **Lockfile.** For a step that `.github/workflows/actions.lock` covers in an onboarded workflow, GitHub runs the locked commit, not the ref as written. `impostor-commit` and `stale-action-refs` check that locked commit, and the message names the lockfile. `ref-confusion` still checks the ref as written, because the ref decides which commit the next lock records. A SHA-256 locked commit is not checked.
 

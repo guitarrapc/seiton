@@ -11,3 +11,4 @@ scripts/** linguist-vendored
 src/Seiton.Playground/wwwroot/** linguist-vendored
 # LF only: golden .out / .seiton.out and YAML byte offsets must match CI (Windows autocrlf otherwise breaks compat tests).
 tests/Seiton.Core.Tests/fixtures/** text eol=lf linguist-vendored
+src/Seiton.Benchmark/Inputs/*.yml text eol=lf

@@ -45,8 +45,8 @@ public sealed class FixLineStyleTests
 
         await Assert.That(inserted).IsEquivalentTo(
         [
-            "5 job-permissions-required:         permissions:|            contents: read|",
-            "5 job-timeout-minutes-required:         timeout-minutes: 30|",
+            "4 job-permissions-required:         permissions:|            contents: read|",
+            "4 job-timeout-minutes-required:         timeout-minutes: 30|",
             "7 checkout-persist-credentials:               with:|                  persist-credentials: false|",
             "9 checkout-persist-credentials:                   persist-credentials: false|",
             "11 template-injection:               env:|                  GITHUB_EVENT_ISSUE_TITLE: ${{ github.event.issue.title }}|",

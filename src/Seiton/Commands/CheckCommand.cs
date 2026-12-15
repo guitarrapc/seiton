@@ -70,7 +70,8 @@ internal static class CheckCommand
             verboseLogger.Log("config", configResolution.FormatVerboseMessage());
 
         var discoveryDirectory = configResolution.DiscoveryStartDirectory ?? Environment.CurrentDirectory;
-        if (ShouldSuggestIncludeActions(includeActions, discoveryDirectory))
+        // --include-actions changes only no-argument discovery, so FILES never need it.
+        if (files.Length == 0 && ShouldSuggestIncludeActions(includeActions, discoveryDirectory))
         {
             WriteIncludeActionsNotice(Console.Error);
         }
@@ -122,10 +123,17 @@ internal static class CheckCommand
 
         // Online rules need their targets resolved before the lint that reports on them. That lint reads the content
         // that the preparation read, so a file that changes meanwhile cannot bring in a ref that no lookup resolved.
-        using var onlineAudit = OnlineAuditSession.Create(lintRunConfig, onlineRefResolver);
+        var trustedGhesApiUrl = CliConfigBridge.ResolveTrustedGhesApiUrl();
+        using var onlineAudit = OnlineAuditSession.Create(lintRunConfig, onlineRefResolver, trustedGhesApiUrl);
         byte[]?[]? auditedSources = null;
         if (onlineAudit is not null)
         {
+            if (CliConfigBridge.GetUntrustedGhesHostError(lintConfig, trustedGhesApiUrl) is { } hostError)
+            {
+                Console.Error.WriteLine(hostError);
+                return ExitCode.FatalError;
+            }
+
             try
             {
                 auditedSources = onlineAudit.PrepareAsync(resolvedFiles, lintRunConfig!, verboseLogger).GetAwaiter().GetResult();
@@ -342,7 +350,7 @@ internal static class CheckCommand
         // Apply ignore patterns
         if (ignore.Length > 0)
         {
-            allDiagnostics.RemoveAll(d => DiagnosticsIgnoreFilter.IsMessageIgnored(ignore, d.Message));
+            allDiagnostics.RemoveAll(d => DiagnosticsIgnoreFilter.IsIgnored(ignore, d.Message, d.RuleId));
         }
 
         // Apply min-severity filter
@@ -1193,7 +1201,7 @@ internal static class CheckCommand
 
     internal static void WriteIncludeActionsNotice(TextWriter writer)
     {
-        writer.WriteLine("notice: composite actions are not included; re-run with --include-actions");
+        writer.WriteLine("notice: action metadata files are not included; re-run with --include-actions");
     }
 
     internal static bool ShouldSuggestIncludeActions(bool includeActions, string? discoveryStartDirectory)
@@ -1203,7 +1211,7 @@ internal static class CheckCommand
             return false;
         }
 
-        return HasGitHubActionsDirectoryUnderCwd(discoveryStartDirectory);
+        return HasActionMetadataUnderCwd(discoveryStartDirectory);
     }
 
     internal static DocumentKind GetSlotDocumentKind(VerboseLogger logger, DocumentKind documentKind)
@@ -1222,9 +1230,23 @@ internal static class CheckCommand
 
     private static bool IsCi() => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI"));
 
-    private static bool HasGitHubActionsDirectoryUnderCwd(string startDirectory)
+    private static bool HasActionMetadataUnderCwd(string startDirectory)
     {
-        return Directory.Exists(Path.Combine(Path.GetFullPath(startDirectory), ".github", "actions"));
+        var fullPath = Path.GetFullPath(startDirectory);
+        if (Directory.Exists(Path.Combine(fullPath, ".github", "actions")))
+        {
+            return true;
+        }
+
+        foreach (var name in InputDiscovery.RootActionFileNames)
+        {
+            if (File.Exists(Path.Combine(fullPath, name)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
 

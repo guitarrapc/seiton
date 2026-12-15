@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Numerics;
+using System.Text;
 using Seiton.Core.Parsing;
 using Seiton.Core.Parsing.Ast;
 
@@ -9,8 +10,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
 {
     private const int MinIntervalMinutes = 5;
 
-    private const uint AllDomMask = uint.MaxValue ^ 1u;
-    private const byte AllDowNormMask = 0x7F;
+    private const byte AllDowMask = 0x7F;
 
     public override string Name => "Schedule Event Rule";
 
@@ -57,17 +57,12 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             return;
         }
 
-        if (!TryGetMinimumIntervalMinutes(in cron, out var minimumIntervalMinutes))
+        if (TryGetTooShortIntervalMinutes(in cron, out var intervalMinutes))
         {
-            return;
-        }
-
-        if (minimumIntervalMinutes < MinIntervalMinutes)
-        {
-            var intervalSeconds = minimumIntervalMinutes * 60;
+            var unit = intervalMinutes == 1 ? "minute" : "minutes";
             AddEventError(
                 scheduleEvent,
-                $"scheduled job runs too frequently. it runs once per {intervalSeconds} seconds. the shortest interval is once every {MinIntervalMinutes} minutes",
+                $"on.schedule cron is more frequent than GitHub Actions supports. the shortest interval between two times in the cron expression is {intervalMinutes} {unit}. the minimum interval is {MinIntervalMinutes} minutes",
                 cronNode.Range);
         }
     }
@@ -188,13 +183,32 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             || !TryParseHoursField(cron.Slice(fields[1].Start, fields[1].Length), ref result.Hours, out reason)
             || !TryParseDomField(cron.Slice(fields[2].Start, fields[2].Length), ref result.DayOfMonth, out reason)
             || !TryParseMonthsField(cron.Slice(fields[3].Start, fields[3].Length), ref result.Months, out reason)
-            || !TryParseDowField(cron.Slice(fields[4].Start, fields[4].Length), ref result.DayOfWeekRaw, out reason))
+            || !TryParseDowField(cron.Slice(fields[4].Start, fields[4].Length), ref result.DayOfWeek, out reason))
         {
             return false;
         }
 
-        result.NormalizeDayOfWeek();
+        result.AnyDayOfMonth = HasUnrestrictedItem(cron.Slice(fields[2].Start, fields[2].Length));
+        result.AnyDayOfWeek = HasUnrestrictedItem(cron.Slice(fields[4].Start, fields[4].Length));
         return true;
+    }
+
+    /// <summary>
+    /// Whether an item of the field's list is * or */1. The items are read one by one, because restricted items such as
+    /// 2-30/2 and */2 can cover every value together. The field must be valid.
+    /// </summary>
+    private static bool HasUnrestrictedItem(ReadOnlySpan<byte> field)
+    {
+        foreach (var range in field.Split((byte)','))
+        {
+            var item = field[range];
+            if (item.StartsWith("*"u8) && (item.Length == 1 || (TryParseUtf8Int(item[2..], out var step) && step == 1)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool TrySplitCronFields(ReadOnlySpan<byte> cron, Span<(int Start, int Length)> fields, out string reason)
@@ -239,45 +253,93 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
         return true;
     }
 
-    private static bool TryGetMinimumIntervalMinutes(in CronBitset cron, out int minimumIntervalMinutes)
+    /// <summary>
+    /// Finds the shortest interval between two times in the cron expression when it is under <see cref="MinIntervalMinutes"/>.
+    /// Two times that close are in one hour, or in two adjacent hours, so only the minute and hour masks
+    /// and the dates that can match are read.
+    /// The time zone is not read, so a clock change that moves a run is not counted.
+    /// </summary>
+    private static bool TryGetTooShortIntervalMinutes(in CronBitset cron, out int intervalMinutes)
     {
-        minimumIntervalMinutes = int.MaxValue;
-        var start = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        DateTime? previous = null;
-        var matches = 0;
-
-        for (var i = 0; i < 366 * 24 * 60; i++)
+        var minutes = cron.Minutes;
+        var withinHour = int.MaxValue;
+        for (var gap = 1; gap < MinIntervalMinutes; gap++)
         {
-            var current = start.AddMinutes(i);
-            if (!cron.IsMatch(current))
+            if ((minutes & (minutes >> gap)) != 0)
             {
-                continue;
+                withinHour = gap;
+                break;
             }
+        }
 
-            matches++;
-            if (previous is not null)
+        // From the last minute of one hour to the first minute of the next.
+        var acrossHour = 60 - BitOperations.Log2(minutes) + BitOperations.TrailingZeroCount(minutes);
+        var acrossHourIsShorter = acrossHour < MinIntervalMinutes && acrossHour < withinHour;
+
+        intervalMinutes = withinHour;
+        if (withinHour == int.MaxValue && !acrossHourIsShorter)
+        {
+            return false;
+        }
+
+        var hasAdjacentHours = (cron.Hours & (cron.Hours >> 1)) != 0;
+        var hasMidnightHours = (cron.Hours & 1u) != 0 && (cron.Hours & (1u << 23)) != 0;
+        if (acrossHourIsShorter
+            && ((hasAdjacentHours && HasMatchingDay(in cron)) || (hasMidnightHours && HasAdjacentMatchingDays(in cron))))
+        {
+            intervalMinutes = acrossHour;
+            return true;
+        }
+
+        return withinHour != int.MaxValue && HasMatchingDay(in cron);
+    }
+
+    private static bool HasMatchingDay(in CronBitset cron)
+    {
+        for (var month = 1; month <= 12; month++)
+        {
+            for (var day = 1; day <= DaysInMonth(month); day++)
             {
-                var delta = (int)(current - previous.Value).TotalMinutes;
-                if (delta < minimumIntervalMinutes)
-                {
-                    minimumIntervalMinutes = delta;
-                }
-
-                if (minimumIntervalMinutes < MinIntervalMinutes)
+                if (cron.MatchingDaysOfWeek(month, day) != 0)
                 {
                     return true;
                 }
             }
+        }
 
-            previous = current;
-            if (matches >= 6 && minimumIntervalMinutes != int.MaxValue)
+        return false;
+    }
+
+    /// <summary>
+    /// Whether two matching days can be adjacent in some year. No calendar year is read: in the 400-year cycle of the
+    /// calendar, each pair of adjacent dates falls on every day of the week.
+    /// </summary>
+    private static bool HasAdjacentMatchingDays(in CronBitset cron)
+    {
+        var previous = cron.MatchingDaysOfWeek(12, 31);
+        for (var month = 1; month <= 12; month++)
+        {
+            for (var day = 1; day <= DaysInMonth(month); day++)
             {
-                return true;
+                var current = cron.MatchingDaysOfWeek(month, day);
+                if (AreAdjacent(previous, current))
+                {
+                    return true;
+                }
+
+                previous = current;
             }
         }
 
-        return minimumIntervalMinutes != int.MaxValue;
+        // The walk above has February 29. In a common year, March 1 follows February 28.
+        return AreAdjacent(cron.MatchingDaysOfWeek(2, 28), cron.MatchingDaysOfWeek(3, 1));
+
+        // Moves the days of week of the second date back by one day, Sunday to Saturday.
+        static bool AreAdjacent(int first, int second) => (first & ((second >> 1) | ((second & 1) << 6))) != 0;
     }
+
+    /// <summary>The number of days in the month in a leap year.</summary>
+    private static int DaysInMonth(int month) => DateTime.DaysInMonth(2024, month);
 
     private static bool TryParseMinutesField(ReadOnlySpan<byte> field, ref ulong mask, out string reason)
     {
@@ -315,22 +377,9 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             return false;
         }
 
-        while (!field.IsEmpty)
+        foreach (var range in field.Split((byte)','))
         {
-            var comma = field.IndexOf((byte)',');
-            ReadOnlySpan<byte> segment;
-            if (comma < 0)
-            {
-                segment = field;
-                field = default;
-            }
-            else
-            {
-                segment = field[..comma];
-                field = field[(comma + 1)..];
-            }
-
-            segment = TrimAscii(segment);
+            var segment = TrimAscii(field[range]);
             if (segment.IsEmpty)
             {
                 reason = "cron field segment is empty";
@@ -363,12 +412,12 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
 
     private static bool TryApplyMonthsSegment(ReadOnlySpan<byte> segment, ref ushort mask, out string reason)
     {
-        return TryApplyNamedOrNumericSegment(segment, 1, 12, true, ref mask, static (ref ushort m, int v) => m |= (ushort)(1 << v), out reason);
+        return TryApplyNamedOrNumericSegment(segment, 1, 12, CronNames.Month, ref mask, static (ref ushort m, int v) => m |= (ushort)(1 << v), out reason);
     }
 
     private static bool TryApplyDowSegment(ReadOnlySpan<byte> segment, ref byte mask, out string reason)
     {
-        return TryApplyNamedOrNumericSegment(segment, 0, 7, false, ref mask, static (ref byte m, int v) => m |= (byte)(1 << v), out reason);
+        return TryApplyNamedOrNumericSegment(segment, 0, 6, CronNames.DayOfWeek, ref mask, static (ref byte m, int v) => m |= (byte)(1 << v), out reason);
     }
 
     private delegate void SetBit<T>(ref T mask, int value);
@@ -381,14 +430,14 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
         SetBit<T> setBit,
         out string reason)
     {
-        return TryApplyNamedOrNumericSegment(segment, min, max, false, ref mask, setBit, out reason);
+        return TryApplyNamedOrNumericSegment(segment, min, max, CronNames.None, ref mask, setBit, out reason);
     }
 
     private static bool TryApplyNamedOrNumericSegment<T>(
         ReadOnlySpan<byte> segment,
         int min,
         int max,
-        bool monthNames,
+        CronNames names,
         ref T mask,
         SetBit<T> setBit,
         out string reason)
@@ -421,8 +470,8 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             {
                 var left = basePart[..dash];
                 var right = basePart[(dash + 1)..];
-                if (!TryParseCronIntOrName(left, min, max, monthNames, out rangeMin, out reason)
-                    || !TryParseCronIntOrName(right, min, max, monthNames, out rangeMax, out reason)
+                if (!TryParseCronIntOrName(left, min, max, names, out rangeMin, out reason)
+                    || !TryParseCronIntOrName(right, min, max, names, out rangeMax, out reason)
                     || rangeMin > rangeMax)
                 {
                     if (string.IsNullOrEmpty(reason))
@@ -435,7 +484,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             }
             else
             {
-                if (!TryParseCronIntOrName(basePart, min, max, monthNames, out rangeMin, out reason))
+                if (!TryParseCronIntOrName(basePart, min, max, names, out rangeMin, out reason))
                 {
                     if (string.IsNullOrEmpty(reason))
                     {
@@ -445,13 +494,15 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
                     return false;
                 }
 
-                rangeMax = rangeMin;
+                // A step after one value runs to the end of the field: 20/15 in minutes is 20, 35, and 50.
+                rangeMax = slash >= 0 ? max : rangeMin;
             }
         }
 
-        for (var v = rangeMin; v <= rangeMax; v += step)
+        // long: the step can be near int.MaxValue.
+        for (long v = rangeMin; v <= rangeMax; v += step)
         {
-            setBit(ref mask, v);
+            setBit(ref mask, (int)v);
         }
 
         return true;
@@ -461,7 +512,7 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
         ReadOnlySpan<byte> text,
         int min,
         int max,
-        bool monthNames,
+        CronNames names,
         out int value,
         out string reason)
     {
@@ -471,17 +522,19 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
             return true;
         }
 
-        if (monthNames && TryParseMonthName(text, out value) && value >= min && value <= max)
+        if (names == CronNames.Month && TryParseMonthName(text, out value) && value >= min && value <= max)
         {
             return true;
         }
 
-        if (!monthNames && TryParseDowName(text, out value) && value >= min && value <= max)
+        if (names == CronNames.DayOfWeek && TryParseDowName(text, out value) && value >= min && value <= max)
         {
             return true;
         }
 
-        reason = "invalid cron value";
+        reason = names == CronNames.DayOfWeek && TryParseUtf8Int(text, out _)
+            ? "day of week must be 0 to 6. Sunday is 0"
+            : "invalid cron value";
         return false;
     }
 
@@ -616,64 +669,49 @@ public sealed class ScheduleEventRule() : RuleBase(RuleId.ScheduleEvent)
         return dow >= 0;
     }
 
+    /// <summary>The names that a cron field accepts in place of numbers.</summary>
+    private enum CronNames
+    {
+        None,
+        Month,
+        DayOfWeek,
+    }
+
     private struct CronBitset
     {
         public ulong Minutes;
         public uint Hours;
         public uint DayOfMonth;
         public ushort Months;
-        public byte DayOfWeekRaw;
-        public byte DayOfWeekNorm;
+        public byte DayOfWeek;
 
-        public void NormalizeDayOfWeek()
+        /// <summary>The field is unrestricted: an item of its list is * or */1. A range that has every value is still a restriction.</summary>
+        public bool AnyDayOfMonth;
+
+        /// <inheritdoc cref="AnyDayOfMonth"/>
+        public bool AnyDayOfWeek;
+
+        /// <summary>The days of week (bit 0 is Sunday) on which the date matches. 0 when the date never matches.</summary>
+        public readonly int MatchingDaysOfWeek(int month, int day)
         {
-            byte norm = 0;
-            for (var i = 0; i <= 6; i++)
+            if ((Months & (1 << month)) == 0)
             {
-                if ((DayOfWeekRaw & (1 << i)) != 0)
-                {
-                    norm |= (byte)(1 << i);
-                }
+                return 0;
             }
 
-            if ((DayOfWeekRaw & (1 << 7)) != 0)
+            var dayOfMonthMatch = (DayOfMonth & (1u << day)) != 0;
+            if (AnyDayOfMonth)
             {
-                norm |= 1;
+                return DayOfWeek;
             }
 
-            DayOfWeekNorm = norm;
-        }
-
-        public readonly bool IsMatch(DateTime dt)
-        {
-            if ((Minutes & (1UL << dt.Minute)) == 0
-                || (Hours & (1u << dt.Hour)) == 0
-                || (Months & (ushort)(1 << dt.Month)) == 0)
+            if (AnyDayOfWeek)
             {
-                return false;
+                return dayOfMonthMatch ? AllDowMask : 0;
             }
 
-            var dayOfMonthMatch = (DayOfMonth & (1u << dt.Day)) != 0;
-            var dayOfWeekMatch = (DayOfWeekNorm & (1 << (int)dt.DayOfWeek)) != 0;
-            var domWildcard = DayOfMonth == AllDomMask;
-            var dowWildcard = DayOfWeekNorm == AllDowNormMask;
-
-            if (domWildcard && dowWildcard)
-            {
-                return true;
-            }
-
-            if (domWildcard)
-            {
-                return dayOfWeekMatch;
-            }
-
-            if (dowWildcard)
-            {
-                return dayOfMonthMatch;
-            }
-
-            return dayOfMonthMatch || dayOfWeekMatch;
+            // cron runs on a day that matches either field when both are restricted.
+            return dayOfMonthMatch ? AllDowMask : DayOfWeek;
         }
     }
 }

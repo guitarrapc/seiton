@@ -43,6 +43,64 @@ public sealed partial class RuleInterfaceTests
 
 
 
+    // A tag or an anchor stands between the key and the indicator, so the search must read past them. A header comment
+    // follows the indicator, and the indicator before it must still get the report and the fix. A document with an
+    // anchor gets no fix.
+    [Test]
+    [Arguments("|", "|-")]
+    [Arguments("| # note", "|- # note")]
+    [Arguments("!!str |", "!!str |-")]
+    [Arguments("&c |", null)]
+    public async Task UnsoundConditionRule_BlockHeader_ReportsAndFixesAtIndicator(string header, string? fixedHeader)
+    {
+        var yaml = $"name: a\ndescription: a\nruns:\n  using: composite\n  steps:\n    - if: {header}\n        ${{{{ true }}}}\n      shell: bash\n      run: echo ok\n";
+        var source = Encoding.UTF8.GetBytes(yaml);
+        using var result = new LintEngine([new UnsoundConditionRule()]).Check(source, "action.yml");
+        var diag = result.Diagnostics.Single(static d => d.RuleId == "unsound-condition");
+
+        await Assert.That(diag.Location.StartLine).IsEqualTo(6);
+        await Assert.That(diag.Fix is not null).IsEqualTo(fixedHeader is not null);
+        if (fixedHeader is not null)
+        {
+            await Assert.That(Encoding.UTF8.GetString(FixEngine.Apply(source, diag.Fix!.Value.Edits))).Contains($"- if: {fixedHeader}\n");
+        }
+    }
+
+    // The indicator is on the line below if:, so the report stays on the if: line and the fix edits the indicator line.
+    [Test]
+    [Arguments("\n        |", "\n        |-")]
+    [Arguments(" # note\n        |", " # note\n        |-")]
+    [Arguments(" # note\r        |", " # note\r        |-")]
+    public async Task UnsoundConditionRule_IndicatorBelowIfKey_ReportsAtKeyAndFixesIndicator(string afterKey, string fixedAfterKey)
+    {
+        var yaml = $"name: a\ndescription: a\nruns:\n  using: composite\n  steps:\n    - if:{afterKey}\n        ${{{{ true }}}}\n      shell: bash\n      run: echo ok\n";
+        var source = Encoding.UTF8.GetBytes(yaml);
+        using var result = new LintEngine([new UnsoundConditionRule()]).Check(source, "action.yml");
+        var diag = result.Diagnostics.Single(static d => d.RuleId == "unsound-condition");
+
+        await Assert.That(diag.Location.StartLine).IsEqualTo(6);
+        await Assert.That(diag.Fix is not null).IsTrue();
+        await Assert.That(Encoding.UTF8.GetString(FixEngine.Apply(source, diag.Fix!.Value.Edits))).Contains($"- if:{fixedAfterKey}\n");
+    }
+
+    // The comment after the explicit key holds ': |', so a fix that took it for the separator would edit the comment.
+    [Test]
+    public async Task UnsoundConditionRule_ExplicitKeyWithCommentHoldingIndicator_FixesRealIndicator()
+    {
+        var yaml = "name: a\ndescription: a\nruns:\n  using: composite\n  steps:\n    - ? if # note : |\n      : |\n        ${{ true }}\n      shell: bash\n      run: echo ok\n";
+        var source = Encoding.UTF8.GetBytes(yaml);
+        var engine = new LintEngine([new UnsoundConditionRule()]);
+        using var result = engine.Check(source, "action.yml");
+        var diag = result.Diagnostics.Single(static d => d.RuleId == "unsound-condition");
+
+        await Assert.That(diag.Location.StartLine).IsEqualTo(6);
+        await Assert.That(diag.Fix is not null).IsTrue();
+        var fixedYaml = Encoding.UTF8.GetString(FixEngine.Apply(source, diag.Fix!.Value.Edits));
+        await Assert.That(fixedYaml).Contains("- ? if # note : |\n      : |-\n");
+        using var relinted = engine.Check(Encoding.UTF8.GetBytes(fixedYaml), "action.yml");
+        await Assert.That(relinted.Diagnostics.Where(static d => d.RuleId == "unsound-condition")).IsEmpty();
+    }
+
     [Test]
     public async Task UnsoundConditionRule_AutoFix_ReplacesLiteralIndicator()
     {

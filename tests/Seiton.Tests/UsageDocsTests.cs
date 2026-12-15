@@ -12,7 +12,7 @@ public sealed class UsageDocsTests
         await Assert.That(usage).Contains("warnings alone still produce exit code");
         await Assert.That(usage).Contains("--min-severity error");
         await Assert.That(usage).Contains("Seiton also prints this hint");
-        await Assert.That(usage).Contains("notice: composite actions are not included");
+        await Assert.That(usage).Contains("notice: action metadata files are not included");
     }
 
     private static string FindRepoRoot()

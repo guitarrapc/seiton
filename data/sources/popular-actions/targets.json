@@ -3,6 +3,20 @@
   "schemaVersion": 1,
   "targets": [
     {
+      "actionRef": "actions/attest@v4",
+      "uses": "actions/attest",
+      "rawFileName": "actions_attest.action.yml",
+      "maxDeprecatedMajorVersion": 0,
+      "maxNode20MajorVersion": 2
+    },
+    {
+      "actionRef": "actions/attest-build-provenance@v4",
+      "uses": "actions/attest-build-provenance",
+      "rawFileName": "actions_attest-build-provenance.action.yml",
+      "maxDeprecatedMajorVersion": 0,
+      "maxNode20MajorVersion": 0
+    },
+    {
       "actionRef": "actions/cache@v6",
       "uses": "actions/cache",
       "rawFileName": "actions_cache.action.yml",
@@ -14,6 +28,13 @@
       "uses": "actions/checkout",
       "rawFileName": "actions_checkout.action.yml",
       "maxDeprecatedMajorVersion": 3,
+      "maxNode20MajorVersion": 4
+    },
+    {
+      "actionRef": "actions/deploy-pages@v5",
+      "uses": "actions/deploy-pages",
+      "rawFileName": "actions_deploy-pages.action.yml",
+      "maxDeprecatedMajorVersion": 2,
       "maxNode20MajorVersion": 4
     },
     {

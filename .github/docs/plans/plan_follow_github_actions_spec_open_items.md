@@ -11,22 +11,23 @@ The behavior contracts, decisions, and lessons of that work are in the specs und
 
 ## Status
 
-Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O10 is in progress. The pull request steps still need to be verified on GitHub (§1.10). O12 was found during O8. The other items are not started.
+Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O2 was done on 2026-12-14, and O3 on 2026-12-15. O10 was verified on GitHub on 2026-12-14 (§1.10). O12 was found during O8. O13 was carried over on 2026-12-14 from the finished `job-permissions-required` plan and done on 2026-12-15 with a narrower scope (§1.13). The other items are not started.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
 | O1 | Medium | Advisory source for `known-vulnerable-actions` | 2026-12 F16 | No |
-| O2 | Medium | Pin remediation does not follow the network contracts of the online rules | 2026-12 F1 review | No |
-| O3 | Medium | `disable-next-line` does not suppress `if-cond` on some block scalars | 2026-12 F15 | No |
+| O2 | Medium | Pin remediation does not follow the network contracts of the online rules | 2026-12 F1 review | No. **Done** |
+| O3 | Medium | `disable-next-line` does not suppress `if-cond` on some block scalars | 2026-12 F15 | No. **Done** |
 | O4 | — | `cache-poisoning-trigger` and an effective `cache-mode` of `read` or `none` | 2026-11 §3.6 (D4) | **Yes** (relaxes a rule) |
 | O5 | — | `on.image_version.types` | 2026-12 F5 | **Yes** (relaxes `syntax-check`) |
 | O6 | Low | Remove the hand-written `workflow-dispatch-input-field` section | 2026-11 §3.7 | No. **Done** |
 | O7 | Low | Trailing line of spaces indented deeper than the block scalar | 2026-12 F15 review | No |
 | O8 | Low | Stale examples in user-facing documents | 2026-12 F9, F14 | No. **Done** |
 | O9 | Low | Known limits of `outdated-action-runner` | 2026-12 F2 | No |
-| O10 | Medium | Verify the weekly update workflow's push and pull request steps | 2026-12 F7 | No. Defects fixed. GitHub verification is pending |
+| O10 | Medium | Verify the weekly update workflow's push and pull request steps | 2026-12 F7 | No. **Done** |
 | O11 | Low | Migrate the update workflow from `app-id` to `client-id` | 2026-12 F14 | No. **Done** |
 | O12 | Low | README walkthrough step 3 passes a config file that step 4 creates | Found during O8 | **Yes** (how to restructure the walkthrough) |
+| O13 | Medium | Permissions of OIDC actions for the `job-permissions-required` fix | `job-permissions-required` plan, follow-up | No. **Done** |
 
 Other open limits are recorded only in the specs and are not repeated here: escaped scalars in `Seiton_Parser_spec.md` §2.6 ("Still open"). Confirm the scope with the owner before work on them starts.
 
@@ -50,16 +51,18 @@ Other open limits are recorded only in the specs and are not repeated here: esca
 
 ### 1.2 O2: Pin remediation and the network contracts
 
-**Seiton today.** `Seiton_Linter_spec.md` §5.13 records this as "Still open". Pin remediation (`fix --enable-pin-network`) differs from the online rules (§4.5.7) in two ways:
+**Seiton before O2.** `Seiton_Linter_spec.md` §5.13 recorded this as "Still open". Pin remediation (`fix --enable-pin-network`) differed from the online rules (§4.5.7) in two ways:
 
-- `timeout-seconds` limits one whole remediation, which can make several requests. The online rules apply it to each request.
-- `ghes-fallback` retries each request or ref resolution on github.com after a 404. A repository on GHES that lacks the ref can then be pinned to a commit of the repository with the same name on github.com. The online rules choose the host once per repository.
+- `timeout-seconds` limited one whole remediation, which can make several requests. The online rules apply it to each request.
+- `ghes-fallback` retried each request or ref resolution on github.com after a 404. A repository on GHES that lacked the ref could then be pinned to a commit of the repository with the same name on github.com. The online rules choose the host once per repository.
 
-The second one can write a commit from another repository into a workflow. Fix it first.
+The second one could write a commit from another repository into a workflow, so it was fixed first.
 
 **Change.** Make pin remediation follow the §4.5.7 contracts: a timeout per request, and one host per repository. Remove the "Still open" paragraph from §5.13.
 
 **Tests.** A GHES repository that lacks the ref is not pinned to a github.com commit. A repository that GHES does not have is resolved on github.com for every ref. The timeout applies to each request: a remediation whose requests are each shorter than the timeout succeeds even when their sum is longer.
+
+**Implemented** (2026-12-14). `GitHubActionShaResolver` decides the host once per repository with `GET repos/{owner}/{repo}` on GHES, as `ActionRefResolver` does. A 404 sends every request of the repository to github.com, and another failure throws. The ref, the release and tag lists, and the commit dates come from that one host. `GitHubActionShaResolver` and `OciImageDigestResolver` apply `timeout-seconds` to each request and throw `TimeoutException`. `PinRemediationEngine` no longer cancels a whole remediation. Image remediation changed too, because it shares the engine and the setting. With `on-error: fail`, a timeout used to surface as `OperationCanceledException`, which the per-file catches of `fix` exclude. It is now a `TimeoutException`. The per-file catches cover every remediation before the final lint, and `fix` then ends the run with a fatal error. The final remediation (`AddFinalDiagnosticsAsync`) has no per-file catch for any exception, which is older than O2. Three tests that depended on the old fallback for each request now assert the new contract: two were renamed, and `ResolveAsync_Ghes_SendsOnlyToTrustedOrigin` now checks the repository lookup. Host tests in `GitHubActionShaResolverTests`: 5 positive and 8 negative (one negative runs with 3 status codes, and one in both orders of two repositories). Both counts include one renamed test.
 
 ### 1.3 O3: `disable-next-line` and `if-cond` on a block scalar
 
@@ -78,6 +81,8 @@ Reproduced on 2026-12-08:
 `if-cond` is reported at the content line, not at the `if:` line, and is not suppressed. With `if: |` the same input is suppressed. `if-expr-wrapper` is reported at the same content line.
 
 **Change.** Report a block scalar condition at the same position whatever its chomping indicator and header comment, so that the documented `disable-next-line` placement (`docs/configuration.md`) works. Check `if-expr-wrapper` and the other rules that report a condition, because they use the same position.
+
+**Implemented** (2026-12-15). `if-cond` and `unsound-condition` share one search that reads forward from the `if:` key past blanks, line breaks, comment lines, a tag, and an anchor to the indicator (`Seiton_Linter_spec.md` §4.5.6, "Lessons learned (block scalar position)"). Every header form is reported on the `if:` line and is suppressed by a comment above it. `unsound-condition` now also finds the indicator after a tag or an anchor. `if-expr-wrapper`, `bot-conditions`, `fake-ternary`, `unsound-contains`, and `secrets-outside-env` still report the whole condition at the content line, as `docs/configuration.md` documents: use `disable-step` or `disable-job` for them. Moving them to the `if:` line is a separate decision.
 
 **Tests.** `|`, `|-`, `|+`, `>`, `>-`, a header comment, and a scalar at the end of the file. Each must be suppressed by a comment above `if:`. A comment above the parent node must not suppress it.
 
@@ -152,7 +157,12 @@ The empty `gh pr list --jq '.[0].number'` result was also checked: it prints not
 
 Only runs from `main` can publish to the update branch. The update job runs one instance at a time and fetches the current `main` tip at checkout. This keeps overlapping runs from publishing results out of order or updating a pull request with another run's report.
 
-**Still to do.** On GitHub, run the workflow with a generated-data change and no open update pull request. Leave the new pull request open and rerun the workflow to verify that it updates the same pull request. To test with a deliberately stale file, use an isolated repository with the same workflow, an installed GitHub App and its configured secrets, and a `generated-data` label.
+**Verified** (2026-12-14). Both checks ran on GitHub with real generated-data changes and no open update pull request:
+
+- Manual run 49360809489 pushed `automation/generated-data-update` and opened #266. Every step succeeded.
+- Rerun 49368131676, with #266 still open and the branch still present, pushed with the `ls-remote` lease and updated #266 (head `58626508` to `2588905f`). It opened no second pull request.
+
+The first manual dispatch failed with HTTP 403 because the owner's token could not run workflows. The owner added the permission. The workflow itself did not change.
 
 ### 1.11 O11: `app-id` in this repository's workflow
 
@@ -166,6 +176,24 @@ Step 3 runs `seiton --fix --enable-pin-network -c samples/readme/.github/seiton.
 
 **Decision needed.** Possible changes: run steps 3 and 4 from `samples/readme` so that `.github/seiton.yaml` is discovered there, or move `seiton init` before step 3 and show the diagnostics with the starter config.
 
+### 1.13 O13: Permissions of OIDC actions for the `job-permissions-required` fix
+
+The `job-permissions-required` fix now keeps every workflow-level scope (`Seiton_Linter_spec.md` §8.4). A job that needs a scope and declares it nowhere still gets `{}`: no workflow-level block, and an action that `PopularActions` does not know. `RequiredPermissions` lists only `actions/checkout`, `actions/stale`, `pypa/gh-action-pypi-publish`, and `reviewdog/action-actionlint`. An OIDC login, such as `aws-actions/configure-aws-credentials`, then fails when the workflow runs.
+
+**Decision** (2026-12-15, owner). An action lists only the scopes it needs with its default inputs. A scope that only some inputs need is not listed. A missing scope fails the run where the user can see it. An extra scope widens the token without a sign, and the fix is on by default (DP-SAFE-FIX). The table stays independent of inputs.
+
+**Implemented** (2026-12-15). `actions/deploy-pages` (`pages: write`, `id-token: write`), `actions/attest`, and `actions/attest-build-provenance` (`attestations: write`, `id-token: write`) were added to `targets.json` and `supplemental-required-permissions.json`, and their `action.yml` was fetched through the pipeline. The `deploy-pages` README gives its two scopes as the minimum. The `attest` README lists three scopes: `id-token` and `attestations` for the attestation, and `artifact-metadata` for the storage record. `attest-build-provenance` v4 is a wrapper of `attest`. The runtime thresholds were read from `runs.using` of every major tag: `deploy-pages` v1–v2 node16 and v3–v4 node20; `attest` v1–v2 node20; `attest-build-provenance` is composite in every major. Adding them to the catalog also turns on `popular-action-inputs` and `outdated-action-runner` for these actions.
+
+What stays out, with the reason:
+
+- `aws-actions/configure-aws-credentials`, `azure/login`, and `google-github-actions/auth`: OIDC is one of several ways they log in. With access keys or a credentials file they need no `id-token`. The fix inserts no scope for them, and `docs/rules.md` tells the user to add `id-token: write`.
+- `artifact-metadata: write` for `actions/attest`: needed only to create a storage record. The action creates one with `push-to-registry: true` unless `create-storage-record` is `false`, and only for a repository that an organization owns. When it cannot create one, the action logs a warning and the attestation still succeeds. A push to GHCR also needs `packages: write`.
+- `actions/github-script`, the `run-id` form of `actions/download-artifact`, and the PR comment of `actions/dependency-review-action`: the scope depends on the script or the inputs.
+
+`pypa/gh-action-pypi-publish` keeps `id-token: write`. Trusted publishing is its default, and a password is the optional input. This matches the rule above.
+
+The plan that this item comes from was removed on 2026-12-14, after its work was done. [Last version](https://github.com/guitarrapc/seiton/blob/81089f7db854809e4e7598b743aa17aed64055d6/.github/docs/plans/plan_job_permissions_preserve_workflow_level.md)
+
 ## 2. Order
 
 | Step | Content | Why here |
@@ -173,7 +201,7 @@ Step 3 runs `seiton --fix --enable-pin-network -c samples/readme/.github/seiton.
 | 1 | O10 | Confirms that the weekly update can deliver data |
 | 2 | O2 | With `ghes-fallback`, can write a commit from another repository |
 | 3 | O3 | Documented suppression does not work |
-| 4 | O1 | Needs the design questions answered |
+| 4 | O1, O13 | O1 needs the design questions answered. O13 is done |
 | 5 | O4, O5, O12 | After the owner decides |
 | 6 | O7, O9 | Rare inputs or new findings |
 

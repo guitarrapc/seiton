@@ -23,6 +23,7 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
     private readonly HttpClient _httpClient;
     private readonly FixImagesConfig _config;
     private readonly string? _dockerConfigPath;
+    private readonly TimeSpan? _requestTimeout;
     private readonly ConcurrentDictionary<string, string> _successCache = new(StringComparer.Ordinal);
     private readonly string[] _normalizedExcludeImages;
     private readonly string[] _normalizedExcludeTags;
@@ -30,16 +31,18 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
     private volatile DockerAuthConfig? _dockerAuthConfig;
 
     /// <summary>Creates a new <see cref="OciImageDigestResolver"/> with the specified HTTP client and image configuration.</summary>
-    public OciImageDigestResolver(HttpClient httpClient, FixImagesConfig config)
-        : this(httpClient, config, dockerConfigPath: null)
+    /// <param name="requestTimeout">The limit of each request (<c>network.timeout-seconds</c>), or null to add none. A request over it throws <see cref="TimeoutException"/>. The <see cref="HttpClient.Timeout"/> of <paramref name="httpClient"/> still applies.</param>
+    public OciImageDigestResolver(HttpClient httpClient, FixImagesConfig config, TimeSpan? requestTimeout = null)
+        : this(httpClient, config, dockerConfigPath: null, requestTimeout)
     {
     }
 
-    internal OciImageDigestResolver(HttpClient httpClient, FixImagesConfig config, string? dockerConfigPath)
+    internal OciImageDigestResolver(HttpClient httpClient, FixImagesConfig config, string? dockerConfigPath, TimeSpan? requestTimeout = null)
     {
         _httpClient = httpClient;
         _config = config;
         _dockerConfigPath = dockerConfigPath;
+        _requestTimeout = requestTimeout;
         _normalizedExcludeImages = NormalizeImageEntries(config.ExcludeImages);
         _normalizedExcludeTags = NormalizeEntries(config.ExcludeTags);
         _normalizedIgnoreImages = NormalizeImageEntries(config.IgnoreImages);
@@ -184,7 +187,26 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
             request.Headers.Authorization = auth;
         }
 
-        return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        return await SendWithTimeoutAsync(client, request, cancellationToken);
+    }
+
+    /// <summary>Sends one request within <c>network.timeout-seconds</c>. The default completion option reads the body before it returns, so the limit covers the body too.</summary>
+    private async Task<HttpResponseMessage> SendWithTimeoutAsync(HttpClient client, HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        if (_requestTimeout is { } limit)
+        {
+            timeout.CancelAfter(limit);
+        }
+
+        try
+        {
+            return await client.SendAsync(request, timeout.Token);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The request to '{request.RequestUri}' timed out.", ex);
+        }
     }
 
     private static string ExtractDigest(HttpResponseMessage response, string imageRef, Uri requestUri)
@@ -214,7 +236,7 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
     // Parses the WWW-Authenticate: Bearer header and fetches a short-lived token
     // from the registry's auth endpoint. Returns null when the challenge cannot be
     // fulfilled (missing realm, non-HTTPS endpoint, or token endpoint failure).
-    private static async Task<string?> TryAcquireBearerTokenAsync(
+    private async Task<string?> TryAcquireBearerTokenAsync(
         HttpClient client,
         HttpResponseMessage challengeResponse,
         CancellationToken cancellationToken)
@@ -242,8 +264,7 @@ public sealed class OciImageDigestResolver : IImageDigestResolver
         using var tokenRequest = new HttpRequestMessage(HttpMethod.Get, tokenUri);
         tokenRequest.Headers.UserAgent.Add(new ProductInfoHeaderValue("Seiton", "1.0"));
 
-        using var tokenResponse = await client.SendAsync(
-            tokenRequest, HttpCompletionOption.ResponseContentRead, cancellationToken);
+        using var tokenResponse = await SendWithTimeoutAsync(client, tokenRequest, cancellationToken);
         if (!tokenResponse.IsSuccessStatusCode)
         {
             return null;

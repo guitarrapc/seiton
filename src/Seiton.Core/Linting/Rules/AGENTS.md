@@ -182,6 +182,7 @@ If adding rule-specific config keys:
 |------|--------|
 | `tests/Seiton.Core.Tests/RuleInterfaceTests.cs` | `RuleCatalog_DefaultRules_MatchDocumentedScope` count and order assertions |
 | `tests/Seiton.Core.Tests/RuleCatalogDescriptorTests.cs` | Total descriptor count (`57 + 4 = 61` → increment) |
+| `src/Seiton.Benchmark/Inputs/*-violations.yml` and `*-clean.yml` | Add a violation of the new rule, and the same shape without the violation. `BenchmarkRuleCoverageTests` fails until you do |
 
 ### 6. Run full verification
 
@@ -191,7 +192,7 @@ dotnet test
 cd src/Seiton.Benchmark && dotnet run -c Release
 ```
 
-Benchmark gate (lint changes): `CoreLintBenchmark` Mean and Allocated must not regress more than **+10%**.
+Benchmark gate (lint changes): `CoreLintBenchmark` and `RuleCoverageLintBenchmark` Mean and Allocated must not regress more than **+10%**.
 
 ### 7. Update documentation
 
@@ -316,7 +317,7 @@ Add the rule's case to `RuleInterfaceTests.EscapedExpressions.cs`: it lints the 
 
 **Shell context of a `run:` script** — read it from the script, not from the document line. The quotes of a quoted YAML scalar are not shell quotes (`run: 'echo ${{ env.X }}'` is the script `echo ${{ env.X }}`). Use `RunContextDirectUseAnalyzer.IsInsideShellSingleQuotes(runNode, scriptIndex)`, where `scriptIndex` is an index in `runNode.UnescapedValue`. A fix that writes shell double quotes must check `runNode.Quoted` first.
 
-**Lazy cost at emission** — do not compute locations/messages on early-return paths; most steps emit nothing (see `UnpinnedUsesRule.BuildRefLocation` for the precedent, and use `Config.GetLineStarts()` — never scan from the start of the file per diagnostic).
+**Lazy cost at emission** — do not compute locations/messages on early-return paths; most steps emit nothing (see `RuleBase.BuildRefLocation` and its callers in `UnpinnedUsesRule` for the precedent, and use `Config.GetLineStarts()` — never scan from the start of the file per diagnostic).
 
 ## Diagnostic Conventions
 

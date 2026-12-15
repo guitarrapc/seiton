@@ -6,7 +6,10 @@
 /// </summary>
 public interface IActionShaResolver
 {
-    /// <summary>Resolves the given action reference to a commit SHA and tag comment.</summary>
+    /// <summary>
+    /// Resolves the given action reference to a commit SHA and tag comment.
+    /// An implementation should limit each request (<c>network.timeout-seconds</c>), because <see cref="PinRemediationEngine"/> applies no timeout.
+    /// </summary>
     public Task<ActionShaResolution> ResolveAsync(
         string owner,
         string repo,

@@ -304,9 +304,16 @@ public static partial class WorkflowParser
             while (!reader.End && reader.CurrentKind != YamlEventKind.SequenceEnd)
             {
                 stepIndex++;
+                var anchorsBefore = reader.AnchorAndAliasCountBeforeCurrent;
+                var inAnchoredNode = reader.IsInAnchoredNode;
                 var step = ParseStep(ref reader, arena, ref diagnostics, source, stepPathPrefix, stepIndex, context);
                 if (step.HasValue)
                 {
+                    if (inAnchoredNode || reader.AnchorAndAliasCountBeforeCurrent != anchorsBefore)
+                    {
+                        arena.MarkStepWithAnchors(step);
+                    }
+
                     steps.Add(step);
                 }
             }
@@ -393,6 +400,7 @@ public static partial class WorkflowParser
         StringNodeId cancelTarget = default;
         StepIdRange parallelSteps = default;
         TextPosition parallelKeyMark = default;
+        TextPosition firstKeyStart = default;
         ulong seen = 0;
         Span<long> stepKeyFirstMark = stackalloc long[StepSchema.MappingKeyTable.KeyCount];
 
@@ -412,6 +420,13 @@ public static partial class WorkflowParser
             }
 
             var keyMark = reader.CurrentStart;
+
+            // The source position: a key read through an alias has the position of its anchor, which can be outside the step.
+            if (firstKeyStart.Line == 0)
+            {
+                firstKeyStart = reader.CurrentSourceStart;
+            }
+
             var keyUtf8 = reader.GetScalarUtf8();
             if (IsMergeKey(keyUtf8, keyMark, ref diagnostics, stepPrefix))
             {
@@ -994,6 +1009,7 @@ public static partial class WorkflowParser
             ContinueOnError = continueOnErrorNode,
             TimeoutMinutes = timeoutMinutesNode,
             Range = execRange,
+            FirstKeyStart = firstKeyStart,
         });
     }
 

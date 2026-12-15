@@ -34,6 +34,64 @@ public sealed partial class RuleInterfaceTests
     }
 
     [Test]
+    [Arguments("owner.name/hello-world")]
+    [Arguments(@"evil/x\..\..\victim\repo")]
+    [Arguments("evil/..")]
+    [Arguments(" actions/checkout")]
+    [Arguments("actions/checkout@v7.0.1")]
+    public async Task RuleRegression_UnpinnedUsesRule_NameGitHubCannotHave_ReportsWithoutPinFix(string ownerRepo)
+    {
+        // Single quotes keep `\` and a leading space as written.
+        var yaml = $"""
+            on: push
+            jobs:
+              reuse:
+                uses: '{ownerRepo}/.github/workflows/build.yml@v1'
+              build:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: '{ownerRepo}@v1'
+            """;
+
+        using var result = new LintEngine([new UnpinnedUsesRule()]).Check(Encoding.UTF8.GetBytes(yaml), "workflow.yml");
+        var diagnostics = result.Diagnostics.Where(static x => x.RuleId == "unpinned-uses").ToArray();
+
+        await Assert.That(diagnostics.Length).IsEqualTo(2);
+        foreach (var diagnostic in diagnostics)
+        {
+            await Assert.That(diagnostic.Message).DoesNotContain("--enable-pin-network");
+            await Assert.That(diagnostic.Help).Contains("is not a GitHub repository name");
+            await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)).IsFalse();
+        }
+    }
+
+    // `_` in the owner and `.` in the repository are allowed, so these keep the pin fix.
+    [Test]
+    public async Task RuleRegression_UnpinnedUsesRule_NameGitHubAllows_KeepsPinFix()
+    {
+        var yaml = """
+            on: push
+            jobs:
+              reuse:
+                uses: user_short/my.repo/.github/workflows/build.yml@v1
+              build:
+                runs-on: ubuntu-latest
+                steps:
+                  - uses: user_short/my.repo@v1
+            """;
+
+        using var result = new LintEngine([new UnpinnedUsesRule()]).Check(Encoding.UTF8.GetBytes(yaml), "workflow.yml");
+        var diagnostics = result.Diagnostics.Where(static x => x.RuleId == "unpinned-uses").ToArray();
+
+        await Assert.That(diagnostics.Length).IsEqualTo(2);
+        foreach (var diagnostic in diagnostics)
+        {
+            await Assert.That(diagnostic.Message).Contains("--enable-pin-network");
+            await Assert.That(PinDiagnosticMetadata.TryGetUsesRef(diagnostic, out _)).IsTrue();
+        }
+    }
+
+    [Test]
     public async Task RuleRegression_UnpinnedUsesRule_SelfRepositoryReferences_NoDiagnostics()
     {
         var yaml = """
@@ -149,7 +207,7 @@ public sealed partial class RuleInterfaceTests
                     steps:
                         - uses: $/.github/actions/setup@v1
             """,
-            ["local action uses must not contain '@ref'"]),
+            ["self-repository action uses must not contain '@ref'; '$/' always runs the files of the running commit, so remove '@v1'"]),
             new RuleCase(
             "ok-docker-action-reference",
             """
@@ -179,15 +237,25 @@ public sealed partial class RuleInterfaceTests
                     uses: owner/repo/.github/workflows/reusable.yml@main
             """,
             ["not pinned to a full-length commit SHA"]),
+            // reusable-workflow owns '@ref' on a local reusable workflow call.
             new RuleCase(
-            "ng-self-repository-workflow-with-ref",
+            "ok-local-workflow-with-ref-owned-by-reusable-workflow",
+            """
+            on: push
+            jobs:
+                release:
+                    uses: ./.github/workflows/reusable.yml@main
+            """,
+            []),
+            new RuleCase(
+            "ok-self-repository-workflow-with-ref-owned-by-reusable-workflow",
             """
             on: push
             jobs:
                 release:
                     uses: $/.github/workflows/reusable.yml@main
             """,
-            ["local reusable workflow reference must not contain '@ref'"]),
+            []),
             // regression: step without run/uses produces empty uses — should not trigger unpinned-uses rule
             new RuleCase(
             "ok-empty-uses-from-parser-error",
@@ -508,9 +576,10 @@ public sealed partial class RuleInterfaceTests
         var warning = result.Diagnostics
             .Single(x => x.RuleId == "unpinned-uses" && x.Severity == DiagnosticSeverity.Warning);
 
+        // GitHub allows no non-ASCII owner, so the help names it as not a repository name instead of suggesting ignore-actions.
         await Assert.That(warning.Help).IsNotNull();
-        await Assert.That(warning.Help!).Contains("äction-org/*");
-        await Assert.That(warning.Help!).DoesNotContain("?ction-org/*");
+        await Assert.That(warning.Help!).Contains("'äction-org/tool' is not a GitHub repository name");
+        await Assert.That(warning.Help!).DoesNotContain("?ction-org");
     }
 
 
@@ -931,6 +1000,172 @@ public sealed partial class RuleInterfaceTests
             {
                 Directory.Delete(rootDir, recursive: true);
             }
+        }
+    }
+
+    // GitHub resolves a ./ path from the workspace, which is the repository root after checkout, and not from the
+    // directory of the workflow file.
+    [Test]
+    public async Task RuleRegression_UnpinnedUsesRule_DotSlashPathInWorkflow_ResolvesFromRepositoryRoot()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-unpinned-dotslash-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var workflowsDir = Path.Combine(rootDir, ".github", "workflows");
+        Directory.CreateDirectory(workflowsDir);
+        Directory.CreateDirectory(Path.Combine(rootDir, "sub"));
+        Directory.CreateDirectory(Path.Combine(workflowsDir, "beside-workflow"));
+        const string ActionYaml = "name: A\ndescription: A\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n";
+        File.WriteAllText(Path.Combine(rootDir, "action.yml"), ActionYaml);
+        File.WriteAllText(Path.Combine(rootDir, "sub", "action.yml"), ActionYaml);
+        File.WriteAllText(Path.Combine(workflowsDir, "beside-workflow", "action.yml"), ActionYaml);
+        var workflowPath = Path.Combine(workflowsDir, "ci.yml");
+
+        try
+        {
+            File.WriteAllText(workflowPath, NormalizeYaml("""
+            on: push
+            jobs:
+              build:
+                runs-on: ubuntu-24.04
+                steps:
+                  - uses: ./
+                  - uses: ./sub
+                  - uses: ./beside-workflow
+            """), Encoding.UTF8);
+
+            using var result = new LintEngine([new UnpinnedUsesRule()])
+                .Check(File.ReadAllBytes(workflowPath), workflowPath);
+
+            var pathWarnings = result.Diagnostics
+                .Where(static x => x.RuleId == "unpinned-uses" && x.Message.Contains("local action path", StringComparison.Ordinal))
+                .Select(static x => x.Message)
+                .ToArray();
+
+            await Assert.That(pathWarnings).IsEquivalentTo(["local action path './beside-workflow' does not exist"]);
+        }
+        finally
+        {
+            Directory.Delete(rootDir, recursive: true);
+        }
+    }
+
+    // A ./ path in a composite action also resolves from the repository root, and not from the directory of the action.
+    // The action is outside .github/, so the root comes from the .git entry.
+    [Test]
+    public async Task RuleRegression_UnpinnedUsesRule_DotSlashPathInActionOutsideGithubDirectory_ResolvesFromGitRoot()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-unpinned-dotslash-action-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var actionDir = Path.Combine(rootDir, "actions", "outer");
+        Directory.CreateDirectory(Path.Combine(rootDir, ".git"));
+        Directory.CreateDirectory(actionDir);
+        Directory.CreateDirectory(Path.Combine(rootDir, "sub"));
+        File.WriteAllText(Path.Combine(rootDir, "sub", "action.yml"), "name: A\ndescription: A\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n");
+        var actionPath = Path.Combine(actionDir, "action.yml");
+
+        try
+        {
+            File.WriteAllText(actionPath, NormalizeYaml("""
+            name: Outer
+            description: Outer action
+            runs:
+              using: composite
+              steps:
+                - uses: ./sub
+            """), Encoding.UTF8);
+
+            using var result = new LintEngine([new UnpinnedUsesRule()])
+                .Check(File.ReadAllBytes(actionPath), actionPath);
+
+            var pathWarnings = result.Diagnostics
+                .Where(static x => x.RuleId == "unpinned-uses" && x.Message.Contains("local action path", StringComparison.Ordinal))
+                .ToArray();
+
+            await Assert.That(pathWarnings).IsEmpty();
+        }
+        finally
+        {
+            Directory.Delete(rootDir, recursive: true);
+        }
+    }
+
+    // The checkout directory of an organization's .github repository is named .github.
+    // The parent of the checkout has no sub/, so taking the checkout name for the .github/ folder reports the path.
+    [Test]
+    public async Task RuleRegression_UnpinnedUsesRule_DotSlashPathInCheckoutDirectoryNamedGithub_ResolvesFromGitRoot()
+    {
+        var parentDir = Path.Combine(Path.GetTempPath(), "seiton-unpinned-dotgithub-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var rootDir = Path.Combine(parentDir, ".github");
+        var actionPath = Path.Combine(rootDir, "action.yml");
+
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(rootDir, ".git"));
+            Directory.CreateDirectory(Path.Combine(rootDir, "sub"));
+            File.WriteAllText(Path.Combine(rootDir, "sub", "action.yml"), "name: A\ndescription: A\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n");
+            File.WriteAllText(actionPath, NormalizeYaml("""
+            name: Root
+            description: Root action
+            runs:
+              using: composite
+              steps:
+                - uses: ./sub
+                - uses: ./missing
+            """), Encoding.UTF8);
+
+            using var result = new LintEngine([new UnpinnedUsesRule()])
+                .Check(File.ReadAllBytes(actionPath), actionPath);
+
+            var pathWarnings = result.Diagnostics
+                .Where(static x => x.RuleId == "unpinned-uses" && x.Message.Contains("local action path", StringComparison.Ordinal))
+                .Select(static x => x.Message)
+                .ToArray();
+
+            await Assert.That(pathWarnings).IsEquivalentTo(["local action path './missing' does not exist"]);
+        }
+        finally
+        {
+            Directory.Delete(parentDir, recursive: true);
+        }
+    }
+
+    // A submodule under .github/ has its own .git, nearer than the outer one, but GitHub reads ./ from the outer workspace.
+    // ./common exists only in the submodule, so it is missing from the workspace.
+    [Test]
+    public async Task RuleRegression_UnpinnedUsesRule_DotSlashPathInRepositoryInsideGithubDirectory_ResolvesFromOuterRoot()
+    {
+        var rootDir = Path.Combine(Path.GetTempPath(), "seiton-unpinned-nested-git-" + Guid.NewGuid().ToString("N", System.Globalization.CultureInfo.InvariantCulture));
+        var nestedDir = Path.Combine(rootDir, ".github", "actions", "private");
+        var actionPath = Path.Combine(nestedDir, "setup", "action.yml");
+
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(rootDir, ".git"));
+            Directory.CreateDirectory(Path.Combine(nestedDir, "setup"));
+            Directory.CreateDirectory(Path.Combine(nestedDir, "common"));
+            File.WriteAllText(Path.Combine(nestedDir, ".git"), "gitdir: ../../../.git/modules/private");
+            File.WriteAllText(Path.Combine(nestedDir, "common", "action.yml"), "name: A\ndescription: A\nruns:\n  using: composite\n  steps:\n    - run: echo ok\n      shell: bash\n");
+            File.WriteAllText(actionPath, NormalizeYaml("""
+            name: Setup
+            description: Setup action
+            runs:
+              using: composite
+              steps:
+                - uses: ./.github/actions/private/common
+                - uses: ./common
+            """), Encoding.UTF8);
+
+            using var result = new LintEngine([new UnpinnedUsesRule()])
+                .Check(File.ReadAllBytes(actionPath), actionPath);
+
+            var pathWarnings = result.Diagnostics
+                .Where(static x => x.RuleId == "unpinned-uses" && x.Message.Contains("local action path", StringComparison.Ordinal))
+                .Select(static x => x.Message)
+                .ToArray();
+
+            await Assert.That(pathWarnings).IsEquivalentTo(["local action path './common' does not exist"]);
+        }
+        finally
+        {
+            Directory.Delete(rootDir, recursive: true);
         }
     }
 }

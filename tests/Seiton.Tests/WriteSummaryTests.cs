@@ -217,7 +217,7 @@ public sealed class WriteSummaryTests
         var output = sw.ToString();
         await Assert.That(output).Contains("notice:");
         await Assert.That(output).Contains("--include-actions");
-        await Assert.That(output).Contains("composite actions are not included");
+        await Assert.That(output).Contains("action metadata files are not included");
     }
 
     private static string CreateTempDirectory()

@@ -10,6 +10,14 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
 {
     public override string Name => "Job Permissions Required Rule";
 
+    private PermissionsRef _workflowPermissions;
+
+    public override void VisitWorkflowPre(WorkflowRef workflow)
+    {
+        base.VisitWorkflowPre(workflow);
+        _workflowPermissions = workflow.Permissions;
+    }
+
     public override void VisitJobPre(JobRef job)
     {
         if (job.Permissions.HasValue)
@@ -35,10 +43,19 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
     {
         fix = default;
 
-        if (utf8Yaml.Length == 0)
+        if (utf8Yaml.Length == 0 || Utf8YamlLineHelpers.IsFlowMappingValue(utf8Yaml, job.Id))
         {
             return false;
         }
+
+        // A job-level block replaces the workflow-level one, so the inserted block must keep every workflow-level scope.
+        var merged = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (!TryAddWorkflowPermissions(merged))
+        {
+            return false;
+        }
+
+        AddRequiredPermissions(job, merged);
 
         var jobLine = job.Id.Range.StartLine;
         if (jobLine < 1)
@@ -76,50 +93,19 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
         }
 
         var lineEnding = Config.GetDominantLineEnding();
-        var permissionsText = BuildPermissionsText(job, parentIndent, bodyIndent, lineEnding);
+        var permissionsText = BuildPermissionsText(merged, parentIndent, bodyIndent, lineEnding);
 
-        var anchorLine = Utf8YamlLineHelpers.FindLineWithKey(utf8Yaml, lineStarts, jobLine + 1, jobEndLine, bodyIndent, "runs-on:"u8);
-        if (anchorLine < 0)
+        // The line goes right after the job key. Next to runs-on it would have to find where the value of runs-on ends,
+        // and a deeper key, such as a matrix variable, can also be named runs-on.
+        var insertOffset = Utf8YamlLineHelpers.FindFirstEntryOffset(utf8Yaml, lineStarts, job.Id);
+        if (insertOffset < 0)
         {
-            anchorLine = Utf8YamlLineHelpers.FindLineWithKey(utf8Yaml, lineStarts, jobLine + 1, jobEndLine, bodyIndent, "uses:"u8);
+            return false;
         }
 
-        int insertOffset;
-        string insertText;
-
-        if (anchorLine >= 0)
-        {
-            insertOffset = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, lineStarts, anchorLine);
-            if (insertOffset > 0 && insertOffset <= utf8Yaml.Length && utf8Yaml[insertOffset - 1] != (byte)'\n')
-            {
-                insertText = lineEnding + permissionsText;
-            }
-            else
-            {
-                insertText = permissionsText;
-            }
-        }
-        else
-        {
-            var firstSiblingLine = FindFirstMappingSiblingLine(utf8Yaml, lineStarts, jobLine + 1, jobEndLine, bodyIndent);
-            if (firstSiblingLine >= 0)
-            {
-                insertOffset = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, firstSiblingLine);
-                insertText = permissionsText;
-            }
-            else
-            {
-                insertOffset = Utf8YamlLineHelpers.FindLineEndOffsetIncludingNewLine(utf8Yaml, lineStarts, jobLine);
-                if (insertOffset > 0 && insertOffset <= utf8Yaml.Length && utf8Yaml[insertOffset - 1] != (byte)'\n')
-                {
-                    insertText = lineEnding + permissionsText;
-                }
-                else
-                {
-                    insertText = permissionsText;
-                }
-            }
-        }
+        var insertText = insertOffset > 0 && utf8Yaml[insertOffset - 1] != (byte)'\n'
+            ? lineEnding + permissionsText
+            : permissionsText;
 
         fix = new DiagnosticFix(
             "insert explicit job permissions mapping",
@@ -127,9 +113,8 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
         return true;
     }
 
-    private string BuildPermissionsText(JobRef job, string parentIndent, string bodyIndent, string lineEnding)
+    private static string BuildPermissionsText(Dictionary<string, string> merged, string parentIndent, string bodyIndent, string lineEnding)
     {
-        var merged = CollectRequiredPermissions(job);
         if (merged.Count == 0)
         {
             return bodyIndent + "permissions: {}" + lineEnding;
@@ -155,13 +140,50 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
         return sb.ToString();
     }
 
-    private Dictionary<string, string> CollectRequiredPermissions(JobRef job)
+    // Copies the workflow-level scopes. Returns false when a job-level block cannot keep their meaning: read-all and
+    // write-all, which deny-read-all and deny-write-all replace, and a scope or access that GitHub does not accept.
+    private bool TryAddWorkflowPermissions(Dictionary<string, string> merged)
     {
-        var merged = new Dictionary<string, string>(StringComparer.Ordinal);
+        var permissions = _workflowPermissions;
+        if (!permissions.HasValue)
+        {
+            return true;
+        }
 
+        if (permissions.All.HasValue)
+        {
+            return false;
+        }
+
+        if (!permissions.Scopes.HasValue)
+        {
+            return true;
+        }
+
+        foreach (var pair in permissions.Scopes)
+        {
+            var scope = pair.Value;
+            var scopeName = scope.NameText.Decode();
+            var value = scope.ValueText.Decode();
+            if (!PermissionScopes.IsKnownScope(scopeName)
+                || AccessLevel(value) < 0
+                || PermissionScopes.GetAllowedValues(scopeName) is not { } allowedValues
+                || Array.IndexOf(allowedValues, value) < 0)
+            {
+                return false;
+            }
+
+            Widen(merged, scopeName, value);
+        }
+
+        return true;
+    }
+
+    private static void AddRequiredPermissions(JobRef job, Dictionary<string, string> merged)
+    {
         if (!job.Steps.HasValue)
         {
-            return merged;
+            return;
         }
 
         foreach (var step in job.Steps)
@@ -187,21 +209,17 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
             for (var i = 0; i < perms.Length; i++)
             {
                 var (scope, access) = perms[i];
-                if (merged.TryGetValue(scope, out var existing))
-                {
-                    if (AccessLevel(access) > AccessLevel(existing))
-                    {
-                        merged[scope] = access;
-                    }
-                }
-                else
-                {
-                    merged[scope] = access;
-                }
+                Widen(merged, scope, access);
             }
         }
+    }
 
-        return merged;
+    private static void Widen(Dictionary<string, string> merged, string scope, string access)
+    {
+        if (!merged.TryGetValue(scope, out var existing) || AccessLevel(access) > AccessLevel(existing))
+        {
+            merged[scope] = access;
+        }
     }
 
     private static int AccessLevel(string access)
@@ -252,28 +270,6 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
         return "  ";
     }
 
-    private static int FindFirstMappingSiblingLine(byte[] utf8Yaml, int[] lineStarts, int startLine, int endLine, string indent)
-    {
-        var currentLine = startLine;
-        var pos = Utf8YamlLineHelpers.FindLineStartOffset(utf8Yaml, lineStarts, startLine);
-
-        while (currentLine <= endLine && pos <= utf8Yaml.Length)
-        {
-            if (pos >= utf8Yaml.Length) break;
-            var lineStart = pos;
-            while (pos < utf8Yaml.Length && utf8Yaml[pos] != (byte)'\n') pos++;
-            var lineEnd = pos;
-            if (lineEnd > lineStart && utf8Yaml[lineEnd - 1] == (byte)'\r') lineEnd--;
-            if (pos < utf8Yaml.Length) pos++;
-
-            if (IsMappingSiblingLine(utf8Yaml, lineStart, lineEnd, indent))
-                return currentLine;
-
-            currentLine++;
-        }
-        return -1;
-    }
-
     private static int FindFirstChildLine(byte[] utf8Yaml, int[] lineStarts, int startLine, int endLine, string parentIndent)
     {
         var currentLine = startLine;
@@ -318,23 +314,6 @@ public sealed class JobPermissionsRequiredRule() : RuleBase(RuleId.JobPermission
         var restStart = tailStart;
         while (restStart < lineEnd && (utf8Yaml[restStart] == (byte)' ' || utf8Yaml[restStart] == (byte)'\t')) restStart++;
         return restStart < lineEnd && utf8Yaml[restStart] != (byte)'#';
-    }
-
-    // True if line starts with indent (not deeper), not whitespace-only, not a comment.
-    private static bool IsMappingSiblingLine(byte[] utf8Yaml, int lineStart, int lineEnd, string indent)
-    {
-        var lineLen = lineEnd - lineStart;
-        if (lineLen == 0) return false;
-        var firstNonWs = lineStart;
-        while (firstNonWs < lineEnd && (utf8Yaml[firstNonWs] == (byte)' ' || utf8Yaml[firstNonWs] == (byte)'\t')) firstNonWs++;
-        if (firstNonWs >= lineEnd) return false;
-        if (lineLen < indent.Length) return false;
-        for (var k = 0; k < indent.Length; k++)
-            if (utf8Yaml[lineStart + k] != (byte)indent[k]) return false;
-        var restStart = lineStart + indent.Length;
-        while (restStart < lineEnd && (utf8Yaml[restStart] == (byte)' ' || utf8Yaml[restStart] == (byte)'\t')) restStart++;
-        if (restStart >= lineEnd) return false;
-        return utf8Yaml[restStart] != (byte)'#';
     }
 
 }

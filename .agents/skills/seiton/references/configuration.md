@@ -92,7 +92,7 @@ network:
   max-concurrency: 4                   # default: min(4, CPU count). Maximum: CPU count
   github:
     ghes-api-url: ""                   # GHES REST API URL (https only). When set, seiton ignores actions.lock
-    ghes-fallback: false               # true: read from github.com when GHES fails
+    ghes-fallback: false               # true: read a repository that GHES does not have from github.com
 
 output:
   sort-order: location                 # location | rule

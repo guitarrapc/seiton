@@ -110,6 +110,14 @@ internal static class FixCommand
         HttpClient? ociHttpClient = null;
         var effectivePinNetwork = enablePinNetwork || (lintConfig?.Fix.Pinning.EnableNetwork ?? false);
         var effectiveImageNetwork = enableImageNetwork || (lintConfig?.Fix.Images.EnableNetwork ?? false);
+        var trustedGhesApiUrl = CliConfigBridge.ResolveTrustedGhesApiUrl();
+        var hasOnlineRule = lintConfig is not null && OnlineAuditSession.HasRefResolutionRule(lintConfig);
+        if ((effectivePinNetwork || hasOnlineRule)
+            && CliConfigBridge.GetUntrustedGhesHostError(lintConfig, trustedGhesApiUrl) is { } hostError)
+        {
+            errorWriter.WriteLine(hostError);
+            return ExitCode.FatalError;
+        }
 
         if (verboseLogger.IsEnabled)
         {
@@ -126,12 +134,13 @@ internal static class FixCommand
             var networkConfig = lintConfig?.Network ?? new NetworkConfig();
             var pinningConfig = lintConfig?.Fix.Pinning ?? new FixPinningConfig();
             var imagesConfig = lintConfig?.Fix.Images ?? new FixImagesConfig();
+            var requestTimeout = networkConfig.TimeoutSeconds > 0 ? TimeSpan.FromSeconds(networkConfig.TimeoutSeconds) : (TimeSpan?)null;
 
             IActionShaResolver? shaResolver = effectivePinNetwork
-                ? new GitHubActionShaResolver(githubHttpClient!, pinningConfig, networkConfig.GitHub)
+                ? new GitHubActionShaResolver(githubHttpClient!, pinningConfig, networkConfig.GitHub, requestTimeout, trustedGhesApiUrl)
                 : null;
             IImageDigestResolver? imageResolver = effectiveImageNetwork
-                ? new OciImageDigestResolver(ociHttpClient!, imagesConfig)
+                ? new OciImageDigestResolver(ociHttpClient!, imagesConfig, requestTimeout)
                 : null;
 
             pinRemediation = new PinRemediationEngine(
@@ -178,7 +187,7 @@ internal static class FixCommand
             };
 
             // Online rules need their targets resolved before the lint that reports on them.
-            using var onlineAudit = OnlineAuditSession.Create(fixEnabledLintConfig, onlineRefResolver);
+            using var onlineAudit = OnlineAuditSession.Create(fixEnabledLintConfig, onlineRefResolver, trustedGhesApiUrl);
             if (onlineAudit is not null)
             {
                 // The final lint of each file resolves the refs that this preparation did not see.
@@ -236,11 +245,12 @@ internal static class FixCommand
                     }
                 }
 
-                // Check whether any local diagnostic has a fix, or pin remediation might add one.
+                // Check whether any local diagnostic has a fix, or pin remediation might add one. A diagnostic that
+                // --ignore hides is not fixed.
                 var hasLocalFix = false;
                 for (var j = 0; j < lintDiagnostics.Length; j++)
                 {
-                    if (lintDiagnostics[j].Fix != null)
+                    if (lintDiagnostics[j].Fix != null && !IsIgnored(ignore, lintDiagnostics[j]))
                     {
                         hasLocalFix = true;
                         break;
@@ -250,7 +260,7 @@ internal static class FixCommand
                 // For --check mode: run pin remediation early to report fixable pin diagnostics.
                 // For apply/dry-run: pin remediation runs after local fixes stabilize (Plan B).
                 IReadOnlyList<Diagnostic> effectiveDiagnostics = lintDiagnostics;
-                if (check && pinRemediation != null && HasPinFixableDiagnostics(lintDiagnostics))
+                if (check && pinRemediation != null && HasPinFixableDiagnostics(lintDiagnostics, ignore))
                 {
                     try
                     {
@@ -271,7 +281,7 @@ internal static class FixCommand
                 }
 
                 // Determine if there's any work to do.
-                var hasAnyFix = hasLocalFix || (pinRemediation != null && HasPinFixableDiagnostics(lintDiagnostics));
+                var hasAnyFix = hasLocalFix || (pinRemediation != null && HasPinFixableDiagnostics(lintDiagnostics, ignore));
 
                 if (!hasAnyFix)
                 {
@@ -296,10 +306,10 @@ internal static class FixCommand
                     var dryRunApplied = 0;
                     try
                     {
-                        dryRunYaml = ApplyFixesIteratively(engine, utf8Yaml, filePath, fixEnabledLintConfig, 8, ref dryRunApplied, fixedByRule);
+                        dryRunYaml = ApplyFixesIteratively(engine, utf8Yaml, filePath, fixEnabledLintConfig, ignore, 8, ref dryRunApplied, fixedByRule);
                         if (pinRemediation != null)
                         {
-                            var (pinYaml, pinCount) = await ApplyPinRemediationAsync(pinRemediation, engine, dryRunYaml, filePath, fixEnabledLintConfig, verboseLogger, fixedByRule);
+                            var (pinYaml, pinCount) = await ApplyPinRemediationAsync(pinRemediation, engine, dryRunYaml, filePath, fixEnabledLintConfig, ignore, verboseLogger, fixedByRule);
                             dryRunYaml = pinYaml;
                             dryRunApplied += pinCount;
                         }
@@ -323,7 +333,7 @@ internal static class FixCommand
                     // consistent with the normal fix path's final-lint behavior.
                     using (var dryRunHandle = await CheckFinalAsync(engine, dryRunYaml, filePath, fixEnabledLintConfig, onlineAudit))
                     {
-                        await AddFinalDiagnosticsAsync(allDiagnostics, pinRemediation, dryRunHandle, dryRunYaml);
+                        await AddFinalDiagnosticsAsync(allDiagnostics, pinRemediation, dryRunHandle, dryRunYaml, ignore);
                     }
 
                     if (sourceMap is not null && !dryRunYaml.AsSpan().SequenceEqual(utf8Yaml))
@@ -344,13 +354,13 @@ internal static class FixCommand
 
                 try
                 {
-                    currentYaml = ApplyFixesIteratively(engine, currentYaml, filePath, fixEnabledLintConfig, maxFixPasses, ref appliedFixes, fixedByRule);
+                    currentYaml = ApplyFixesIteratively(engine, currentYaml, filePath, fixEnabledLintConfig, ignore, maxFixPasses, ref appliedFixes, fixedByRule);
 
                     // Pin remediation on stabilized YAML (案B).
                     // Local inserts are done, so pin edits target correct offsets.
                     if (pinRemediation != null)
                     {
-                        var (pinYaml, pinCount) = await ApplyPinRemediationAsync(pinRemediation, engine, currentYaml, filePath, fixEnabledLintConfig, verboseLogger, fixedByRule);
+                        var (pinYaml, pinCount) = await ApplyPinRemediationAsync(pinRemediation, engine, currentYaml, filePath, fixEnabledLintConfig, ignore, verboseLogger, fixedByRule);
                         currentYaml = pinYaml;
                         appliedFixes += pinCount;
                     }
@@ -379,7 +389,7 @@ internal static class FixCommand
                         TryWriteFixDiff(utf8Yaml, currentYaml, filePath, resolvedFormat, outputWriter, errorWriter, ref hasPrintedDiff);
                     }
 
-                    await AddFinalDiagnosticsAsync(allDiagnostics, pinRemediation, currentHandle, currentYaml);
+                    await AddFinalDiagnosticsAsync(allDiagnostics, pinRemediation, currentHandle, currentYaml, ignore);
                     if (sourceMap is not null && applyContentChanged)
                     {
                         sourceMap[filePath] = currentYaml;
@@ -407,7 +417,7 @@ internal static class FixCommand
             // Apply ignore patterns
             if (ignore.Length > 0)
             {
-                allDiagnostics.RemoveAll(d => DiagnosticsIgnoreFilter.IsMessageIgnored(ignore, d.Message));
+                allDiagnostics.RemoveAll(d => DiagnosticsIgnoreFilter.IsIgnored(ignore, d.Message, d.RuleId));
             }
 
             // Apply min-severity filter
@@ -948,13 +958,14 @@ internal static class FixCommand
     /// <summary>
     /// Applies local fixes iteratively: each pass re-lints to get fresh offsets,
     /// avoiding overlapping edit conflicts. Within each pass, selects a non-conflicting
-    /// subset when multiple fixes target the same offset.
+    /// subset when multiple fixes target the same offset. Diagnostics that <paramref name="ignore"/> hides are not fixed.
     /// </summary>
     private static byte[] ApplyFixesIteratively(
         LintEngine engine,
         byte[] currentYaml,
         string filePath,
         LintConfig fixEnabledLintConfig,
+        string[] ignore,
         int maxPasses,
         ref int appliedFixes,
         Dictionary<string, int>? fixedByRule = null)
@@ -965,7 +976,11 @@ internal static class FixCommand
             if (!handle.HasFixableDiagnostics)
                 break;
 
-            var batch = SelectNonConflictingBatch(handle.FixableDiagnostics);
+            var fixable = WithoutIgnored(handle.FixableDiagnostics, ignore);
+            if (fixable.Length == 0)
+                break;
+
+            var batch = SelectNonConflictingBatch(fixable);
             var nextYaml = FixEngine.Apply(currentYaml, batch);
             if (nextYaml.AsSpan().SequenceEqual(currentYaml))
                 break;
@@ -980,7 +995,8 @@ internal static class FixCommand
 
     /// <summary>
     /// Applies pin remediation on stabilized YAML, then applies the resulting fixes.
-    /// Returns the number of pins actually applied (0 if nothing changed).
+    /// Returns the number of pins actually applied (0 if nothing changed). Diagnostics that <paramref name="ignore"/> hides
+    /// are not fixed.
     /// </summary>
     private static async Task<(byte[] Yaml, int AppliedCount)> ApplyPinRemediationAsync(
         PinRemediationEngine pinRemediation,
@@ -988,6 +1004,7 @@ internal static class FixCommand
         byte[] currentYaml,
         string filePath,
         LintConfig fixEnabledLintConfig,
+        string[] ignore,
         VerboseLogger verboseLogger,
         Dictionary<string, int>? fixedByRule = null)
     {
@@ -998,7 +1015,7 @@ internal static class FixCommand
         for (var pass = 0; pass < maxPinPasses; pass++)
         {
             using var handle = engine.Check(yaml, filePath, fixEnabledLintConfig);
-            if (!HasPinFixableDiagnostics(handle.Diagnostics))
+            if (!HasPinFixableDiagnostics(handle.Diagnostics, ignore))
             {
                 break;
             }
@@ -1016,7 +1033,7 @@ internal static class FixCommand
                 verboseLogger.Log("network", $"resolved {remResult.ResolvedCount} pin(s) for {filePath} in {CheckCommand.FormatMilliseconds(netElapsed)} ms");
             }
 
-            var pinFixable = PinFixableDiagnostics(remResult.Diagnostics).ToArray();
+            var pinFixable = PinFixableDiagnostics(remResult.Diagnostics, ignore).ToArray();
             if (pinFixable.Length == 0)
             {
                 break;
@@ -1083,9 +1100,10 @@ internal static class FixCommand
         List<Diagnostic> allDiagnostics,
         PinRemediationEngine? pinRemediation,
         LintResult lintResult,
-        byte[] yaml)
+        byte[] yaml,
+        string[] ignore)
     {
-        if (pinRemediation is null || !HasPinFixableDiagnostics(lintResult.Diagnostics))
+        if (pinRemediation is null || !HasPinFixableDiagnostics(lintResult.Diagnostics, ignore))
         {
             allDiagnostics.AddRange(lintResult.Diagnostics.AsSpan());
             return;
@@ -1197,14 +1215,14 @@ internal static class FixCommand
 
     /// <summary>
     /// Checks if there are diagnostics that pin remediation could resolve
-    /// (unpinned-image, or unpinned-uses with a uses-ref, without an existing fix).
+    /// (unpinned-image, or unpinned-uses with a uses-ref, without an existing fix, and not hidden by <paramref name="ignore"/>).
     /// </summary>
-    private static bool HasPinFixableDiagnostics(IReadOnlyList<Diagnostic> diagnostics)
+    internal static bool HasPinFixableDiagnostics(IReadOnlyList<Diagnostic> diagnostics, string[] ignore)
     {
         for (var i = 0; i < diagnostics.Count; i++)
         {
             var diagnostic = diagnostics[i];
-            if (diagnostic.Fix is not null)
+            if (diagnostic.Fix is not null || IsIgnored(ignore, diagnostic))
             {
                 continue;
             }
@@ -1220,18 +1238,52 @@ internal static class FixCommand
     }
 
     /// <summary>
-    /// Returns only the pin-rule diagnostics (unpinned-uses/unpinned-image) that have a fix attached.
-    /// Used to ensure non-pin diagnostics with fixes don't bypass conflict-aware selection.
+    /// Returns only the pin-rule diagnostics (unpinned-uses/unpinned-image) that have a fix attached and are not hidden by
+    /// <paramref name="ignore"/>. Used to ensure non-pin diagnostics with fixes don't bypass conflict-aware selection.
     /// </summary>
-    private static IEnumerable<Diagnostic> PinFixableDiagnostics(IReadOnlyList<Diagnostic> diagnostics)
+    internal static IEnumerable<Diagnostic> PinFixableDiagnostics(IReadOnlyList<Diagnostic> diagnostics, string[] ignore)
     {
         for (var i = 0; i < diagnostics.Count; i++)
         {
             var d = diagnostics[i];
-            if (d.Fix is not null && d.RuleId is "unpinned-uses" or "unpinned-image")
+            if (d.Fix is not null && d.RuleId is "unpinned-uses" or "unpinned-image" && !IsIgnored(ignore, d))
             {
                 yield return d;
             }
         }
+    }
+
+    /// <summary>Whether <c>--ignore</c> hides <paramref name="diagnostic"/>. Fix mode does not fix a hidden diagnostic.</summary>
+    private static bool IsIgnored(string[] ignore, in Diagnostic diagnostic)
+        => ignore.Length > 0 && DiagnosticsIgnoreFilter.IsIgnored(ignore, diagnostic.Message, diagnostic.RuleId);
+
+    /// <summary>
+    /// <paramref name="fixable"/> without the diagnostics that <paramref name="ignore"/> hides. Returns the same array when
+    /// nothing is hidden.
+    /// </summary>
+    internal static Diagnostic[] WithoutIgnored(Diagnostic[] fixable, string[] ignore)
+    {
+        if (ignore.Length == 0)
+            return fixable;
+
+        var keptCount = 0;
+        for (var i = 0; i < fixable.Length; i++)
+        {
+            if (!IsIgnored(ignore, fixable[i]))
+                keptCount++;
+        }
+
+        if (keptCount == fixable.Length)
+            return fixable;
+
+        var kept = new Diagnostic[keptCount];
+        var next = 0;
+        for (var i = 0; i < fixable.Length; i++)
+        {
+            if (!IsIgnored(ignore, fixable[i]))
+                kept[next++] = fixable[i];
+        }
+
+        return kept;
     }
 }

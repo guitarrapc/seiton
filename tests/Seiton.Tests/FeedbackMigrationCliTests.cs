@@ -32,7 +32,7 @@ public sealed class FeedbackMigrationCliTests
     }
 
     [Test]
-    [NotInParallel("FeedbackMigrationFixture")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_MigratedFixture_Verbose_ReportsDiscoverySkipAndSuppression()
     {
         var originalCwd = Directory.GetCurrentDirectory();

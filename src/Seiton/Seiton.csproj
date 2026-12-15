@@ -19,7 +19,7 @@
     <ToolCommandName>seiton</ToolCommandName>
     <!-- NativeAOT package per RID. Without the musl RIDs, Alpine selects the glibc package instead of "any". -->
     <ToolPackageRuntimeIdentifiers>linux-x64;linux-arm64;linux-musl-x64;linux-musl-arm64;win-x64;win-arm64;osx-x64;osx-arm64;any</ToolPackageRuntimeIdentifiers>
-    <!-- Without a RID, pack only the package that refers to the others. SDK 11 would also pack the RIDs that the host can build, which fails and would bypass the glibc floor. -->
+    <!-- Without a RID, pack only the package that refers to the others. SDK 10 and SDK 11 differ here: SDK 10 packs only "seiton", but SDK 11 also packs the RIDs that the host can build. Restore has no such RID, so SDK 11 fails with NETSDK1047. Adding RuntimeIdentifiers would make it pass, but the packages would then link against the glibc of the runner and bypass the glibc floor. CI with dotnet-version 10.0 can run SDK 11, so this property must not be removed. -->
     <CreateRidSpecificToolPackages Condition="'$(RuntimeIdentifier)' == ''">false</CreateRidSpecificToolPackages>
     <!-- Run the "any" package on a newer major when .NET 10 is not installed. -->
     <RollForward>Major</RollForward>
