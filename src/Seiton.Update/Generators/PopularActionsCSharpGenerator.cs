@@ -29,7 +29,8 @@ internal sealed class PopularActionsCSharpGenerator
                     .DistinctBy(static p => (p.Scope, p.Access), EqualityComparer<(string, string)>.Default)
                     .OrderBy(static p => p.Scope, StringComparer.Ordinal)
                     .ThenBy(static p => p.Access, StringComparer.Ordinal)
-                    .ToArray()))
+                    .ToArray(),
+                x.MetadataMajorVersion))
             .OrderBy(static x => x.Uses, StringComparer.Ordinal)
             .ToArray();
 
@@ -310,6 +311,26 @@ internal sealed class PopularActionsCSharpGenerator
         {
             var actionId = ToActionIdName(action.Uses);
             sb.AppendLine($"                ActionId.{actionId} => {action.MaxNode20MajorVersion},");
+        }
+
+        sb.Append(
+            """
+                            _ => 0,
+                        };
+                    }
+
+                    // The major whose metadata the catalog holds. 0 when the target ref names no major.
+                    internal int GetMetadataMajorVersion()
+                    {
+                        return Id switch
+                        {
+            """);
+        sb.AppendLine();
+
+        foreach (var action in normalized)
+        {
+            var actionId = ToActionIdName(action.Uses);
+            sb.AppendLine($"                ActionId.{actionId} => {action.MetadataMajorVersion},");
         }
 
         sb.Append(

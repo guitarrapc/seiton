@@ -73,7 +73,7 @@ public sealed class PopularActionInputsRule() : RuleBase(RuleId.PopularActionInp
                     : $"unknown input '{unknownInputName}' for action '{ActionName()}'. available inputs are {availableInputs}.{urlSuffix}";
 
                 DiagnosticFix? fix = null;
-                if (suggestion is not null && Config.Fix.Enabled)
+                if (suggestion is not null && Config.Fix.Enabled && !NamesOlderMajor(usesText, actionSpec))
                 {
                     fix = new DiagnosticFix(
                         $"replace '{unknownInputName}' with '{suggestion}'",
@@ -138,6 +138,15 @@ public sealed class PopularActionInputsRule() : RuleBase(RuleId.PopularActionInp
         _lastActionName = name;
         return name;
     }
+
+    /// <summary>
+    /// Whether the ref names a major older than the one whose inputs the catalog holds. An older major can lack the
+    /// suggested input, so a fix to it could write an input that GitHub ignores. A ref with no major, such as a commit
+    /// SHA, keeps the fix, because its major is unknown.
+    /// </summary>
+    private static bool NamesOlderMajor(ReadOnlySpan<byte> usesText, PopularActions.ActionSpec actionSpec)
+        => OutdatedActionRunnerRule.TryExtractMajorVersion(usesText, out var major)
+            && major < actionSpec.GetMetadataMajorVersion();
 
     private static string? FindClosestInput(string unknownInput, string[] inputNames)
     {

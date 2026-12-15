@@ -167,8 +167,11 @@ internal sealed class GitHubPopularActionsFetcher
         // Build lookups from targets.json for maxDeprecatedMajorVersion and maxNode20MajorVersion
         var deprecatedVersionLookup = new Dictionary<string, int>(StringComparer.Ordinal);
         var node20VersionLookup = new Dictionary<string, int>(StringComparer.Ordinal);
+        var metadataMajorLookup = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var source in sources)
         {
+            metadataMajorLookup[source.Uses] = ParseMajorVersion(source.ActionRef);
+
             if (source.MaxDeprecatedMajorVersion > 0)
             {
                 deprecatedVersionLookup[source.Uses] = source.MaxDeprecatedMajorVersion;
@@ -227,6 +230,7 @@ internal sealed class GitHubPopularActionsFetcher
                     runsUsing = x.RunsUsing ?? string.Empty,
                     maxDeprecatedMajorVersion = deprecatedVersionLookup.GetValueOrDefault(x.Uses, 0),
                     maxNode20MajorVersion = node20VersionLookup.GetValueOrDefault(x.Uses, 0),
+                    metadataMajorVersion = metadataMajorLookup.GetValueOrDefault(x.Uses, 0),
                     requiredPermissions = requiredPermissionsLookup.TryGetValue(x.Uses, out var perms)
                         ? perms
                             .Where(static p => !string.IsNullOrWhiteSpace(p.Scope))
@@ -255,6 +259,24 @@ internal sealed class GitHubPopularActionsFetcher
         {
             UpdateLogger.Info("[merge:popular-actions:sources] snapshot already up to date.");
         }
+    }
+
+    /// <summary>
+    /// The major of a target ref such as <c>v4</c> or <c>v3.0.0</c>. A ref of another form, such as <c>release/v1</c>,
+    /// gives 0, so no ref counts as older than the fetched metadata.
+    /// </summary>
+    private static int ParseMajorVersion(string actionRef)
+    {
+        var reference = actionRef.AsSpan(actionRef.LastIndexOf('@') + 1);
+        if (reference.Length < 2 || reference[0] is not ('v' or 'V'))
+        {
+            return 0;
+        }
+
+        reference = reference[1..];
+        var digits = reference.IndexOfAnyExceptInRange('0', '9');
+        var number = digits < 0 ? reference : reference[..digits];
+        return int.TryParse(number, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var major) ? major : 0;
     }
 
     private static PopularActionsPaths Paths(string repoRoot)

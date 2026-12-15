@@ -1429,7 +1429,7 @@ The following table classifies each default rule by fix feasibility.
 | `deprecated-permissions` | ✗ Not auto-fixable | Deleting the last scope leaves an invalid empty `permissions` mapping; whether to drop the whole block is user intent. |
 | `job-structure` | ✗ Not auto-fixable | Structural problems (missing `runs-on`, conflicting keys) require user intent to resolve. |
 | `reusable-workflow` | ✗ Not auto-fixable | Forbidden key removal requires user to confirm intent. |
-| `popular-action-inputs` | △ Partial | When a unique closest input name is found (unambiguous Levenshtein match within threshold), replace the unknown input key with the suggested name. No fix is attached when no suggestion is found or when the match would be ambiguous. |
+| `popular-action-inputs` | △ Partial | When a unique closest input name is found (unambiguous Levenshtein match within threshold), replace the unknown input key with the suggested name. No fix is attached when no suggestion is found or when the match would be ambiguous. No fix is attached either when `uses:` names a major older than the one whose metadata the catalog holds (`metadataMajorVersion`, `Seiton_Update_spec.md` §4.3.5): `actions/attest@v3` has no `sbom-path`, which v4 added. Still open: inputs are checked against that one major only. An input that an older major has and the newer one removed is reported, and a ref pinned to a commit SHA still gets the fix. |
 | `needs-graph` | ✗ Not auto-fixable | Unknown dependency target or cycle requires user to determine correct dependency. |
 | `shell-name` | ✗ Not auto-fixable | Correct shell name is ambiguous; user must select. |
 | `runner-label` | ✗ Not auto-fixable | Closest known label may be suggested but apply is ambiguous. |

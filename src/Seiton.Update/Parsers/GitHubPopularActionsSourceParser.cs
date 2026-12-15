@@ -34,7 +34,8 @@ internal sealed class GitHubPopularActionsSourceParser
                 x.RunsUsing ?? string.Empty,
                 x.MaxDeprecatedMajorVersion ?? 0,
                 x.MaxNode20MajorVersion ?? 0,
-                (x.RequiredPermissions ?? []).Select(static p => new PopularActionRequiredPermissionModel(p.Scope, p.Access)).ToArray()))
+                (x.RequiredPermissions ?? []).Select(static p => new PopularActionRequiredPermissionModel(p.Scope, p.Access)).ToArray(),
+                x.MetadataMajorVersion ?? 0))
             .OrderBy(static x => x.Uses, StringComparer.Ordinal)
             .ToArray();
     }
@@ -52,6 +53,7 @@ internal sealed class GitHubPopularActionsSourceParser
         public string? RunsUsing { get; set; }
         public int? MaxDeprecatedMajorVersion { get; set; }
         public int? MaxNode20MajorVersion { get; set; }
+        public int? MetadataMajorVersion { get; set; }
         public List<PopularActionRequiredPermissionEntry>? RequiredPermissions { get; set; }
     }
 

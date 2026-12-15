@@ -102,7 +102,7 @@ public sealed partial class RuleInterfaceTests
             build:
                 runs-on: ubuntu-latest
                 steps:
-                    - uses: actions/checkout@v4
+                    - uses: actions/checkout@v7
                       with:
                           fetch-depht: 1
         """;
@@ -124,6 +124,38 @@ public sealed partial class RuleInterfaceTests
             x.RuleId == "popular-action-inputs" && x.Message.Contains("unknown input", StringComparison.Ordinal))).IsFalse();
     }
 
+
+    // The catalog has the inputs of one major only. actions/attest v3 has no sbom-path, so a fix of sbom-pth to it would
+    // name an input that the ref does not have, and the re-lint would not report it.
+    [Test]
+    [Arguments("actions/attest@v3", false)]
+    [Arguments("actions/attest@v3.0.0", false)]
+    [Arguments("actions/attest@v4", true)]
+    [Arguments("actions/attest@v5", true)]
+    [Arguments("actions/attest@0123456789abcdef0123456789abcdef01234567", true)]
+    [Arguments("actions/attest@main", true)]
+    public async Task RuleRegression_PopularActionInputsRule_FixOnlyForCatalogMajorOrNewer(string uses, bool hasFix)
+    {
+        var yaml = $$"""
+        on: push
+        jobs:
+            build:
+                runs-on: ubuntu-latest
+                steps:
+                    - uses: {{uses}}
+                      with:
+                          subject-path: app
+                          sbom-pth: file.json
+        """;
+
+        var sourceBytes = Encoding.UTF8.GetBytes(yaml);
+        var engine = new LintEngine([new PopularActionInputsRule()]);
+        using var result = engine.Check(sourceBytes, "popular-action-inputs-major.yml", new LintConfig { Fix = new FixConfig { Enabled = true } });
+        var diagnostic = result.Diagnostics.Single(x => x.RuleId == "popular-action-inputs");
+
+        await Assert.That(diagnostic.Message).Contains("did you mean 'sbom-path'?");
+        await Assert.That(diagnostic.Fix is not null).IsEqualTo(hasFix);
+    }
 
     [Test]
     public async Task RuleRegression_PopularActionInputsRule_NoFixWhenDistant()

@@ -111,6 +111,18 @@ public sealed class PopularActionsGeneratedTests
         await Assert.That(spec.GetMaxDeprecatedMajorVersion()).IsEqualTo(maxDeprecated);
         await Assert.That(spec.GetMaxNode20MajorVersion()).IsEqualTo(maxNode20);
     }
+
+    [Test]
+    [Arguments("actions/attest@v3", 4)]
+    [Arguments("actions/checkout@v4", 7)]
+    [Arguments("octokit/request-action@v2", 3)]
+    [Arguments("pypa/gh-action-pypi-publish@v1", 0)]
+    public async Task GetMetadataMajorVersion_IsMajorOfTargetActionRef(string uses, int major)
+    {
+        PopularActions.TryGet(Encoding.UTF8.GetBytes(uses), out var spec);
+
+        await Assert.That(spec.GetMetadataMajorVersion()).IsEqualTo(major);
+    }
 }
 
 public sealed class OutdatedActionRunnerRuleLogicTests

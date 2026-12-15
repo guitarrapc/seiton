@@ -504,6 +504,9 @@ public sealed class PopularActionsPipelineStageTests
             await Assert.That(actions["actions/setup-go"].GetProperty("maxDeprecatedMajorVersion").GetInt32()).IsEqualTo(4);
             await Assert.That(actions["actions/setup-go"].GetProperty("maxNode20MajorVersion").GetInt32()).IsEqualTo(5);
             await Assert.That(actions["rhysd/action-setup-vim"].GetProperty("maxNode20MajorVersion").GetInt32()).IsEqualTo(0);
+            await Assert.That(actions["actions/setup-go"].GetProperty("metadataMajorVersion").GetInt32()).IsEqualTo(7);
+            await Assert.That(actions["octokit/request-action"].GetProperty("metadataMajorVersion").GetInt32()).IsEqualTo(3);
+            await Assert.That(actions["pypa/gh-action-pypi-publish"].GetProperty("metadataMajorVersion").GetInt32()).IsEqualTo(0);
         }
         finally
         {

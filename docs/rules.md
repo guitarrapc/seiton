@@ -780,6 +780,7 @@ jobs:
 **When fixing:**
 
 - Auto-fix is attached only for unambiguous closest matches.
+- Seiton knows the inputs of one major of each action, usually the latest. When `uses:` names an older major, such as `actions/attest@v3`, no fix is attached, because that major can lack the suggested input. A ref pinned to a commit SHA has no major that Seiton can read, so it still gets the fix.
 - Confirm the suggested key matches intent, not only spelling similarity.
 - Re-run the job to verify behavior did not change unexpectedly.
 

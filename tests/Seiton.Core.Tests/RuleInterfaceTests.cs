@@ -330,7 +330,7 @@ public sealed partial class RuleInterfaceTests
                     build:
                         runs-on: ubuntu-latest
                         steps:
-                            - uses: actions/checkout@v4
+                            - uses: actions/checkout@v7
                               with:
                                   fetch-depht: 1
                 """,
