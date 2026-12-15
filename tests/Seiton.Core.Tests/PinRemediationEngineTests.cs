@@ -140,9 +140,9 @@ public sealed class PinRemediationEngineTests
         await Assert.That(result.ResolvedCount).IsEqualTo(1);
         await Assert.That(result.SkippedCount).IsEqualTo(1);
         await Assert.That(result.FailedCount).IsEqualTo(1);
-        await Assert.That(result.Diagnostics[0].Fix.HasValue).IsEqualTo(true);
-        await Assert.That(result.Diagnostics[1].Fix.HasValue).IsEqualTo(false);
-        await Assert.That(result.Diagnostics[2].Fix.HasValue).IsEqualTo(false);
+        await Assert.That(result.Diagnostics[0].Fix.HasValue).IsTrue();
+        await Assert.That(result.Diagnostics[1].Fix.HasValue).IsFalse();
+        await Assert.That(result.Diagnostics[2].Fix.HasValue).IsFalse();
     }
 
     [Test]
@@ -201,7 +201,7 @@ public sealed class PinRemediationEngineTests
 
         await Assert.That(result.ResolvedCount).IsEqualTo(0);
         await Assert.That(result.SkippedCount).IsEqualTo(1);
-        await Assert.That(result.Diagnostics[0].Fix.HasValue).IsEqualTo(false);
+        await Assert.That(result.Diagnostics[0].Fix.HasValue).IsFalse();
         await Assert.That(result.Diagnostics[0].Help).IsEqualTo("pinning skipped: no eligible tag satisfies fix.pinning.min-age-days=14");
     }
 
@@ -346,7 +346,7 @@ public sealed class PinRemediationEngineTests
         var result = await engine.RemediateAsync(diagnostics, source);
 
         await Assert.That(result.SkippedCount).IsEqualTo(1);
-        await Assert.That(result.Diagnostics[0].Fix.HasValue).IsEqualTo(false);
+        await Assert.That(result.Diagnostics[0].Fix.HasValue).IsFalse();
         await Assert.That(result.Diagnostics[0].Help).IsEqualTo("pinning skipped: tag 'latest' matches fix.images.exclude-tags");
     }
 

@@ -14,6 +14,7 @@ public sealed class CheckCommandTests
     [Arguments(false, "text", false)]
     [Arguments(false, "text", true)]
     [Arguments(false, "json", true)]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_AbsoluteStdinFilename_DoesNotUseRepositoryLockfile(bool hasFileArgument, string format, bool hasConfig)
     {
         const string Yaml = """
@@ -73,7 +74,7 @@ public sealed class CheckCommandTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_GitHubActionsOneline_EmitsGroupedOutputAndDoesNotReturnInvalidOptions()
     {
         var filePath = CreateWorkflowFile(
@@ -127,7 +128,7 @@ public sealed class CheckCommandTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_JsonFormat_RunInputsContextDirectUse_Case2ReportsFixableTrue()
     {
         var configPath = CreateConfigFile(
@@ -494,7 +495,7 @@ public sealed class CheckCommandTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_TextMode_EmitsStaticHelp_ForImplicitLatestServiceImage()
     {
         var configPath = CreateConfigFile(
@@ -560,7 +561,7 @@ public sealed class CheckCommandTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_TextMode_EmitsStaticHelp_ForMainActionRef()
     {
         var configPath = CreateConfigFile(
@@ -623,7 +624,7 @@ public sealed class CheckCommandTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_TextMode_EmitsStaticHelp_ForIgnoreActionsMatchedRef()
     {
         var configPath = CreateConfigFile(
@@ -691,7 +692,7 @@ public sealed class CheckCommandTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_TextMode_DuplicateStepEnv_IsReportedAndSummaryIsNotZeroIssues()
     {
         var filePath = CreateWorkflowFile(

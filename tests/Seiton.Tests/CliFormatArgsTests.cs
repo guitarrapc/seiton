@@ -11,6 +11,7 @@ public sealed class CliFormatArgsTests
     [Arguments("--format", false)]
     [Arguments("--format=json", false)]
     [Arguments("--format", true)]
+    [NotInParallel("ProcessState")]
     public async Task Check_FormatPrecedence_UsesParsedOption(string ignore, bool explicitText)
     {
         // The child process must not find a config file in the working directory or read the SEITON_* settings of this process.

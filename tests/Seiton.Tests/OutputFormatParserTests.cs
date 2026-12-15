@@ -9,7 +9,7 @@ public sealed class OutputFormatParserTests
     {
         var ok = OutputFormatParser.TryParse("github-actions", out var format);
 
-        await Assert.That(ok).IsEqualTo(true);
+        await Assert.That(ok).IsTrue();
         await Assert.That(format).IsEqualTo(OutputFormat.GitHubActions);
     }
 
@@ -18,7 +18,7 @@ public sealed class OutputFormatParserTests
     {
         var ok = OutputFormatParser.TryParse("flow-json", out var format);
 
-        await Assert.That(ok).IsEqualTo(true);
+        await Assert.That(ok).IsTrue();
         await Assert.That(format).IsEqualTo(OutputFormat.FlowJson);
     }
 
@@ -27,7 +27,7 @@ public sealed class OutputFormatParserTests
     {
         var ok = OutputFormatParser.TryParse("flow-mermaid", out var format);
 
-        await Assert.That(ok).IsEqualTo(true);
+        await Assert.That(ok).IsTrue();
         await Assert.That(format).IsEqualTo(OutputFormat.FlowMermaid);
     }
 
@@ -36,7 +36,7 @@ public sealed class OutputFormatParserTests
     {
         var ok = OutputFormatParser.TryParse("xml", out var format);
 
-        await Assert.That(ok).IsEqualTo(false);
+        await Assert.That(ok).IsFalse();
         await Assert.That(format).IsEqualTo(OutputFormat.Text);
     }
 }

@@ -33,7 +33,7 @@ public sealed class OnlineAuditCliTests
     private static readonly ActionRefResolution Missing = new(CommitExists: false, HasBranchReference: false, HasTagReference: false, IsTaggedCommit: false, Reachability: CommitReachability.Unknown);
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_OnlineRuleEnabled_ReportsResolvedTargets()
     {
         foreach (var fileCount in new[] { 1, 3 })
@@ -52,7 +52,7 @@ public sealed class OnlineAuditCliTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_OnlineRulesDisabled_ResolvesNothing()
     {
         using var workspace = new Workspace("rules: {}\n");
@@ -66,7 +66,7 @@ public sealed class OnlineAuditCliTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_OnlineDiagnostic_FollowsSuppressionAndSeverity()
     {
         using var workspace = new Workspace("""
@@ -87,7 +87,7 @@ public sealed class OnlineAuditCliTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_OnErrorSkip_WarnsAndContinues()
     {
         using var workspace = new Workspace(EnableImpostor);
@@ -101,7 +101,7 @@ public sealed class OnlineAuditCliTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_OnErrorFail_ReturnsFatalError()
     {
         using var workspace = new Workspace(EnableImpostor + "\nnetwork:\n  on-error: fail\n");
@@ -114,7 +114,7 @@ public sealed class OnlineAuditCliTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_FileChangedDuringLookup_ReportsTheContentThatWasLookedUp()
     {
         foreach (var fileCount in new[] { 1, 3 })
@@ -141,7 +141,7 @@ public sealed class OnlineAuditCliTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_OnlyKnownVulnerableActions_MakesNoLookup()
     {
         // known-vulnerable-actions has no advisory source, so a lookup could only fail the run.
@@ -163,6 +163,7 @@ public sealed class OnlineAuditCliTests
     }
 
     [Test]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Fix_Stdin_IsRejectedBeforeLookup()
     {
         foreach (var stdinFirst in new[] { true, false })
@@ -182,6 +183,7 @@ public sealed class OnlineAuditCliTests
     }
 
     [Test]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Fix_OnlineRuleEnabled_ReportsRemainingOnlineDiagnostics()
     {
         using var workspace = new Workspace(EnableImpostor);
