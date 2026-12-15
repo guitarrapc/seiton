@@ -468,6 +468,31 @@ internal static class PopularActions
             };
         }
 
+        // The major whose metadata the catalog holds. 0 when the target ref names no major.
+        internal int GetMetadataMajorVersion()
+        {
+            return Id switch
+            {
+                ActionId.ActionsAttest => 4,
+                ActionId.ActionsAttestBuildProvenance => 4,
+                ActionId.ActionsCache => 6,
+                ActionId.ActionsCheckout => 7,
+                ActionId.ActionsDeployPages => 5,
+                ActionId.ActionsDownloadArtifact => 8,
+                ActionId.ActionsSetupDotnet => 6,
+                ActionId.ActionsSetupGo => 7,
+                ActionId.ActionsSetupNode => 7,
+                ActionId.ActionsStale => 11,
+                ActionId.ActionsUploadArtifact => 7,
+                ActionId.DockerLoginAction => 4,
+                ActionId.OctokitRequestAction => 3,
+                ActionId.PypaGhActionPypiPublish => 0,
+                ActionId.ReviewdogActionActionlint => 1,
+                ActionId.RhysdActionSetupVim => 1,
+                _ => 0,
+            };
+        }
+
         internal (string Scope, string Access)[] GetRequiredPermissions()
         {
             return Id switch

@@ -75,6 +75,7 @@
       "runsUsing": "node24",
       "maxDeprecatedMajorVersion": 0,
       "maxNode20MajorVersion": 2,
+      "metadataMajorVersion": 4,
       "requiredPermissions": [
         {
           "scope": "attestations",
@@ -151,6 +152,7 @@
       "runsUsing": "composite",
       "maxDeprecatedMajorVersion": 0,
       "maxNode20MajorVersion": 0,
+      "metadataMajorVersion": 4,
       "requiredPermissions": [
         {
           "scope": "attestations",
@@ -207,6 +209,7 @@
       "runsUsing": "node24",
       "maxDeprecatedMajorVersion": 3,
       "maxNode20MajorVersion": 4,
+      "metadataMajorVersion": 6,
       "requiredPermissions": []
     },
     {
@@ -308,6 +311,7 @@
       "runsUsing": "node24",
       "maxDeprecatedMajorVersion": 3,
       "maxNode20MajorVersion": 4,
+      "metadataMajorVersion": 7,
       "requiredPermissions": [
         {
           "scope": "contents",
@@ -351,6 +355,7 @@
       "runsUsing": "node24",
       "maxDeprecatedMajorVersion": 2,
       "maxNode20MajorVersion": 4,
+      "metadataMajorVersion": 5,
       "requiredPermissions": [
         {
           "scope": "id-token",
@@ -414,6 +419,7 @@
       "runsUsing": "node24",
       "maxDeprecatedMajorVersion": 3,
       "maxNode20MajorVersion": 6,
+      "metadataMajorVersion": 8,
       "requiredPermissions": []
     },
     {
@@ -483,6 +489,7 @@
       "runsUsing": "node24",
       "maxDeprecatedMajorVersion": 3,
       "maxNode20MajorVersion": 4,
+      "metadataMajorVersion": 6,
       "requiredPermissions": []
     },
     {
@@ -559,6 +566,7 @@
       "runsUsing": "node24",
       "maxDeprecatedMajorVersion": 4,
       "maxNode20MajorVersion": 5,
+      "metadataMajorVersion": 7,
       "requiredPermissions": []
     },
     {
@@ -634,6 +642,7 @@
       "runsUsing": "node24",
       "maxDeprecatedMajorVersion": 3,
       "maxNode20MajorVersion": 4,
+      "metadataMajorVersion": 7,
       "requiredPermissions": []
     },
     {
@@ -871,6 +880,7 @@
       "runsUsing": "node24",
       "maxDeprecatedMajorVersion": 8,
       "maxNode20MajorVersion": 9,
+      "metadataMajorVersion": 11,
       "requiredPermissions": [
         {
           "scope": "issues",
@@ -932,6 +942,7 @@
       "runsUsing": "node24",
       "maxDeprecatedMajorVersion": 3,
       "maxNode20MajorVersion": 5,
+      "metadataMajorVersion": 7,
       "requiredPermissions": []
     },
     {
@@ -970,6 +981,7 @@
       "runsUsing": "node24",
       "maxDeprecatedMajorVersion": 2,
       "maxNode20MajorVersion": 3,
+      "metadataMajorVersion": 4,
       "requiredPermissions": []
     },
     {
@@ -998,6 +1010,7 @@
       "runsUsing": "node24",
       "maxDeprecatedMajorVersion": 1,
       "maxNode20MajorVersion": 2,
+      "metadataMajorVersion": 3,
       "requiredPermissions": []
     },
     {
@@ -1069,6 +1082,7 @@
       "runsUsing": "composite",
       "maxDeprecatedMajorVersion": 0,
       "maxNode20MajorVersion": 0,
+      "metadataMajorVersion": 0,
       "requiredPermissions": [
         {
           "scope": "id-token",
@@ -1121,6 +1135,7 @@
       "runsUsing": "docker",
       "maxDeprecatedMajorVersion": 0,
       "maxNode20MajorVersion": 0,
+      "metadataMajorVersion": 1,
       "requiredPermissions": [
         {
           "scope": "contents",
@@ -1159,6 +1174,7 @@
       "runsUsing": "node24",
       "maxDeprecatedMajorVersion": 0,
       "maxNode20MajorVersion": 0,
+      "metadataMajorVersion": 1,
       "requiredPermissions": []
     }
   ]

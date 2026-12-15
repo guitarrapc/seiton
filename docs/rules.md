@@ -780,6 +780,7 @@ jobs:
 **When fixing:**
 
 - Auto-fix is attached only for unambiguous closest matches.
+- Seiton knows the inputs of one major of each action, usually the latest. When `uses:` names an older major, such as `actions/attest@v3`, no fix is attached, because that major can lack the suggested input. A ref pinned to a commit SHA has no major that Seiton can read, so it still gets the fix.
 - Confirm the suggested key matches intent, not only spelling similarity.
 - Re-run the job to verify behavior did not change unexpectedly.
 
@@ -2447,7 +2448,7 @@ jobs:
 **When fixing:**
 
 - Inferred scopes are catalog-based; custom/unknown actions still need manual permission tuning.
-- An action adds only the scopes it needs with its default inputs, for example `pages: write` and `id-token: write` for `actions/deploy-pages`, and `attestations: write` and `id-token: write` for `actions/attest` and `actions/attest-build-provenance`. A scope that only some inputs need is not added: `actions/attest` with `push-to-registry: true` also needs `artifact-metadata: write`.
+- An action adds only the scopes it needs with its default inputs, for example `pages: write` and `id-token: write` for `actions/deploy-pages`, and `attestations: write` and `id-token: write` for `actions/attest` and `actions/attest-build-provenance`. A scope that only some inputs need is not added: `actions/attest` needs `artifact-metadata: write` to create a storage record, which it does with `push-to-registry: true` unless `create-storage-record` is `false`.
 - Cloud login actions that can use OIDC, such as `aws-actions/configure-aws-credentials`, `azure/login`, and `google-github-actions/auth`, add no scope. They also accept access keys or a credentials file, which need no `id-token`. If the job logs in with OIDC, add `id-token: write` yourself.
 - `permissions: {}` is intentionally strict and may break jobs until scopes are added.
 - Workflow-level scopes are carried down to the job, so a scope such as `id-token: write` is not lost.
