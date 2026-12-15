@@ -11,7 +11,7 @@ The behavior contracts, decisions, and lessons of that work are in the specs und
 
 ## Status
 
-Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O2 was done on 2026-12-14, and O3 on 2026-12-15. O10 was verified on GitHub on 2026-12-14 (§1.10). O12 was found during O8. O13 was carried over on 2026-12-14 from the finished `job-permissions-required` plan. The other items are not started.
+Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O2 was done on 2026-12-14, and O3 on 2026-12-15. O10 was verified on GitHub on 2026-12-14 (§1.10). O12 was found during O8. O13 was carried over on 2026-12-14 from the finished `job-permissions-required` plan and done on 2026-12-15 with a narrower scope (§1.13). The other items are not started.
 
 | ID | Priority | Item | Origin | Owner decision needed |
 |---|---|---|---|---|
@@ -27,7 +27,7 @@ Checked on 2026-12-08 against `3b2204b3` (`main`). O6, O8, and O11 are done. O2 
 | O10 | Medium | Verify the weekly update workflow's push and pull request steps | 2026-12 F7 | No. **Done** |
 | O11 | Low | Migrate the update workflow from `app-id` to `client-id` | 2026-12 F14 | No. **Done** |
 | O12 | Low | README walkthrough step 3 passes a config file that step 4 creates | Found during O8 | **Yes** (how to restructure the walkthrough) |
-| O13 | Medium | Permissions of OIDC actions for the `job-permissions-required` fix | `job-permissions-required` plan, follow-up | No |
+| O13 | Medium | Permissions of OIDC actions for the `job-permissions-required` fix | `job-permissions-required` plan, follow-up | No. **Done** |
 
 Other open limits are recorded only in the specs and are not repeated here: escaped scalars in `Seiton_Parser_spec.md` §2.6 ("Still open"). Confirm the scope with the owner before work on them starts.
 
@@ -180,7 +180,17 @@ Step 3 runs `seiton --fix --enable-pin-network -c samples/readme/.github/seiton.
 
 The `job-permissions-required` fix now keeps every workflow-level scope (`Seiton_Linter_spec.md` §8.4). A job that needs a scope and declares it nowhere still gets `{}`: no workflow-level block, and an action that `PopularActions` does not know. `RequiredPermissions` lists only `actions/checkout`, `actions/stale`, `pypa/gh-action-pypi-publish`, and `reviewdog/action-actionlint`. An OIDC login, such as `aws-actions/configure-aws-credentials`, then fails when the workflow runs.
 
-**To do.** Add `id-token: write` to `RequiredPermissions` for the OIDC actions `aws-actions/configure-aws-credentials`, `azure/login`, and `google-github-actions/auth`, through the `Seiton.Update` pipeline (`supplemental-required-permissions.json`). Check in each action's documentation which inputs need the token. For example, `aws-actions/configure-aws-credentials` uses OIDC only when it gets no access keys. Decide whether the table can depend on inputs, or whether a scope that some uses do not need is acceptable.
+**Decision** (2026-12-15, owner). An action lists only the scopes it needs with its default inputs. A scope that only some inputs need is not listed. A missing scope fails the run where the user can see it. An extra scope widens the token without a sign, and the fix is on by default (DP-SAFE-FIX). The table stays independent of inputs.
+
+**Implemented** (2026-12-15). `actions/deploy-pages` (`pages: write`, `id-token: write`), `actions/attest`, and `actions/attest-build-provenance` (`attestations: write`, `id-token: write`) were added to `targets.json` and `supplemental-required-permissions.json`, and their `action.yml` was fetched through the pipeline. Their READMEs give these scopes as the minimum. The runtime thresholds were read from `runs.using` of every major tag: `deploy-pages` v1–v2 node16 and v3–v4 node20; `attest` v1–v2 node20; `attest-build-provenance` is composite in every major. Adding them to the catalog also turns on `popular-action-inputs` and `outdated-action-runner` for these actions.
+
+What stays out, with the reason:
+
+- `aws-actions/configure-aws-credentials`, `azure/login`, and `google-github-actions/auth`: OIDC is one of several ways they log in. With access keys or a credentials file they need no `id-token`. The fix inserts no scope for them, and `docs/rules.md` tells the user to add `id-token: write`.
+- `artifact-metadata: write` (and `packages: write` for GHCR) for `actions/attest`: needed only with `push-to-registry: true`.
+- `actions/github-script`, the `run-id` form of `actions/download-artifact`, and the PR comment of `actions/dependency-review-action`: the scope depends on the script or the inputs.
+
+`pypa/gh-action-pypi-publish` keeps `id-token: write`. Trusted publishing is its default, and a password is the optional input. This matches the rule above.
 
 The plan that this item comes from was removed on 2026-12-14, after its work was done. [Last version](https://github.com/guitarrapc/seiton/blob/81089f7db854809e4e7598b743aa17aed64055d6/.github/docs/plans/plan_job_permissions_preserve_workflow_level.md)
 
@@ -191,7 +201,7 @@ The plan that this item comes from was removed on 2026-12-14, after its work was
 | 1 | O10 | Confirms that the weekly update can deliver data |
 | 2 | O2 | With `ghes-fallback`, can write a commit from another repository |
 | 3 | O3 | Documented suppression does not work |
-| 4 | O1, O13 | O1 needs the design questions answered. O13: the fix still breaks OIDC jobs that declare no permissions |
+| 4 | O1, O13 | O1 needs the design questions answered. O13 is done |
 | 5 | O4, O5, O12 | After the owner decides |
 | 6 | O7, O9 | Rare inputs or new findings |
 

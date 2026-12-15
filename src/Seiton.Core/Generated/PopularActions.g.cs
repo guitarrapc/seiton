@@ -9,8 +9,11 @@ internal static class PopularActions
 {
     internal enum ActionId
     {
+        ActionsAttest,
+        ActionsAttestBuildProvenance,
         ActionsCache,
         ActionsCheckout,
+        ActionsDeployPages,
         ActionsDownloadArtifact,
         ActionsSetupDotnet,
         ActionsSetupGo,
@@ -37,6 +40,32 @@ internal static class PopularActions
         {
             return Id switch
             {
+                ActionId.ActionsAttest =>
+                    EqualsAsciiIgnoreCase(inputNameUtf8, "create-storage-record"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "github-token"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "predicate"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "predicate-path"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "predicate-type"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "push-to-registry"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "sbom-path"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "show-summary"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "subject-checksums"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "subject-digest"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "subject-name"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "subject-path"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "subject-version"u8),
+                ActionId.ActionsAttestBuildProvenance =>
+                    EqualsAsciiIgnoreCase(inputNameUtf8, "create-storage-record"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "github-token"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "predicate"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "predicate-path"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "predicate-type"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "push-to-registry"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "show-summary"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "subject-checksums"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "subject-digest"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "subject-name"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "subject-path"u8),
                 ActionId.ActionsCache =>
                     EqualsAsciiIgnoreCase(inputNameUtf8, "enableCrossOsArchive"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "fail-on-cache-miss"u8)
@@ -67,6 +96,13 @@ internal static class PopularActions
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "ssh-strict"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "ssh-user"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "submodules"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "token"u8),
+                ActionId.ActionsDeployPages =>
+                    EqualsAsciiIgnoreCase(inputNameUtf8, "artifact_name"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "error_count"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "preview"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "reporting_interval"u8)
+                    || EqualsAsciiIgnoreCase(inputNameUtf8, "timeout"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "token"u8),
                 ActionId.ActionsDownloadArtifact =>
                     EqualsAsciiIgnoreCase(inputNameUtf8, "artifact-ids"u8)
@@ -230,10 +266,13 @@ internal static class PopularActions
         {
             return Id switch
             {
+                ActionId.ActionsAttest => false,
+                ActionId.ActionsAttestBuildProvenance => false,
                 ActionId.ActionsCache =>
                     EqualsAsciiIgnoreCase(inputNameUtf8, "key"u8)
                     || EqualsAsciiIgnoreCase(inputNameUtf8, "path"u8),
                 ActionId.ActionsCheckout => false,
+                ActionId.ActionsDeployPages => false,
                 ActionId.ActionsDownloadArtifact => false,
                 ActionId.ActionsSetupDotnet => false,
                 ActionId.ActionsSetupGo => false,
@@ -255,8 +294,11 @@ internal static class PopularActions
         {
             return Id switch
             {
+                ActionId.ActionsAttest => [],
+                ActionId.ActionsAttestBuildProvenance => [],
                 ActionId.ActionsCache => RequiredInputsActionsCache,
                 ActionId.ActionsCheckout => [],
+                ActionId.ActionsDeployPages => [],
                 ActionId.ActionsDownloadArtifact => [],
                 ActionId.ActionsSetupDotnet => [],
                 ActionId.ActionsSetupGo => [],
@@ -276,8 +318,11 @@ internal static class PopularActions
         {
             return Id switch
             {
+                ActionId.ActionsAttest => InputNamesActionsAttest,
+                ActionId.ActionsAttestBuildProvenance => InputNamesActionsAttestBuildProvenance,
                 ActionId.ActionsCache => InputNamesActionsCache,
                 ActionId.ActionsCheckout => InputNamesActionsCheckout,
+                ActionId.ActionsDeployPages => InputNamesActionsDeployPages,
                 ActionId.ActionsDownloadArtifact => InputNamesActionsDownloadArtifact,
                 ActionId.ActionsSetupDotnet => InputNamesActionsSetupDotnet,
                 ActionId.ActionsSetupGo => InputNamesActionsSetupGo,
@@ -297,8 +342,11 @@ internal static class PopularActions
         {
             return Id switch
             {
+                ActionId.ActionsAttest => OutputNamesActionsAttest,
+                ActionId.ActionsAttestBuildProvenance => OutputNamesActionsAttestBuildProvenance,
                 ActionId.ActionsCache => OutputNamesActionsCache,
                 ActionId.ActionsCheckout => OutputNamesActionsCheckout,
+                ActionId.ActionsDeployPages => OutputNamesActionsDeployPages,
                 ActionId.ActionsDownloadArtifact => OutputNamesActionsDownloadArtifact,
                 ActionId.ActionsSetupDotnet => OutputNamesActionsSetupDotnet,
                 ActionId.ActionsSetupGo => OutputNamesActionsSetupGo,
@@ -318,10 +366,13 @@ internal static class PopularActions
         {
             return Id switch
             {
+                ActionId.ActionsAttest => default,
+                ActionId.ActionsAttestBuildProvenance => default,
                 ActionId.ActionsCache =>
                     EqualsAsciiIgnoreCase(inputNameUtf8, "save-always"u8) ? "save-always does not work as intended and will be removed in a future release. A separate `actions/cache/restore` step should be used instead. See https://github.com/actions/cache/tree/main/save#always-save-cache for more details"u8
                     : default,
                 ActionId.ActionsCheckout => default,
+                ActionId.ActionsDeployPages => default,
                 ActionId.ActionsDownloadArtifact => default,
                 ActionId.ActionsSetupDotnet => default,
                 ActionId.ActionsSetupGo => default,
@@ -349,8 +400,11 @@ internal static class PopularActions
         {
             return Id switch
             {
+                ActionId.ActionsAttest => "node24"u8,
+                ActionId.ActionsAttestBuildProvenance => "composite"u8,
                 ActionId.ActionsCache => "node24"u8,
                 ActionId.ActionsCheckout => "node24"u8,
+                ActionId.ActionsDeployPages => "node24"u8,
                 ActionId.ActionsDownloadArtifact => "node24"u8,
                 ActionId.ActionsSetupDotnet => "node24"u8,
                 ActionId.ActionsSetupGo => "node24"u8,
@@ -370,8 +424,11 @@ internal static class PopularActions
         {
             return Id switch
             {
+                ActionId.ActionsAttest => 0,
+                ActionId.ActionsAttestBuildProvenance => 0,
                 ActionId.ActionsCache => 3,
                 ActionId.ActionsCheckout => 3,
+                ActionId.ActionsDeployPages => 2,
                 ActionId.ActionsDownloadArtifact => 3,
                 ActionId.ActionsSetupDotnet => 3,
                 ActionId.ActionsSetupGo => 4,
@@ -391,8 +448,11 @@ internal static class PopularActions
         {
             return Id switch
             {
+                ActionId.ActionsAttest => 2,
+                ActionId.ActionsAttestBuildProvenance => 0,
                 ActionId.ActionsCache => 4,
                 ActionId.ActionsCheckout => 4,
+                ActionId.ActionsDeployPages => 4,
                 ActionId.ActionsDownloadArtifact => 6,
                 ActionId.ActionsSetupDotnet => 4,
                 ActionId.ActionsSetupGo => 5,
@@ -412,8 +472,11 @@ internal static class PopularActions
         {
             return Id switch
             {
+                ActionId.ActionsAttest => RequiredPermissionsActionsAttest,
+                ActionId.ActionsAttestBuildProvenance => RequiredPermissionsActionsAttestBuildProvenance,
                 ActionId.ActionsCache => [],
                 ActionId.ActionsCheckout => RequiredPermissionsActionsCheckout,
+                ActionId.ActionsDeployPages => RequiredPermissionsActionsDeployPages,
                 ActionId.ActionsDownloadArtifact => [],
                 ActionId.ActionsSetupDotnet => [],
                 ActionId.ActionsSetupGo => [],
@@ -432,8 +495,11 @@ internal static class PopularActions
         private static readonly byte[][] RequiredInputsActionsCache = ["key"u8.ToArray(), "path"u8.ToArray()];
         private static readonly byte[][] RequiredInputsActionsUploadArtifact = ["path"u8.ToArray()];
         private static readonly byte[][] RequiredInputsOctokitRequestAction = ["route"u8.ToArray()];
+        private static readonly string[] InputNamesActionsAttest = ["create-storage-record", "github-token", "predicate", "predicate-path", "predicate-type", "push-to-registry", "sbom-path", "show-summary", "subject-checksums", "subject-digest", "subject-name", "subject-path", "subject-version"];
+        private static readonly string[] InputNamesActionsAttestBuildProvenance = ["create-storage-record", "github-token", "predicate", "predicate-path", "predicate-type", "push-to-registry", "show-summary", "subject-checksums", "subject-digest", "subject-name", "subject-path"];
         private static readonly string[] InputNamesActionsCache = ["enableCrossOsArchive", "fail-on-cache-miss", "key", "lookup-only", "path", "restore-keys", "save-always", "upload-chunk-size"];
         private static readonly string[] InputNamesActionsCheckout = ["allow-unsafe-pr-checkout", "clean", "fetch-depth", "fetch-tags", "filter", "github-server-url", "lfs", "path", "persist-credentials", "ref", "repository", "set-safe-directory", "show-progress", "sparse-checkout", "sparse-checkout-cone-mode", "ssh-key", "ssh-known-hosts", "ssh-strict", "ssh-user", "submodules", "token"];
+        private static readonly string[] InputNamesActionsDeployPages = ["artifact_name", "error_count", "preview", "reporting_interval", "timeout", "token"];
         private static readonly string[] InputNamesActionsDownloadArtifact = ["artifact-ids", "digest-mismatch", "github-token", "merge-multiple", "name", "path", "pattern", "repository", "run-id", "skip-decompress"];
         private static readonly string[] InputNamesActionsSetupDotnet = ["architecture", "cache", "cache-dependency-path", "check-latest", "config-file", "dotnet-channel", "dotnet-quality", "dotnet-version", "global-json-file", "owner", "skip-lts-prepass", "source-url", "workloads"];
         private static readonly string[] InputNamesActionsSetupGo = ["architecture", "cache", "cache-dependency-path", "check-latest", "go-download-base-url", "go-version", "go-version-file", "token"];
@@ -445,8 +511,11 @@ internal static class PopularActions
         private static readonly string[] InputNamesPypaGhActionPypiPublish = ["attestations", "packages-dir", "packages_dir", "password", "print-hash", "print_hash", "repository-url", "repository_url", "skip-existing", "skip_existing", "user", "verbose", "verify-metadata", "verify_metadata"];
         private static readonly string[] InputNamesReviewdogActionActionlint = ["actionlint_flags", "fail_level", "fail_on_error", "filter_mode", "github_token", "level", "reporter", "reviewdog_flags", "tool_name"];
         private static readonly string[] InputNamesRhysdActionSetupVim = ["configure-args", "neovim", "token", "version"];
+        private static readonly byte[][] OutputNamesActionsAttest = ["attestation-id"u8.ToArray(), "attestation-url"u8.ToArray(), "bundle-path"u8.ToArray(), "storage-record-ids"u8.ToArray()];
+        private static readonly byte[][] OutputNamesActionsAttestBuildProvenance = ["attestation-id"u8.ToArray(), "attestation-url"u8.ToArray(), "bundle-path"u8.ToArray(), "storage-record-ids"u8.ToArray()];
         private static readonly byte[][] OutputNamesActionsCache = ["cache-hit"u8.ToArray()];
         private static readonly byte[][] OutputNamesActionsCheckout = ["commit"u8.ToArray(), "ref"u8.ToArray()];
+        private static readonly byte[][] OutputNamesActionsDeployPages = ["page_url"u8.ToArray()];
         private static readonly byte[][] OutputNamesActionsDownloadArtifact = ["download-path"u8.ToArray()];
         private static readonly byte[][] OutputNamesActionsSetupDotnet = ["cache-hit"u8.ToArray(), "dotnet-version"u8.ToArray()];
         private static readonly byte[][] OutputNamesActionsSetupGo = ["GOARCH"u8.ToArray(), "GOBIN"u8.ToArray(), "GOCACHE"u8.ToArray(), "GOMODCACHE"u8.ToArray(), "GOOS"u8.ToArray(), "GOPATH"u8.ToArray(), "GOROOT"u8.ToArray(), "GOTOOLDIR"u8.ToArray(), "cache-hit"u8.ToArray(), "go-bin-path"u8.ToArray(), "go-version"u8.ToArray()];
@@ -455,7 +524,10 @@ internal static class PopularActions
         private static readonly byte[][] OutputNamesActionsUploadArtifact = ["artifact-digest"u8.ToArray(), "artifact-id"u8.ToArray(), "artifact-url"u8.ToArray()];
         private static readonly byte[][] OutputNamesOctokitRequestAction = ["data"u8.ToArray(), "headers"u8.ToArray(), "status"u8.ToArray()];
         private static readonly byte[][] OutputNamesRhysdActionSetupVim = ["executable"u8.ToArray(), "vim-dir"u8.ToArray()];
+        private static readonly (string Scope, string Access)[] RequiredPermissionsActionsAttest = [("attestations", "write"), ("id-token", "write")];
+        private static readonly (string Scope, string Access)[] RequiredPermissionsActionsAttestBuildProvenance = [("attestations", "write"), ("id-token", "write")];
         private static readonly (string Scope, string Access)[] RequiredPermissionsActionsCheckout = [("contents", "read")];
+        private static readonly (string Scope, string Access)[] RequiredPermissionsActionsDeployPages = [("id-token", "write"), ("pages", "write")];
         private static readonly (string Scope, string Access)[] RequiredPermissionsActionsStale = [("issues", "write"), ("pull-requests", "write")];
         private static readonly (string Scope, string Access)[] RequiredPermissionsPypaGhActionPypiPublish = [("id-token", "write")];
         private static readonly (string Scope, string Access)[] RequiredPermissionsReviewdogActionActionlint = [("contents", "read")];
@@ -463,6 +535,18 @@ internal static class PopularActions
 
     internal static bool TryGet(ReadOnlySpan<byte> usesUtf8, out ActionSpec spec)
     {
+        if (MatchesActionReference(usesUtf8, "actions/attest"u8))
+        {
+            spec = new ActionSpec(ActionId.ActionsAttest);
+            return true;
+        }
+
+        if (MatchesActionReference(usesUtf8, "actions/attest-build-provenance"u8))
+        {
+            spec = new ActionSpec(ActionId.ActionsAttestBuildProvenance);
+            return true;
+        }
+
         if (MatchesActionReference(usesUtf8, "actions/cache"u8))
         {
             spec = new ActionSpec(ActionId.ActionsCache);
@@ -472,6 +556,12 @@ internal static class PopularActions
         if (MatchesActionReference(usesUtf8, "actions/checkout"u8))
         {
             spec = new ActionSpec(ActionId.ActionsCheckout);
+            return true;
+        }
+
+        if (MatchesActionReference(usesUtf8, "actions/deploy-pages"u8))
+        {
+            spec = new ActionSpec(ActionId.ActionsDeployPages);
             return true;
         }
 

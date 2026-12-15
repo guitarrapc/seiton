@@ -3,6 +3,166 @@
   "source": "github-official-merged-snapshot",
   "actions": [
     {
+      "uses": "actions/attest",
+      "inputs": [
+        {
+          "name": "create-storage-record",
+          "required": false
+        },
+        {
+          "name": "github-token",
+          "required": false
+        },
+        {
+          "name": "predicate",
+          "required": false
+        },
+        {
+          "name": "predicate-path",
+          "required": false
+        },
+        {
+          "name": "predicate-type",
+          "required": false
+        },
+        {
+          "name": "push-to-registry",
+          "required": false
+        },
+        {
+          "name": "sbom-path",
+          "required": false
+        },
+        {
+          "name": "show-summary",
+          "required": false
+        },
+        {
+          "name": "subject-checksums",
+          "required": false
+        },
+        {
+          "name": "subject-digest",
+          "required": false
+        },
+        {
+          "name": "subject-name",
+          "required": false
+        },
+        {
+          "name": "subject-path",
+          "required": false
+        },
+        {
+          "name": "subject-version",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "name": "attestation-id"
+        },
+        {
+          "name": "attestation-url"
+        },
+        {
+          "name": "bundle-path"
+        },
+        {
+          "name": "storage-record-ids"
+        }
+      ],
+      "runsUsing": "node24",
+      "maxDeprecatedMajorVersion": 0,
+      "maxNode20MajorVersion": 2,
+      "requiredPermissions": [
+        {
+          "scope": "attestations",
+          "access": "write"
+        },
+        {
+          "scope": "id-token",
+          "access": "write"
+        }
+      ]
+    },
+    {
+      "uses": "actions/attest-build-provenance",
+      "inputs": [
+        {
+          "name": "create-storage-record",
+          "required": false
+        },
+        {
+          "name": "github-token",
+          "required": false
+        },
+        {
+          "name": "predicate",
+          "required": false
+        },
+        {
+          "name": "predicate-path",
+          "required": false
+        },
+        {
+          "name": "predicate-type",
+          "required": false
+        },
+        {
+          "name": "push-to-registry",
+          "required": false
+        },
+        {
+          "name": "show-summary",
+          "required": false
+        },
+        {
+          "name": "subject-checksums",
+          "required": false
+        },
+        {
+          "name": "subject-digest",
+          "required": false
+        },
+        {
+          "name": "subject-name",
+          "required": false
+        },
+        {
+          "name": "subject-path",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "name": "attestation-id"
+        },
+        {
+          "name": "attestation-url"
+        },
+        {
+          "name": "bundle-path"
+        },
+        {
+          "name": "storage-record-ids"
+        }
+      ],
+      "runsUsing": "composite",
+      "maxDeprecatedMajorVersion": 0,
+      "maxNode20MajorVersion": 0,
+      "requiredPermissions": [
+        {
+          "scope": "attestations",
+          "access": "write"
+        },
+        {
+          "scope": "id-token",
+          "access": "write"
+        }
+      ]
+    },
+    {
       "uses": "actions/cache",
       "inputs": [
         {
@@ -152,6 +312,53 @@
         {
           "scope": "contents",
           "access": "read"
+        }
+      ]
+    },
+    {
+      "uses": "actions/deploy-pages",
+      "inputs": [
+        {
+          "name": "artifact_name",
+          "required": false
+        },
+        {
+          "name": "error_count",
+          "required": false
+        },
+        {
+          "name": "preview",
+          "required": false
+        },
+        {
+          "name": "reporting_interval",
+          "required": false
+        },
+        {
+          "name": "timeout",
+          "required": false
+        },
+        {
+          "name": "token",
+          "required": false
+        }
+      ],
+      "outputs": [
+        {
+          "name": "page_url"
+        }
+      ],
+      "runsUsing": "node24",
+      "maxDeprecatedMajorVersion": 2,
+      "maxNode20MajorVersion": 4,
+      "requiredPermissions": [
+        {
+          "scope": "id-token",
+          "access": "write"
+        },
+        {
+          "scope": "pages",
+          "access": "write"
         }
       ]
     },
