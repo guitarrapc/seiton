@@ -32,6 +32,7 @@ public sealed class CliIgnoreArgsTests
 
     // Each pattern hides one of the two warnings, so the run exits 0 only when both patterns apply.
     [Test]
+    [NotInParallel("ProcessState")]
     public async Task Root_IgnoreGivenTwice_HidesTheMessagesOfBothPatterns()
     {
         var root = Path.Combine(Path.GetTempPath(), "seiton-ignore-" + Guid.NewGuid().ToString("N"));

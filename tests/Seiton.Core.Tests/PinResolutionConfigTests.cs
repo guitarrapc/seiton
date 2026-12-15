@@ -10,7 +10,7 @@ public sealed class PinResolutionConfigTests
     {
         var config = new FixPinningConfig();
 
-        await Assert.That(config.EnableNetwork).IsEqualTo(false);
+        await Assert.That(config.EnableNetwork).IsFalse();
         await Assert.That(config.MinAgeDays).IsEqualTo(14);
         await Assert.That(config.ExcludeBranches).IsEquivalentTo(["main", "master"]);
         await Assert.That(config.IgnoreActions).IsEmpty();
@@ -21,7 +21,7 @@ public sealed class PinResolutionConfigTests
     {
         var config = new FixImagesConfig();
 
-        await Assert.That(config.EnableNetwork).IsEqualTo(false);
+        await Assert.That(config.EnableNetwork).IsFalse();
         await Assert.That(config.ExcludeImages).Contains("scratch");
         await Assert.That(config.ExcludeTags).IsEquivalentTo(["latest"]);
         await Assert.That(config.IgnoreImages).IsEmpty();
@@ -67,7 +67,7 @@ public sealed class PinResolutionConfigTests
         var config = new GitHubNetworkConfig();
 
         await Assert.That(config.GhesApiUrl).IsNull();
-        await Assert.That(config.GhesFallback).IsEqualTo(false);
+        await Assert.That(config.GhesFallback).IsFalse();
     }
 
     [Test]
@@ -76,7 +76,7 @@ public sealed class PinResolutionConfigTests
         var config = LintConfig.Empty;
 
         await Assert.That(config.Fix).IsNotNull();
-        await Assert.That(config.Fix.Pinning.EnableNetwork).IsEqualTo(false);
+        await Assert.That(config.Fix.Pinning.EnableNetwork).IsFalse();
     }
 
     [Test]

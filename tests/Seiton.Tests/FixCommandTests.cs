@@ -5,6 +5,7 @@ using Seiton.Output;
 
 namespace Seiton.Tests;
 
+[NotInParallel(["Console", "ProcessState"])]
 public sealed class FixCommandTests
 {
     [Test]
@@ -819,7 +820,7 @@ public sealed class FixCommandTests
     }
 
     [Test]
-    [NotInParallel("ProcessState")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Fix_AutoDiscoveredInvalidConfig_IgnoreActionsString_ReportsConfigError()
     {
         var repoDir = Path.Combine(Path.GetTempPath(), "Seiton.Tests", Guid.NewGuid().ToString("N"));

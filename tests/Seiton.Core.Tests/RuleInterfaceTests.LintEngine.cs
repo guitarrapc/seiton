@@ -5418,7 +5418,7 @@ public sealed partial class RuleInterfaceTests
 
         // The fixed output must be valid YAML that re-parses without fatal errors
         using var reparse = engine.Check(fixedBytes, "template-injection-fix-list-item.yml");
-        await Assert.That(reparse.HasFatalError).IsEqualTo(false);
+        await Assert.That(reparse.HasFatalError).IsFalse();
 
         // env: should be at the same indent as run: (inside the list item mapping)
         await Assert.That(fixedText.Contains("GITHUB_EVENT_PULL_REQUEST_TITLE:", StringComparison.Ordinal)).IsTrue();
@@ -5484,7 +5484,7 @@ public sealed partial class RuleInterfaceTests
 
         // The fixed output must still be valid YAML
         using var reparse = engine.Check(fixedBytes, "template-injection-fix-multiline-env.yml");
-        await Assert.That(reparse.HasFatalError).IsEqualTo(false);
+        await Assert.That(reparse.HasFatalError).IsFalse();
     }
 
     [Test]
@@ -5544,7 +5544,7 @@ public sealed partial class RuleInterfaceTests
         // Fixed YAML must be parseable
         using var reparse = engine.Check(fixedBytes, "template-injection-fix-run-in-content.yml",
             new LintConfig { Fix = new FixConfig { Enabled = true } });
-        await Assert.That(reparse.HasFatalError).IsEqualTo(false);
+        await Assert.That(reparse.HasFatalError).IsFalse();
 
         // After applying the fix, the template-injection diagnostic must be resolved.
         // If the env was inserted inside the block scalar (wrong), the expression remains
@@ -5642,7 +5642,7 @@ public sealed partial class RuleInterfaceTests
 
         // Second: check the action metadata
         using var actionResult = engine.Check(Encoding.UTF8.GetBytes(actionYaml), "action.yml", fixConfig);
-        await Assert.That(actionResult.HasFatalError).IsEqualTo(false);
+        await Assert.That(actionResult.HasFatalError).IsFalse();
         var actionDiag = actionResult.Diagnostics.First(x => x.RuleId == "template-injection");
         await Assert.That(actionDiag.Fix is not null).IsTrue();
 

@@ -15,7 +15,7 @@ public sealed class ToolVersionResolverTests
     {
         var version = ToolVersionResolver.ResolveFromAssembly(typeof(ToolVersionResolverTests).Assembly);
 
-        await Assert.That(string.IsNullOrWhiteSpace(version)).IsEqualTo(false);
+        await Assert.That(string.IsNullOrWhiteSpace(version)).IsFalse();
         await Assert.That(version).DoesNotContain("+");
     }
 }

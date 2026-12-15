@@ -20,7 +20,7 @@ public sealed class OnlineAuditConfigTests
         var config = new GitHubNetworkConfig();
 
         await Assert.That(config.GhesApiUrl).IsNull();
-        await Assert.That(config.GhesFallback).IsEqualTo(false);
+        await Assert.That(config.GhesFallback).IsFalse();
     }
 
     [Test]

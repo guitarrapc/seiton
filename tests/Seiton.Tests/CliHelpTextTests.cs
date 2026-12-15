@@ -15,6 +15,7 @@ public sealed partial class CliHelpTextTests
     [Arguments("rules")]
     [Arguments("validate-config")]
     [Arguments("version")]
+    [NotInParallel("ProcessState")]
     public async Task Help_HasNoXmlEscapes(string command)
     {
         var startInfo = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")

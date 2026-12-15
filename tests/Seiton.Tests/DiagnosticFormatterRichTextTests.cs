@@ -579,8 +579,8 @@ public sealed class DiagnosticFormatterRichTextTests
         await Assert.That(entry.GetProperty("severity").GetString()).IsEqualTo("error");
         await Assert.That(entry.GetProperty("ruleId").GetString()).IsEqualTo("job-permissions-required");
         await Assert.That(entry.GetProperty("message").GetString()).IsEqualTo("job omits permissions");
-        await Assert.That(entry.GetProperty("fixable").GetBoolean()).IsEqualTo(false);
-        await Assert.That(entry.TryGetProperty("help", out _)).IsEqualTo(false);
+        await Assert.That(entry.GetProperty("fixable").GetBoolean()).IsFalse();
+        await Assert.That(entry.TryGetProperty("help", out _)).IsFalse();
     }
 
     [Test]

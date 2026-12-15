@@ -23,6 +23,7 @@ public sealed class CliEndOfOptionsTests
     [Arguments("-- -ci.yml")]
     [Arguments("check -- -ci.yml")]
     [Arguments("--fix --dry-run -- -ci.yml")]
+    [NotInParallel("ProcessState")]
     public async Task FileAfterEndOfOptions_IsLinted(string commandLine)
     {
         var (exitCode, output) = await RunInDirectoryWithoutWorkflows(commandLine.Split(' '), "-ci.yml");
@@ -32,6 +33,7 @@ public sealed class CliEndOfOptionsTests
     }
 
     [Test]
+    [NotInParallel("ProcessState")]
     public async Task FilesBeforeAndAfterEndOfOptions_AreBothLinted()
     {
         var (exitCode, output) = await RunInDirectoryWithoutWorkflows(["a.yml", "--", "-b.yml"], "a.yml", "-b.yml");

@@ -26,7 +26,7 @@ public sealed class FlowJsonFormatTests
     [Test]
     [Arguments(OutputFormat.FlowJson)]
     [Arguments(OutputFormat.FlowMermaid)]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_FlowFormat_NoDiscoveredWorkflows_EmitsEmptyFlowDocument(OutputFormat format)
     {
         var directory = Path.Combine(Path.GetTempPath(), "Seiton.Tests", Guid.NewGuid().ToString("N"));
@@ -79,7 +79,7 @@ public sealed class FlowJsonFormatTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_FlowJsonFormat_EmitsFlowDocument()
     {
         var filePath = CreateWorkflowFile(
@@ -153,7 +153,7 @@ public sealed class FlowJsonFormatTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_FlowJsonFormat_NonWorkflowDocument_EmitsEmptyWorkflows()
     {
         var filePath = CreateWorkflowFile(
@@ -209,7 +209,7 @@ public sealed class FlowJsonFormatTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Check_FlowMermaidFormat_EmitsFlowchart()
     {
         var filePath = CreateWorkflowFile(
@@ -272,7 +272,7 @@ public sealed class FlowJsonFormatTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Fix_FlowMermaidFormat_ReturnsInvalidOptions()
     {
         var filePath = CreateWorkflowFile(
@@ -329,7 +329,7 @@ public sealed class FlowJsonFormatTests
     }
 
     [Test]
-    [NotInParallel("Console")]
+    [NotInParallel(["Console", "ProcessState"])]
     public async Task Fix_FlowJsonFormat_ReturnsInvalidOptions()
     {
         var filePath = CreateWorkflowFile(
