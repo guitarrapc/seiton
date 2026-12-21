@@ -60,7 +60,7 @@
     },
     {
       "fileName": "reviewdog_action-actionlint.action.yml",
-      "sha256": "sha256:eb48e483862871e47e5868468f0f2faeba590bf4d3486c20e3c76e3e99f380b6"
+      "sha256": "sha256:fb98563d06a2a149427967b8cb9f7aeb78697c1c978dab67e40d462dc5ea82fc"
     },
     {
       "fileName": "rhysd_action-setup-vim.action.yml",

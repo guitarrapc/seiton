@@ -78,6 +78,19 @@ internal static class EventPayloadTypes
         },
         dynamicPropertyType: ExprType.Any);
 
+    private static readonly ObjectExprType CodeScanningAnalysisEventType = ExprType.Object(
+        new Dictionary<Utf8String, ExprType>
+        {
+            { new Utf8String("action"u8), ExprType.String },
+            { new Utf8String("code_scanning_analysis"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("enterprise"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("installation"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("organization"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("repository"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+            { new Utf8String("sender"u8), ExprType.Object(dynamicPropertyType: ExprType.Any) },
+        },
+        dynamicPropertyType: ExprType.Any);
+
     private static readonly ObjectExprType CommitCommentEventType = ExprType.Object(
         new Dictionary<Utf8String, ExprType>
         {
@@ -1126,6 +1139,12 @@ internal static class EventPayloadTypes
         if (SpanHelpers.EqualsAsciiIgnoreCase(eventNameUtf8, "code_scanning_alert"u8))
         {
             payloadType = CodeScanningAlertEventType;
+            return true;
+        }
+
+        if (SpanHelpers.EqualsAsciiIgnoreCase(eventNameUtf8, "code_scanning_analysis"u8))
+        {
+            payloadType = CodeScanningAnalysisEventType;
             return true;
         }
 

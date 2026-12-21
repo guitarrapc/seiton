@@ -208,6 +208,46 @@
       ]
     },
     {
+      "name": "code_scanning_analysis",
+      "properties": [
+        {
+          "name": "action",
+          "type": "string",
+          "elementType": null
+        },
+        {
+          "name": "code_scanning_analysis",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "enterprise",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "installation",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "organization",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "repository",
+          "type": "object",
+          "elementType": null
+        },
+        {
+          "name": "sender",
+          "type": "object",
+          "elementType": null
+        }
+      ]
+    },
+    {
       "name": "commit_comment",
       "properties": [
         {
@@ -3475,7 +3515,7 @@
   "rawSources": [
     {
       "fileName": "webhook-events-and-payloads.html",
-      "sha256": "sha256:6117dcd61a23210ae31d54c014fb00a463884bfa4d243c0dcc3b757a6a9437fb"
+      "sha256": "sha256:0cf270ad4e46a7b09f6938a63c32e1a060315e2d4556cf4c43af50ea0ed2f0ce"
     }
   ]
 }
