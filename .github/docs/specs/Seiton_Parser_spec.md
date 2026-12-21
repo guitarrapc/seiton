@@ -1234,6 +1234,19 @@ The `steps`, `matrix`, `needs`, and `inputs` context roots are dynamic: their pr
 - `needs.<job_id>`: resolved from the job's `needs:` list and the referenced job's `outputs:` section.
 - `inputs.<name>`: resolved from `on.workflow_call.inputs:` or `on.workflow_dispatch.inputs:` definitions.
 
+The type of `inputs.<name>` depends on the event, as the GitHub Docs define for the `inputs` context (DP-GITHUB-TRUTH):
+
+| Declared `type` | `workflow_call` | `workflow_dispatch` |
+|---|---|---|
+| `boolean` | `bool` | `bool` |
+| `number` | `number` | `string` |
+| `string` | `string` | `string` |
+| `choice`, `environment` | - | `string` |
+
+So `fromJSON(inputs.n)` is valid for a `workflow_dispatch` input declared as `number`, and is an error for a `workflow_call` input declared as `number`. In `github.event.inputs`, every `workflow_dispatch` input is a `string`. This is an intentional divergence from actionlint, which types a `workflow_dispatch` input declared as `number` as `number`.
+
+**Still open**: when a workflow declares inputs for both events, the types come only from the event that is written first.
+
 When a known set of keys exists, the context type is a strict object and unknown property access is an error. When no key information is statically available, the context type is a loose object and unknown property access is not reported.
 
 ### 7.6 Status Check Function Restriction

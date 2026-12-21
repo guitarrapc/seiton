@@ -5,5 +5,4 @@ test.yaml:22:18: workflow_dispatch input 'verbose' boolean default value 'yes' m
 test.yaml:26:18: workflow_dispatch input 'age' default value 'teen' is not a valid number [events]
 test.yaml:33:20: property "massage" is not defined in "inputs" context. Available properties are: age, id, kind, message, name, verbose [expression]
 test.yaml:35:20: index of object must be string, but got bool [expression]
-test.yaml:37:20: index of object must be string, but got number [expression]
 test.yaml:39:20: property "massage" is not defined in "github" context. Available properties are: age, id, kind, message, name, verbose [expression]

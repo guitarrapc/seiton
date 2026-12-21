@@ -1349,8 +1349,9 @@ public sealed partial class RuleInterfaceTests
                         - run: echo "${{ env[inputs.verbose] }}"
             """,
             ["index of object must be string, but got bool"]),
+            // workflow_dispatch: a number input is a string in the inputs context
             new RuleCase(
-            "ng-number-index-on-object",
+            "ok-dispatch-number-index-on-object",
             """
             on:
                 workflow_dispatch:
@@ -1363,7 +1364,98 @@ public sealed partial class RuleInterfaceTests
                     steps:
                         - run: echo "${{ env[inputs.age] }}"
             """,
+            []),
+            new RuleCase(
+            "ok-dispatch-number-from-json",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: number
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo "${{ fromJSON(inputs.age) }}"
+            """,
+            []),
+            new RuleCase(
+            "ok-dispatch-number-starts-with",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: number
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo "${{ startsWith(inputs.age, '1') }}"
+            """,
+            []),
+            new RuleCase(
+            "ok-dispatch-number-greater-than-number",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: number
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo "${{ inputs.age > 1 }}"
+            """,
+            []),
+            new RuleCase(
+            "ng-dispatch-number-index-on-array",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: number
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo "${{ fromJSON('[1]').*[inputs.age] }}"
+            """,
+            ["index of array must be number, but got string"]),
+            // workflow_call: a number input is a number
+            new RuleCase(
+            "ng-call-number-index-on-object",
+            """
+            on:
+                workflow_call:
+                    inputs:
+                        age:
+                            type: number
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo "${{ env[inputs.age] }}"
+            """,
             ["index of object must be string, but got number"]),
+            new RuleCase(
+            "ng-call-number-from-json",
+            """
+            on:
+                workflow_call:
+                    inputs:
+                        age:
+                            type: number
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo "${{ fromJSON(inputs.age) }}"
+            """,
+            ["1st argument of function call is not assignable. \"number\" cannot be assigned to \"string\". called function type is \"fromJSON(string) -> any\""]),
             new RuleCase(
             "ok-string-index-on-object",
             """
