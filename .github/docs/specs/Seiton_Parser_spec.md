@@ -1211,7 +1211,10 @@ The following operator usages are treated as errors when type information is ava
 - **Comparison operators** (`<`, `>`, `<=`, `>=`): operands must not be `null`, `bool`, `array`, or `object` type.
 - **Logical NOT** (`!`): operand must not be `array` or `object` type.
 - **Wildcard access** (`.*`): receiver must be `array`, `object`, or `any`; any other type is an error.
-- **Index access** (`[]`): if receiver is `array`, index must be `number`; if receiver is `object`, index must be `string`.
+- **Index access** (`[]`): if receiver is `array`, index must be `number` or `string`; if receiver is `object`, index must be `string`.
+  - GitHub converts a string index of an array to a number, so `array[inputs.n]` works when the value is `"1"`. A string literal that is not a number, such as `array['key']`, always gives `null` and is an error.
+  - An index on an object filter (`x.*[i]`) applies to each element, so `x.*['key']` equals `x.*.key` and every string is valid.
+  - This is an intentional divergence from actionlint, which reports every string index of an array. Checked with [a run on GitHub](https://github.com/guitarrapc/setup-seiton/actions/runs/50889457151) on 2026-12-21.
 
 When either operand resolves to `any`, no error is emitted (insufficient type information).
 
@@ -1234,7 +1237,7 @@ The `steps`, `matrix`, `needs`, and `inputs` context roots are dynamic: their pr
 - `needs.<job_id>`: resolved from the job's `needs:` list and the referenced job's `outputs:` section.
 - `inputs.<name>`: resolved from `on.workflow_call.inputs:` or `on.workflow_dispatch.inputs:` definitions.
 
-The type of `inputs.<name>` depends on the event, as the GitHub Docs define for the `inputs` context (DP-GITHUB-TRUTH):
+The type of `inputs.<name>` depends on the event, as the GitHub Docs define for the `inputs` context (DP-GITHUB-TRUTH). Runs on GitHub on 2026-12-21 gave the same types ([`workflow_dispatch`](https://github.com/guitarrapc/setup-seiton/actions/runs/50889033030), [`workflow_call`](https://github.com/guitarrapc/setup-seiton/actions/runs/50888972108)):
 
 | Declared `type` | `workflow_call` | `workflow_dispatch` |
 |---|---|---|
@@ -1243,7 +1246,7 @@ The type of `inputs.<name>` depends on the event, as the GitHub Docs define for 
 | `string` | `string` | `string` |
 | `choice`, `environment` | - | `string` |
 
-So `fromJSON(inputs.n)` is valid for a `workflow_dispatch` input declared as `number`, and is an error for a `workflow_call` input declared as `number`. In `github.event.inputs`, every `workflow_dispatch` input is a `string`. This is an intentional divergence from actionlint, which types a `workflow_dispatch` input declared as `number` as `number`.
+So `fromJSON(inputs.n)` is valid for a `workflow_dispatch` input declared as `number`, and is reported for a `workflow_call` input declared as `number`, although GitHub converts the number and evaluates it. In `github.event.inputs`, every `workflow_dispatch` input is a `string`. This is an intentional divergence from actionlint, which types a `workflow_dispatch` input declared as `number` as `number`.
 
 **Still open**: when a workflow declares inputs for both events, the types come only from the event that is written first.
 

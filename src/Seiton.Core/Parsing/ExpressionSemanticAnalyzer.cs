@@ -1,4 +1,5 @@
 ﻿using System.Buffers;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Seiton.Core.Generated;
@@ -1156,6 +1157,31 @@ public static class ExpressionSemanticAnalyzer
             expressionLocation));
     }
 
+    /// <summary>
+    /// GitHub converts a string index of an array to a number, and applies the index of an object filter
+    /// (<c>x.*[i]</c>) to each element. Only a string literal that is not a number is a certain mistake,
+    /// because it always gives null.
+    /// </summary>
+    private static bool IsValidArrayIndex(
+        ExpressionNode node,
+        ExprType indexType,
+        ReadOnlySpan<ExpressionNode> nodes,
+        ReadOnlySpan<byte> expressionUtf8)
+    {
+        if (indexType is not StringExprType)
+        {
+            return indexType is AnyExprType or NumberExprType;
+        }
+
+        if (nodes[node.Right].Kind != ExpressionNodeKind.StringLiteral
+            || nodes[node.Left].Kind == ExpressionNodeKind.WildcardAccess)
+        {
+            return true;
+        }
+
+        return double.TryParse(nodes[node.Right].Token.AsSpan(expressionUtf8), NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+    }
+
     private static void ValidateIndexAccess(
         ExpressionNode node,
         ReadOnlySpan<ExpressionNode> nodes,
@@ -1167,7 +1193,7 @@ public static class ExpressionSemanticAnalyzer
         var leftType = InferTypeSpan(node.Left, nodes, arguments, expressionUtf8);
         var rightType = InferTypeSpan(node.Right, nodes, arguments, expressionUtf8);
 
-        if (leftType is ArrayExprType && rightType is not (AnyExprType or NumberExprType))
+        if (leftType is ArrayExprType && !IsValidArrayIndex(node, rightType, nodes, expressionUtf8))
         {
             diagnostics.Add(new Diagnostic(
                 DiagnosticSeverity.Error,
@@ -1578,7 +1604,7 @@ public static class ExpressionSemanticAnalyzer
         var leftType = InferTypeWithOverrides(node.Left, nodes, arguments, expressionUtf8, overrides);
         var rightType = InferTypeWithOverrides(node.Right, nodes, arguments, expressionUtf8, overrides);
 
-        if (leftType is ArrayExprType && rightType is not (AnyExprType or NumberExprType))
+        if (leftType is ArrayExprType && !IsValidArrayIndex(node, rightType, nodes, expressionUtf8))
         {
             diagnostics.Add(new Diagnostic(
                 DiagnosticSeverity.Error,

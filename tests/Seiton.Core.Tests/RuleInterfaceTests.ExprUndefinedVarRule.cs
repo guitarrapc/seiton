@@ -1410,8 +1410,9 @@ public sealed partial class RuleInterfaceTests
                         - run: echo "${{ inputs.age > 1 }}"
             """,
             []),
+            // array index: GitHub converts a string index to a number
             new RuleCase(
-            "ng-dispatch-number-index-on-array",
+            "ok-dispatch-number-index-on-array",
             """
             on:
                 workflow_dispatch:
@@ -1421,10 +1422,140 @@ public sealed partial class RuleInterfaceTests
             jobs:
                 test:
                     runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
                     steps:
-                        - run: echo "${{ fromJSON('[1]').*[inputs.age] }}"
+                        - run: echo "${{ matrix.list[inputs.age] }}"
+            """,
+            []),
+            new RuleCase(
+            "ok-dispatch-string-index-on-array",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: string
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list[inputs.age] }}"
+            """,
+            []),
+            new RuleCase(
+            "ok-numeric-string-literal-index-on-array",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: string
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list['1'] }}"
+            """,
+            []),
+            new RuleCase(
+            "ng-word-string-literal-index-on-array",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: string
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list['key'] }}"
             """,
             ["index of array must be number, but got string"]),
+            new RuleCase(
+            "ng-bool-index-on-array",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: boolean
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list[inputs.age] }}"
+            """,
+            ["index of array must be number, but got bool"]),
+            // object filter: the index applies to each element
+            new RuleCase(
+            "ok-word-string-literal-index-on-object-filter",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: string
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list.*['key'] }}"
+            """,
+            []),
+            new RuleCase(
+            "ok-dispatch-string-index-on-object-filter",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: string
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list.*[inputs.age] }}"
+            """,
+            []),
+            new RuleCase(
+            "ng-bool-index-on-object-filter",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: boolean
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list.*[inputs.age] }}"
+            """,
+            ["index of array must be number, but got bool"]),
             // workflow_call: a number input is a number
             new RuleCase(
             "ng-call-number-index-on-object",
