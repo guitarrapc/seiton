@@ -1212,9 +1212,10 @@ The following operator usages are treated as errors when type information is ava
 - **Logical NOT** (`!`): operand must not be `array` or `object` type.
 - **Wildcard access** (`.*`): receiver must be `array`, `object`, or `any`; any other type is an error.
 - **Index access** (`[]`): if receiver is `array`, index must be `number` or `string`; if receiver is `object`, index must be `string`.
-  - GitHub converts a string index of an array to a number, so `array[inputs.n]` works when the value is `"1"`. A string literal that is not a number, such as `array['key']`, always gives `null` and is an error.
-  - An index on an object filter (`x.*[i]`) applies to each element, so `x.*['key']` equals `x.*.key` and every string is valid.
-  - This is an intentional divergence from actionlint, which reports every string index of an array. Checked with [a run on GitHub](https://github.com/guitarrapc/setup-seiton/actions/runs/50889457151) on 2026-12-21.
+  - GitHub converts a string index of an array to a number, so `array[inputs.n]` works when the value is `"1"`. The result has the type of the element, as for a number index.
+  - A string literal that gives no index is an error, because the result is always `null`. The conversion follows `ExpressionUtility.ParseNumber` and `Index` of `actions/runner`: surrounding spaces are ignored, an empty string is 0, `0x` and `0o` are accepted in lowercase only, and a fraction is rounded down. `'1'`, `''`, `'0x1'`, and `'1.5'` are valid. `'key'`, `'-1'`, `'0X1'`, `'NaN'`, and `'Infinity'` are errors.
+  - The result of an object filter (`x.*`) stays a filter through each following access, and each access applies to each element. So `x.*.meta['key']` equals `x.*.meta.key`, and every string is a valid index.
+  - This is an intentional divergence from actionlint, which reports every string index of an array. Checked with runs on GitHub on [2026-12-21](https://github.com/guitarrapc/setup-seiton/actions/runs/50889457151) and [2026-12-22](https://github.com/guitarrapc/setup-seiton/actions/runs/50942402574).
 
 When either operand resolves to `any`, no error is emitted (insufficient type information).
 
