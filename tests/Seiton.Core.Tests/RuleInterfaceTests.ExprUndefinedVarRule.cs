@@ -1349,8 +1349,9 @@ public sealed partial class RuleInterfaceTests
                         - run: echo "${{ env[inputs.verbose] }}"
             """,
             ["index of object must be string, but got bool"]),
+            // workflow_dispatch: a number input is a string in the inputs context
             new RuleCase(
-            "ng-number-index-on-object",
+            "ok-dispatch-number-index-on-object",
             """
             on:
                 workflow_dispatch:
@@ -1363,7 +1364,229 @@ public sealed partial class RuleInterfaceTests
                     steps:
                         - run: echo "${{ env[inputs.age] }}"
             """,
+            []),
+            new RuleCase(
+            "ok-dispatch-number-from-json",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: number
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo "${{ fromJSON(inputs.age) }}"
+            """,
+            []),
+            new RuleCase(
+            "ok-dispatch-number-starts-with",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: number
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo "${{ startsWith(inputs.age, '1') }}"
+            """,
+            []),
+            new RuleCase(
+            "ok-dispatch-number-greater-than-number",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: number
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo "${{ inputs.age > 1 }}"
+            """,
+            []),
+            // array index: GitHub converts a string index to a number
+            new RuleCase(
+            "ok-dispatch-number-index-on-array",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: number
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list[inputs.age] }}"
+            """,
+            []),
+            new RuleCase(
+            "ok-dispatch-string-index-on-array",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: string
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list[inputs.age] }}"
+            """,
+            []),
+            new RuleCase(
+            "ok-numeric-string-literal-index-on-array",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: string
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list['1'] }}"
+            """,
+            []),
+            new RuleCase(
+            "ng-word-string-literal-index-on-array",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: string
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list['key'] }}"
+            """,
+            ["array index 'key' is not a number of 0 or greater, so the result is always null"]),
+            new RuleCase(
+            "ng-bool-index-on-array",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: boolean
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list[inputs.age] }}"
+            """,
+            ["index of array must be number or string, but got bool"]),
+            // object filter: the index applies to each element
+            new RuleCase(
+            "ok-word-string-literal-index-on-object-filter",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: string
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ toJSON(matrix.list.*['key']) }}"
+            """,
+            []),
+            new RuleCase(
+            "ok-dispatch-string-index-on-object-filter",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: string
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list.*[inputs.age] }}"
+            """,
+            []),
+            new RuleCase(
+            "ng-bool-index-on-object-filter",
+            """
+            on:
+                workflow_dispatch:
+                    inputs:
+                        age:
+                            type: boolean
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list.*[inputs.age] }}"
+            """,
+            ["index of array must be number or string, but got bool"]),
+            // workflow_call: a number input is a number
+            new RuleCase(
+            "ng-call-number-index-on-object",
+            """
+            on:
+                workflow_call:
+                    inputs:
+                        age:
+                            type: number
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo "${{ env[inputs.age] }}"
+            """,
             ["index of object must be string, but got number"]),
+            new RuleCase(
+            "ng-call-number-from-json",
+            """
+            on:
+                workflow_call:
+                    inputs:
+                        age:
+                            type: number
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    steps:
+                        - run: echo "${{ fromJSON(inputs.age) }}"
+            """,
+            ["1st argument of function call is not assignable. \"number\" cannot be assigned to \"string\". called function type is \"fromJSON(string) -> any\""]),
             new RuleCase(
             "ok-string-index-on-object",
             """
@@ -1382,6 +1605,114 @@ public sealed partial class RuleInterfaceTests
         };
 
         await AssertRuleCases(new ExprUndefinedVarRule(), "expr-undefined-var", cases);
+    }
+
+    // The result of each index was checked with a run on GitHub:
+    // https://github.com/guitarrapc/setup-seiton/actions/runs/50942402574
+    // '0o8' was not run. It follows ExpressionUtility.ParseNumber of actions/runner.
+    [Test]
+    [Arguments("1", true)]
+    [Arguments("", true)]
+    [Arguments(" 1 ", true)]
+    [Arguments("01", true)]
+    [Arguments("+1", true)]
+    [Arguments("1.5", true)]
+    [Arguments("1e0", true)]
+    [Arguments("-0", true)]
+    [Arguments("0x1", true)]
+    [Arguments("0o1", true)]
+    [Arguments("-1", false)]
+    [Arguments("-0.5", false)]
+    [Arguments("0X1", false)]
+    [Arguments("-0x1", false)]
+    [Arguments("0xFFFFFFFF", false)]
+    [Arguments("0O1", false)]
+    [Arguments("0b1", false)]
+    [Arguments("0o8", false)]
+    [Arguments("1,0", false)]
+    [Arguments("NaN", false)]
+    [Arguments("Infinity", false)]
+    [Arguments("-Infinity", false)]
+    [Arguments("true", false)]
+    [Arguments("key", false)]
+    public async Task RuleRegression_ExprUndefinedVarRule_StringLiteralIndexOnArray_FollowsGitHubNumberConversion(string index, bool valid)
+    {
+        var yaml = $$$"""
+            on: push
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ matrix.list['{{{index}}}'] }}"
+            """;
+        string[] expected = valid ? [] : [$"array index '{index}' is not a number of 0 or greater, so the result is always null"];
+
+        await AssertRuleCases(new ExprUndefinedVarRule(), "expr-undefined-var", [new RuleCase("string-literal-index", yaml, expected)]);
+    }
+
+    [Test]
+    // An index keeps the type of the element, so an undefined property is still found.
+    [Arguments("matrix.list[0].typo", "typo")]
+    [Arguments("matrix.list[inputs.n].typo", "typo")]
+    [Arguments("matrix.list[inputs.s].typo", "typo")]
+    [Arguments("matrix.list['1'].typo", "typo")]
+    [Arguments("matrix.list['1'].meta.typo", "typo")]
+    [Arguments("matrix.list['1']['typo']", "typo")]
+    [Arguments("matrix.list[0].name", null)]
+    [Arguments("matrix.list[inputs.n].name", null)]
+    [Arguments("matrix.list[inputs.s].meta.key", null)]
+    [Arguments("matrix.list['1'].meta['key']", null)]
+    // Each access after an object filter applies to each element.
+    [Arguments("matrix.list.*['meta']", null)]
+    [Arguments("matrix.list.*.meta['key']", null)]
+    [Arguments("matrix.list.*['meta']['key']", null)]
+    [Arguments("(matrix.list.*.meta)['key']", null)]
+    [Arguments("matrix.list.*.meta.*['key']", null)]
+    public async Task RuleRegression_ExprUndefinedVarRule_StringIndexOnArray_KeepsElementType(string expression, string? undefined)
+    {
+        var yaml = $$$"""
+            on:
+                workflow_dispatch:
+                    inputs:
+                        n:
+                            type: number
+                        s:
+                            type: string
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[{name: a, meta: {key: a}}, {name: b, meta: {key: b}}]]
+                    steps:
+                        - run: echo "${{ toJSON({{{expression}}}) }}"
+            """;
+        string[] expected = undefined is null ? [] : [$"property \"{undefined}\" is not defined"];
+
+        await AssertRuleCases(new ExprUndefinedVarRule(), "expr-undefined-var", [new RuleCase("string-index-element-type", yaml, expected)]);
+    }
+
+    [Test]
+    public async Task RuleRegression_ExprUndefinedVarRule_WordIndexOnArrayInsideObjectFilterArgument_IsReported()
+    {
+        // The filter is in the index, not in the receiver.
+        var yaml = """
+            on: push
+            jobs:
+                test:
+                    runs-on: ubuntu-latest
+                    strategy:
+                        matrix:
+                            list: [[a, b]]
+                    steps:
+                        - run: echo "${{ contains(matrix.list.*, matrix.list['key']) }}"
+            """;
+
+        await AssertRuleCases(new ExprUndefinedVarRule(), "expr-undefined-var",
+            [new RuleCase("word-index-beside-filter", yaml, ["array index 'key' is not a number of 0 or greater, so the result is always null"])]);
     }
 
 

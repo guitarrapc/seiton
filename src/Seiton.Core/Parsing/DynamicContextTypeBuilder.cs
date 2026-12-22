@@ -891,7 +891,7 @@ internal static class DynamicContextTypeBuilder
             var type = pair.Value.Type switch
             {
                 DispatchInputType.Boolean => ExprType.Bool,
-                DispatchInputType.Number => ExprType.Number,
+                // GitHub passes a workflow_dispatch input declared as number as a string.
                 _ => ExprType.String,
             };
             props[pair.Key.Slice.ToUtf8StringZeroCopy(utf8Yaml)] = type;

@@ -1857,7 +1857,7 @@ public sealed class ExpressionTests
             new TextRange(0, expression.Length, 1, 1, 1, expression.Length),
             ExpressionValidationContext.StepRun);
 
-        await Assert.That(diagnostics.Any(x => x.Message.Contains("index of array must be number, but got string", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(diagnostics.Any(x => x.Message.Contains("array index 'key' is not a number of 0 or greater", StringComparison.Ordinal))).IsTrue();
     }
 
     [Test]

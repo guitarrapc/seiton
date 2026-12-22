@@ -1,4 +1,5 @@
 ﻿using System.Buffers;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Seiton.Core.Generated;
@@ -777,15 +778,7 @@ public static class ExpressionSemanticAnalyzer
 
         if (leftType is ArrayExprType arrayType)
         {
-            if (arrayType.ElementType is ObjectExprType elemObj)
-            {
-                if (elemObj.TryGetProperty(node.Token.AsSpan(expressionUtf8), out var propType))
-                {
-                    return ExprType.ArrayOf(propType);
-                }
-            }
-
-            return ExprType.ArrayOf(ExprType.Any);
+            return InferElementPropertyType(arrayType, node.Token.AsSpan(expressionUtf8));
         }
 
         return ExprType.Any;
@@ -802,12 +795,7 @@ public static class ExpressionSemanticAnalyzer
 
         if (leftType is ArrayExprType arrayType)
         {
-            if (rightType.IsAssignableTo(ExprType.Number) || rightType is AnyExprType)
-            {
-                return arrayType.ElementType;
-            }
-
-            return ExprType.Any;
+            return InferArrayIndexType(node, arrayType, rightType, nodes, expressionUtf8);
         }
 
         if (leftType is ObjectExprType objectType)
@@ -1156,6 +1144,134 @@ public static class ExpressionSemanticAnalyzer
             expressionLocation));
     }
 
+    /// <summary>
+    /// Reports an array index that GitHub cannot use. GitHub converts a string index to a number, so only a
+    /// string literal whose result is always null is a certain mistake.
+    /// </summary>
+    private static void ValidateArrayIndex(
+        ExpressionNode node,
+        ExprType indexType,
+        ReadOnlySpan<ExpressionNode> nodes,
+        ReadOnlySpan<byte> expressionUtf8,
+        TextRange expressionLocation,
+        List<Diagnostic> diagnostics)
+    {
+        if (indexType is not (AnyExprType or NumberExprType or StringExprType))
+        {
+            diagnostics.Add(new Diagnostic(
+                DiagnosticSeverity.Error,
+                $"index of array must be number or string, but got {indexType.TypeName}",
+                expressionLocation));
+        }
+        else if (IsAlwaysNullArrayIndex(node, nodes, expressionUtf8))
+        {
+            var indexText = Encoding.UTF8.GetString(nodes[node.Right].Token.AsSpan(expressionUtf8));
+            diagnostics.Add(new Diagnostic(
+                DiagnosticSeverity.Error,
+                $"array index '{indexText}' is not a number of 0 or greater, so the result is always null",
+                expressionLocation));
+        }
+    }
+
+    private static ExprType InferArrayIndexType(
+        ExpressionNode node,
+        ArrayExprType arrayType,
+        ExprType indexType,
+        ReadOnlySpan<ExpressionNode> nodes,
+        ReadOnlySpan<byte> expressionUtf8)
+    {
+        if (indexType is StringExprType)
+        {
+            // x.*['key'] equals x.*.key, and the name in x.*[inputs.key] is unknown.
+            if (IsObjectFilter(node.Left, nodes))
+            {
+                return nodes[node.Right].Kind == ExpressionNodeKind.StringLiteral
+                    ? InferElementPropertyType(arrayType, nodes[node.Right].Token.AsSpan(expressionUtf8))
+                    : ExprType.Any;
+            }
+
+            return IsAlwaysNullArrayIndex(node, nodes, expressionUtf8) ? ExprType.Any : arrayType.ElementType;
+        }
+
+        return indexType is NumberExprType or AnyExprType ? arrayType.ElementType : ExprType.Any;
+    }
+
+    private static ArrayExprType InferElementPropertyType(ArrayExprType arrayType, ReadOnlySpan<byte> propertyName)
+    {
+        if (arrayType.ElementType is ObjectExprType elemObj
+            && elemObj.TryGetProperty(propertyName, out var propType))
+        {
+            return ExprType.ArrayOf(propType);
+        }
+
+        return ExprType.ArrayOf(ExprType.Any);
+    }
+
+    private static bool IsAlwaysNullArrayIndex(
+        ExpressionNode node,
+        ReadOnlySpan<ExpressionNode> nodes,
+        ReadOnlySpan<byte> expressionUtf8)
+    {
+        return nodes[node.Right].Kind == ExpressionNodeKind.StringLiteral
+            && !IsObjectFilter(node.Left, nodes)
+            && !IsArrayIndexText(nodes[node.Right].Token.AsSpan(expressionUtf8));
+    }
+
+    /// <summary>
+    /// Returns whether the node is the result of an object filter (<c>x.*</c>). GitHub keeps it a filter through
+    /// each following access, such as <c>x.*.meta['key']</c>, and applies the access to each element.
+    /// </summary>
+    private static bool IsObjectFilter(int nodeId, ReadOnlySpan<ExpressionNode> nodes)
+    {
+        while (nodes[nodeId].Kind is ExpressionNodeKind.MemberAccess or ExpressionNodeKind.IndexAccess)
+        {
+            nodeId = nodes[nodeId].Left;
+        }
+
+        return nodes[nodeId].Kind == ExpressionNodeKind.WildcardAccess;
+    }
+
+    /// <summary>
+    /// Returns whether GitHub converts the text to an array index. Follows <c>ExpressionUtility.ParseNumber</c>
+    /// and <c>Index.IndexHelper</c> of actions/runner: empty is 0, <c>0x</c> and <c>0o</c> are lowercase only,
+    /// and a fraction is rounded down.
+    /// </summary>
+    private static bool IsArrayIndexText(ReadOnlySpan<byte> textUtf8)
+    {
+        var text = Encoding.UTF8.GetString(textUtf8).AsSpan().Trim();
+        if (text.IsEmpty)
+        {
+            return true;
+        }
+
+        if (text.StartsWith("0x", StringComparison.Ordinal))
+        {
+            return uint.TryParse(text[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var hex)
+                && hex <= int.MaxValue;
+        }
+
+        if (text.StartsWith("0o", StringComparison.Ordinal))
+        {
+            var octal = 0L;
+            foreach (var c in text[2..])
+            {
+                octal = (octal * 8) + (c - '0');
+                if (c is < '0' or > '7' || octal > int.MaxValue)
+                {
+                    return false;
+                }
+            }
+
+            return text.Length > 2;
+        }
+
+        // NaN fails both comparisons.
+        const NumberStyles Styles = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
+        return double.TryParse(text, Styles, CultureInfo.InvariantCulture, out var number)
+            && number >= 0
+            && Math.Floor(number) <= int.MaxValue;
+    }
+
     private static void ValidateIndexAccess(
         ExpressionNode node,
         ReadOnlySpan<ExpressionNode> nodes,
@@ -1167,12 +1283,9 @@ public static class ExpressionSemanticAnalyzer
         var leftType = InferTypeSpan(node.Left, nodes, arguments, expressionUtf8);
         var rightType = InferTypeSpan(node.Right, nodes, arguments, expressionUtf8);
 
-        if (leftType is ArrayExprType && rightType is not (AnyExprType or NumberExprType))
+        if (leftType is ArrayExprType)
         {
-            diagnostics.Add(new Diagnostic(
-                DiagnosticSeverity.Error,
-                $"index of array must be number, but got {rightType.TypeName}",
-                expressionLocation));
+            ValidateArrayIndex(node, rightType, nodes, expressionUtf8, expressionLocation, diagnostics);
         }
         else if (leftType is ObjectExprType objType && rightType is not (AnyExprType or StringExprType))
         {
@@ -1578,12 +1691,9 @@ public static class ExpressionSemanticAnalyzer
         var leftType = InferTypeWithOverrides(node.Left, nodes, arguments, expressionUtf8, overrides);
         var rightType = InferTypeWithOverrides(node.Right, nodes, arguments, expressionUtf8, overrides);
 
-        if (leftType is ArrayExprType && rightType is not (AnyExprType or NumberExprType))
+        if (leftType is ArrayExprType)
         {
-            diagnostics.Add(new Diagnostic(
-                DiagnosticSeverity.Error,
-                $"index of array must be number, but got {rightType.TypeName}",
-                expressionLocation));
+            ValidateArrayIndex(node, rightType, nodes, expressionUtf8, expressionLocation, diagnostics);
         }
         else if (leftType is ObjectExprType && rightType is not (AnyExprType or StringExprType))
         {
@@ -1925,15 +2035,7 @@ public static class ExpressionSemanticAnalyzer
 
         if (leftType is ArrayExprType arrayType)
         {
-            if (arrayType.ElementType is ObjectExprType elemObj)
-            {
-                if (elemObj.TryGetProperty(node.Token.AsSpan(expressionUtf8), out var propType))
-                {
-                    return ExprType.ArrayOf(propType);
-                }
-            }
-
-            return ExprType.ArrayOf(ExprType.Any);
+            return InferElementPropertyType(arrayType, node.Token.AsSpan(expressionUtf8));
         }
 
         return ExprType.Any;
@@ -1951,12 +2053,7 @@ public static class ExpressionSemanticAnalyzer
 
         if (leftType is ArrayExprType arrayType)
         {
-            if (rightType.IsAssignableTo(ExprType.Number) || rightType is AnyExprType)
-            {
-                return arrayType.ElementType;
-            }
-
-            return ExprType.Any;
+            return InferArrayIndexType(node, arrayType, rightType, nodes, expressionUtf8);
         }
 
         if (leftType is ObjectExprType objectType)

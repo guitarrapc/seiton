@@ -1211,7 +1211,11 @@ The following operator usages are treated as errors when type information is ava
 - **Comparison operators** (`<`, `>`, `<=`, `>=`): operands must not be `null`, `bool`, `array`, or `object` type.
 - **Logical NOT** (`!`): operand must not be `array` or `object` type.
 - **Wildcard access** (`.*`): receiver must be `array`, `object`, or `any`; any other type is an error.
-- **Index access** (`[]`): if receiver is `array`, index must be `number`; if receiver is `object`, index must be `string`.
+- **Index access** (`[]`): if receiver is `array`, index must be `number` or `string`; if receiver is `object`, index must be `string`.
+  - GitHub converts a string index of an array to a number, so `array[inputs.n]` works when the value is `"1"`. The result has the type of the element, as for a number index.
+  - A string literal that gives no index is an error, because the result is always `null`. The conversion follows `ExpressionUtility.ParseNumber` and `Index` of `actions/runner`: surrounding spaces are ignored, an empty string is 0, `0x` and `0o` are accepted in lowercase only, and a fraction is rounded down. `'1'`, `''`, `'0x1'`, and `'1.5'` are valid. `'key'`, `'-1'`, `'0X1'`, `'NaN'`, and `'Infinity'` are errors.
+  - The result of an object filter (`x.*`) stays a filter through each following access, and each access applies to each element. So `x.*.meta['key']` equals `x.*.meta.key`, and every string is a valid index.
+  - This is an intentional divergence from actionlint, which reports every string index of an array. Checked with runs on GitHub on [2026-12-21](https://github.com/guitarrapc/setup-seiton/actions/runs/50889457151) and [2026-12-22](https://github.com/guitarrapc/setup-seiton/actions/runs/50942402574).
 
 When either operand resolves to `any`, no error is emitted (insufficient type information).
 
@@ -1233,6 +1237,19 @@ The `steps`, `matrix`, `needs`, and `inputs` context roots are dynamic: their pr
 - `matrix.<key>`: resolved from `strategy.matrix:` keys within the job.
 - `needs.<job_id>`: resolved from the job's `needs:` list and the referenced job's `outputs:` section.
 - `inputs.<name>`: resolved from `on.workflow_call.inputs:` or `on.workflow_dispatch.inputs:` definitions.
+
+The type of `inputs.<name>` depends on the event, as the GitHub Docs define for the `inputs` context (DP-GITHUB-TRUTH). Runs on GitHub on 2026-12-21 gave the same types ([`workflow_dispatch`](https://github.com/guitarrapc/setup-seiton/actions/runs/50889033030), [`workflow_call`](https://github.com/guitarrapc/setup-seiton/actions/runs/50888972108)):
+
+| Declared `type` | `workflow_call` | `workflow_dispatch` |
+|---|---|---|
+| `boolean` | `bool` | `bool` |
+| `number` | `number` | `string` |
+| `string` | `string` | `string` |
+| `choice`, `environment` | - | `string` |
+
+So `fromJSON(inputs.n)` is valid for a `workflow_dispatch` input declared as `number`, and is reported for a `workflow_call` input declared as `number`, although GitHub converts the number and evaluates it. In `github.event.inputs`, every `workflow_dispatch` input is a `string`. This is an intentional divergence from actionlint, which types a `workflow_dispatch` input declared as `number` as `number`.
+
+**Still open**: when a workflow declares inputs for both events, the types come only from the event that is written first.
 
 When a known set of keys exists, the context type is a strict object and unknown property access is an error. When no key information is statically available, the context type is a loose object and unknown property access is not reported.
 
